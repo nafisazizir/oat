@@ -375,6 +375,37 @@ describe('PageEditor', () => {
     window.dispatchEvent(unload);
     expect(unload.defaultPrevented).toBe(false);
   });
+  it('starts a new undo history after discarding a conflicting body draft', async () => {
+    const { Wrapper, update } = fake('conflict');
+    const user = userEvent.setup();
+    let state: ReturnType<typeof usePageEditor> | undefined;
+    render(
+      <PageEditor document={doc} workspace={workspace}>
+        <PageEditorSurface />
+        <Capture
+          onChange={(next) => {
+            state = next;
+          }}
+        />
+      </PageEditor>,
+      { wrapper: Wrapper },
+    );
+    const note = await screen.findByRole('textbox', { name: 'Note' });
+    await user.type(note, 'Discarded draft ');
+    expect(state?.editorRef.current?.can().undo()).toBe(true);
+    await user.click(await screen.findByRole('button', { name: 'Discard & use latest' }));
+    const recovered = await screen.findByText('Remote body');
+    expect(recovered).toBeTruthy();
+    await waitFor(() => expect(state?.editorRef.current?.getText().trim()).toBe('Remote body'));
+    const editor = state!.editorRef.current!;
+    let undone = true;
+    act(() => {
+      undone = editor.commands.undo();
+    });
+    expect(undone).toBe(false);
+    expect(editor.getText().trim()).toBe('Remote body');
+    expect(update).toHaveBeenCalledTimes(1);
+  });
   it('preserves the local draft and recovery actions after failing to load the latest version', async () => {
     const { Wrapper, host } = fake('conflict');
     vi.spyOn(host.client.documents, 'get').mockRejectedValue(new Error('Offline'));

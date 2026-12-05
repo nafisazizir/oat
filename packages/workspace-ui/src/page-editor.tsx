@@ -46,6 +46,7 @@ function usePageEditorState({ document: doc, workspace, save, onSaved }: PageEdi
   const [title, setTitle] = useState(doc.title);
   // The editor's content: as loaded, then replaced when an enhancement lands (4.4).
   const [content, setContent] = useState(doc.contentJson);
+  const [editorRevision, setEditorRevision] = useState(0);
   const [updatedAt, setUpdatedAt] = useState(doc.updatedAt);
   const editorRef = useRef<Editor | null>(null);
   const trashed = doc.deletedAt !== null;
@@ -67,6 +68,7 @@ function usePageEditorState({ document: doc, workspace, save, onSaved }: PageEdi
     onResolved: (next, savedPatch) => {
       setTitle(next.title);
       setContent(next.contentJson);
+      setEditorRevision((revision) => revision + 1);
       setUpdatedAt(next.updatedAt);
       if (savedPatch) onSaved?.(next, savedPatch);
       host.refresh();
@@ -84,6 +86,7 @@ function usePageEditorState({ document: doc, workspace, save, onSaved }: PageEdi
     updatedAt,
     setUpdatedAt,
     editorRef,
+    editorRevision,
     trashed,
     editable,
     autoFocusTitle,
@@ -133,6 +136,7 @@ export function PageEditorSurface({
     content,
     updatedAt,
     editorRef,
+    editorRevision,
     trashed,
     editable,
     autoFocusTitle,
@@ -211,6 +215,7 @@ export function PageEditorSurface({
 
       <div hidden={streaming} data-testid="note-editor">
         <OatEditor
+          key={editorRevision}
           value={autosave.conflict?.local.contentJson ?? content}
           editable={canType && !streaming}
           aria-label="Note"
