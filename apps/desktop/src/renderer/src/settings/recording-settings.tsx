@@ -3,6 +3,7 @@
  * `autostop:set-settings`, `<userData>/auto-stop.json`). A switch flips at once; a failed save puts it back.
  */
 import type { AutoStopSettingsSnapshot } from '@oat/core/bridge';
+import { Button } from '@oat/ui/components/button';
 import {
   Field,
   FieldContent,
@@ -37,6 +38,7 @@ const SWITCHES = [
 export function RecordingSettings() {
   const [settings, setSettings] = useState<AutoStopSettingsSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   /** The last state main confirmed: where a failed save rolls back to. */
   const confirmed = useRef<AutoStopSettingsSnapshot | null>(null);
 
@@ -52,7 +54,12 @@ export function RecordingSettings() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [loadAttempt]);
+
+  const retry = () => {
+    setError(null);
+    setLoadAttempt((attempt) => attempt + 1);
+  };
 
   const save = (patch: Partial<AutoStopSettingsSnapshot>) => {
     setError(null);
@@ -71,9 +78,18 @@ export function RecordingSettings() {
   return (
     <div className="flex flex-col gap-6" data-testid="recording-settings">
       <SettingsHeading>Recording</SettingsHeading>
-      <p role="alert" className="text-copy-14 text-red-900 empty:hidden">
-        {error}
-      </p>
+      {error && (
+        <div className="flex flex-col items-start gap-3">
+          <p role="alert" className="text-copy-14 text-red-900">
+            {error}
+          </p>
+          {!settings && (
+            <Button variant="secondary" size="sm" onClick={retry}>
+              Retry
+            </Button>
+          )}
+        </div>
+      )}
       {settings || !error ? (
         <FieldGroup className="gap-0">
           {SWITCHES.map((s, i) => (

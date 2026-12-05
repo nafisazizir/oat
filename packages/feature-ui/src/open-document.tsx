@@ -24,6 +24,7 @@ export type OpenDocumentHandle = {
   replace(doc: { version: number; contentJson: JSONContent }): void;
   /** The live TipTap editor, once mounted. */
   editor(): NoteEditor | null;
+  isConflictLocked?(): boolean;
   prepareApply?(): (doc: { version: number; contentJson: JSONContent }) => Promise<void>;
 };
 
@@ -74,7 +75,10 @@ export function OpenDocumentAssistantIntegration({
         const note = open.handle();
         if (!note) throw new Error('Wait for this note to load before approving a change.');
         const editor = note.editor();
-        const release = editor?.isEditable ? () => editor.setEditable(true, false) : () => {};
+        const wasEditable = editor?.isEditable;
+        const release = () => {
+          if (wasEditable && !note.isConflictLocked?.()) editor.setEditable(true, false);
+        };
         editor?.setEditable(false, false);
         let applyApproved: ReturnType<NonNullable<OpenDocumentHandle['prepareApply']>> | undefined;
         try {
@@ -138,6 +142,7 @@ export function useRegisterOpenDocument(documentId: string, handle: OpenDocument
       adopt: (doc) => latest.current.adopt(doc),
       replace: (doc) => latest.current.replace(doc),
       editor: () => latest.current.editor(),
+      isConflictLocked: () => latest.current.isConflictLocked?.() ?? false,
       prepareApply: localApplication ? () => latest.current.prepareApply!() : undefined,
     });
     return () => bridge.register(null);
