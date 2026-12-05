@@ -62,6 +62,7 @@ export function WorkspaceSwitcher({
   const canSwitch = workspaces.length > 1;
   const switchTo = (workspace: Workspace) =>
     startTransition(async () => {
+      if (host.confirmNavigation && !(await host.confirmNavigation())) return;
       showWorkspace(workspace);
       try {
         if (host.switchWorkspace) await host.switchWorkspace(workspace.id);

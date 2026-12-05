@@ -53,14 +53,15 @@ export function CommandMenu() {
       : undefined,
     newNote: tree.canCreate ? newNote : undefined,
     openTrash: tree.openTrash,
-    switchWorkspace: (id) => {
-      void host.client.workspaces
-        .switchActive(id)
-        .then(() => {
-          host.navigate({ view: 'home' });
-          host.refresh();
-        })
-        .catch(() => toast.error('Couldn’t switch workspace. Try again.'));
+    switchWorkspace: async (id) => {
+      if (host.confirmNavigation && !(await host.confirmNavigation())) return;
+      try {
+        await host.client.workspaces.switchActive(id);
+        host.navigate({ view: 'home' }, { confirmed: true });
+        host.refresh();
+      } catch {
+        toast.error('Couldn’t switch workspace. Try again.');
+      }
     },
   });
   return <SearchDialog open={open} onOpenChange={setOpen} commandGroups={local} />;

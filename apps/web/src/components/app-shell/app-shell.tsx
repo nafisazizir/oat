@@ -134,7 +134,7 @@ export function AppShell({
       navigate: (target, options) => {
         const href = hrefOf(target) as Route;
         const navigate = () => (options?.replace ? router.replace(href) : router.push(href));
-        if (!guard.current || href === routeHref) navigate();
+        if (options?.confirmed || !guard.current || href === routeHref) navigate();
         else void confirmNavigation().then((allowed) => allowed && navigate());
       },
       registerNavigationGuard,
