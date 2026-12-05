@@ -109,13 +109,13 @@ export function MeetingNote({
   const router = useRouter();
   const { user } = useShellData();
   const [info, setInfo] = useState(initial);
-  const [syncedInitial, setSyncedInitial] = useState(initial);
+  const [syncedDocId, setSyncedDocId] = useState(doc.id);
   const linkKey = wantsTranscript(focus) ? `${focus.seg ?? ''}|${focus.t ?? ''}` : null;
   const [focusState, setFocusState] = useState<{ key: string; error?: boolean } | null>(() =>
     linkKey ? { key: linkKey } : null,
   );
-  if (initial !== syncedInitial) {
-    setSyncedInitial(initial);
+  if (doc.id !== syncedDocId) {
+    setSyncedDocId(doc.id);
     setInfo(initial);
     setFocusState(linkKey ? { key: linkKey } : null);
   }
