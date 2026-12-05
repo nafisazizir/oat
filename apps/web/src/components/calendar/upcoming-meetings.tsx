@@ -1,7 +1,7 @@
 import { Button } from '@oat/ui/components/button';
 import type { CalendarEvent, ConferenceProvider } from '@oat/core';
 import { ComingUp, ComingUpNotice } from '@oat/workspace-ui/coming-up';
-import { IconAlertCircle, IconCalendarOff } from '@tabler/icons-react';
+import { IconAlertCircle, IconCalendarOff, IconCalendarPlus } from '@tabler/icons-react';
 import Link from 'next/link';
 
 import { listUpcomingMeetings } from '@/server/calendar';
@@ -57,7 +57,21 @@ export async function UpcomingMeetings() {
   const { connected, sources, events } = await listUpcomingMeetings(session.user.id, { now });
   const state = sources[0]?.state;
 
-  if (!connected) return null;
+  if (!connected) {
+    return (
+      <Section>
+        <UpcomingToday>
+          <ComingUpNotice
+            icon={IconCalendarPlus}
+            title="No calendar connected"
+            description="Connect a calendar to see upcoming meetings and start notes from them."
+            action={settingsLink('Connect Google Calendar')}
+            data-testid="upcoming-connect"
+          />
+        </UpcomingToday>
+      </Section>
+    );
+  }
   if (state === 'reconnect') {
     return (
       <Section>

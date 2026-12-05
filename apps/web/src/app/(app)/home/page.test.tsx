@@ -6,11 +6,15 @@ import HomePage from './page';
 const shell = vi.hoisted(() => ({
   getShellData: vi.fn(),
 }));
+const sidebar = vi.hoisted(() => ({ open: true, isMobile: false }));
+const treeActions = vi.hoisted(() => ({ canCreate: true }));
 
 vi.mock('@/server/shell', () => shell);
 vi.mock('@/components/app-shell/new-note-button', () => ({
   NewNoteButton: () => <button>New note</button>,
 }));
+vi.mock('@oat/ui/components/sidebar', () => ({ useSidebar: () => sidebar }));
+vi.mock('@oat/workspace-ui/tree-actions', () => ({ useTreeActions: () => treeActions }));
 vi.mock('@/components/calendar/upcoming-meetings', () => ({
   UpcomingMeetings: () => <div>Upcoming meetings</div>,
   UpcomingMeetingsSkeleton: () => <div>Loading meetings</div>,
@@ -20,6 +24,8 @@ describe('Home', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     shell.getShellData.mockResolvedValue({ documents: [] });
+    Object.assign(sidebar, { open: true, isMobile: false });
+    treeActions.canCreate = true;
   });
 
   it('shows a shared empty state without duplicating the shell note action', async () => {
@@ -30,6 +36,22 @@ describe('Home', () => {
     expect(html).not.toContain('New note');
     expect(html).not.toContain('Pages you edit show up here.');
     expect(html).toContain('Upcoming meetings');
+  });
+
+  it('offers New note on an empty Home while the sidebar and its New note are out of sight', async () => {
+    sidebar.isMobile = true;
+    expect(renderToStaticMarkup(await HomePage())).toContain('New note');
+    Object.assign(sidebar, { isMobile: false, open: false });
+    expect(renderToStaticMarkup(await HomePage())).toContain('New note');
+  });
+
+  it('offers no New note to viewers, who cannot create one', async () => {
+    sidebar.isMobile = true;
+    treeActions.canCreate = false;
+    const html = renderToStaticMarkup(await HomePage());
+    expect(html).toContain('No notes yet');
+    expect(html).not.toContain('New note');
+    expect(html).not.toContain('data-slot="empty-content"');
   });
 
   it('links recent notes and pages without redundant sharing metadata', async () => {
