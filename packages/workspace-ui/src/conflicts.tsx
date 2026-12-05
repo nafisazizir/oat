@@ -2,8 +2,10 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import { IconCopy } from '@tabler/icons-react';
-import { diffLines, documentLines } from '@oat/core/sync';
+import { diffLines } from '@oat/core/sync';
 import { toMarkdown } from '@oat/editor/markdown';
+import type { DocumentDetail } from '@oat/services/dto/api-types';
+import { jsonEqual } from '@oat/services/json-equal';
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@oat/ui/components/alert';
 import { Button } from '@oat/ui/components/button';
 import {
@@ -20,6 +22,7 @@ import { cn } from '@oat/ui';
 import type { useAutosave } from './use-autosave';
 
 const compareColumns = 'grid max-h-[60vh] grid-cols-1 gap-4 overflow-auto sm:grid-cols-2';
+type ConflictVersion = Pick<DocumentDetail, 'title' | 'contentJson'>;
 
 export type ConflictLine = { text: string; changed: boolean };
 export type ConflictComparison = {
@@ -62,7 +65,7 @@ export function NoteEditConflict({
   conflict,
   autosave,
 }: {
-  conflict: NonNullable<ReturnType<typeof useAutosave>['conflict']>;
+  conflict: { local: ConflictVersion; remote: ConflictVersion | null };
   autosave: Pick<
     ReturnType<typeof useAutosave>,
     'error' | 'resolving' | 'loadLatest' | 'keepLocal'
@@ -74,10 +77,21 @@ export function NoteEditConflict({
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const diff = useMemo(() => {
     if (!open) return null;
-    const localLines = [local.title, ...documentLines(local.contentJson)];
-    return remote
-      ? diffLines([remote.title, ...documentLines(remote.contentJson)], localLines)
-      : { left: null, right: localLines.map((text) => ({ text, changed: false })) };
+    const localMarkdown = toMarkdown(local.contentJson);
+    const localLines = [local.title, ...localMarkdown.split('\n')];
+    if (!remote) {
+      return {
+        left: null,
+        right: localLines.map((text) => ({ text, changed: false })),
+        hiddenBodyChanges: false,
+      };
+    }
+    const remoteMarkdown = toMarkdown(remote.contentJson);
+    return {
+      ...diffLines([remote.title, ...remoteMarkdown.split('\n')], localLines),
+      hiddenBodyChanges:
+        localMarkdown === remoteMarkdown && !jsonEqual(local.contentJson, remote.contentJson),
+    };
   }, [local, remote, open]);
 
   async function copy() {
@@ -160,6 +174,12 @@ export function NoteEditConflict({
                 unavailable="The latest saved version wasn’t included. You can still copy your edits."
               />
             </div>
+          )}
+          {diff?.hiddenBodyChanges && (
+            <p role="note" className="text-copy-14 text-gray-900">
+              The note bodies look the same in this comparison, but their editor data differs.
+              Keeping your edits can replace changes that aren’t shown here.
+            </p>
           )}
           {open && feedback}
           <DialogFooter>

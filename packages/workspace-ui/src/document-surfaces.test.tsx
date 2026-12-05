@@ -328,7 +328,7 @@ describe('PageEditor', () => {
     expect(dialog.getByText('Latest saved version')).toBeTruthy();
     expect(dialog.getByText('Local title')).toBeTruthy();
     expect(dialog.getByText('Remote title')).toBeTruthy();
-    expect(dialog.getByText('Local body')).toBeTruthy();
+    expect(dialog.getByText('**Local body**')).toBeTruthy();
     expect(dialog.getByText('Remote body')).toBeTruthy();
     await user.click(dialog.getByRole('button', { name: 'Copy my edits' }));
     expect(writeText).toHaveBeenCalledWith('Local title\n\n**Local body**');
