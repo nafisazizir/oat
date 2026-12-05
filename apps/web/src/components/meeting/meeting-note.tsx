@@ -279,7 +279,10 @@ export function MeetingNote({
           {deleteError}
         </p>
       )}
-      {local && !browserLive && <PlaybackBar player={player} />}
+      {!browserLive &&
+        (local ||
+          (info.startedAt && !polling) ||
+          (recordingHere && recording.status === 'ended')) && <PlaybackBar player={player} />}
       <TranscriptBody
         items={items}
         focusId={focusId}

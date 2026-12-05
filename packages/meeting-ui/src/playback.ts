@@ -8,7 +8,7 @@ export interface PlaybackPart {
 }
 export interface PlaybackInfo {
   meetingId: string;
-  status: 'available' | 'recording' | 'deleted' | 'other-device' | 'none';
+  status: 'available' | 'recording' | 'deleted' | 'other-device' | 'local-unavailable' | 'none';
   url: string | null;
   durationMs: number;
   parts: PlaybackPart[];
@@ -156,6 +156,12 @@ export function playbackNotice(status: PlaybackInfo['status']): PlaybackNotice |
       return {
         title: 'Audio is on another device',
         detail: 'Audio stays on the Mac that recorded it. Open this note there to listen back.',
+      };
+    case 'local-unavailable':
+      return {
+        title: 'Audio isn’t available in this browser',
+        detail:
+          'Audio doesn’t sync. It may still be available in the browser or app that recorded it.',
       };
   }
 }

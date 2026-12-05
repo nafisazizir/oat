@@ -12,20 +12,28 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioStore, type AudioMetadata, type AudioSource } from './audio-store';
 
 interface LocalAudio {
-  userId: string;
   metadata: AudioMetadata;
   urls: Partial<Record<AudioSource, string>>[];
 }
+
+type LoadResult =
+  { status: 'available'; audio: LocalAudio } | { status: 'unavailable' } | { status: 'error' };
 
 export function useOpfsPlayback(userId: string, meetingId: string | null, revision: number) {
   const audioStore = useMemo(() => new AudioStore(userId), [userId]);
   const audioRef = useRef<HTMLAudioElement>(null);
   const secondaryRef = useRef<HTMLAudioElement>(null);
   const [clock] = useState(() => new PlaybackClock());
-  const [loaded, setLocal] = useState<LocalAudio | null>(null);
-  const local =
-    loaded?.userId === userId && loaded.metadata.meetingId === meetingId ? loaded : null;
   const [version, setVersion] = useState(0);
+  const request = useMemo(
+    () => ({ audioStore, meetingId, revision, version }),
+    [audioStore, meetingId, revision, version],
+  );
+  const [loaded, setLoaded] = useState<{ request: typeof request; result: LoadResult } | null>(
+    null,
+  );
+  const result = loaded?.request === request ? loaded.result : null;
+  const local = result?.status === 'available' ? result.audio : null;
   const [index, setIndex] = useState(0);
   const [preferredSource, setSource] = useState<PlaybackSource>('mix');
   const source = availablePlaybackSource(preferredSource, local?.metadata.parts ?? []);
@@ -36,22 +44,18 @@ export function useOpfsPlayback(userId: string, meetingId: string | null, revisi
   const wanted = useRef(0);
   const resume = useRef(false);
   useEffect(() => {
+    const { audioStore, meetingId } = request;
+    if (!meetingId) return;
     let cancelled = false;
     const urls: string[] = [];
     const audio = audioRef.current;
     const other = secondaryRef.current;
-    const load = async () => {
-      const metadata = await (meetingId ? audioStore.load(meetingId) : Promise.resolve(null));
-      if (cancelled) return;
-      setLocal(null);
-      setIndex(0);
-      setSource('mix');
-      clock.set(0);
-      wanted.current = 0;
-      resume.current = false;
-      if (!metadata || !metadata.parts.length) return;
+    const load = async (): Promise<LoadResult> => {
+      const metadata = await audioStore.load(meetingId);
+      if (cancelled || !metadata?.parts.length) return { status: 'unavailable' };
       const parts = [];
       const sources: LocalAudio['urls'] = [];
+      let readError = false;
       for (const part of metadata.parts) {
         const row: Partial<Record<AudioSource, string>> = {};
         for (const source of part.sources) {
@@ -62,8 +66,8 @@ export function useOpfsPlayback(userId: string, meetingId: string | null, revisi
               urls.push(url);
               row[source] = url;
             }
-          } catch {
-            /* A failed source does not hide other playable audio. */
+          } catch (error) {
+            if (!(error instanceof Error && error.name === 'NotFoundError')) readError = true;
           }
         }
         if (Object.keys(row).length && part.endMs > part.startMs) {
@@ -71,17 +75,27 @@ export function useOpfsPlayback(userId: string, meetingId: string | null, revisi
           sources.push(row);
         }
       }
-      if (!cancelled && parts.length)
-        setLocal({ userId, metadata: { ...metadata, parts }, urls: sources });
+      if (!parts.length) return { status: readError ? 'error' : 'unavailable' };
+      return { status: 'available', audio: { metadata: { ...metadata, parts }, urls: sources } };
     };
-    void load().catch(() => {});
+    const finish = (result: LoadResult) => {
+      if (cancelled) return;
+      setIndex(0);
+      setSource('mix');
+      setPlayError(null);
+      clock.set(0);
+      wanted.current = 0;
+      resume.current = false;
+      setLoaded({ request, result });
+    };
+    void load().then(finish, () => finish({ status: 'error' }));
     return () => {
       cancelled = true;
       audio?.pause();
       other?.pause();
       urls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [userId, audioStore, meetingId, revision, version, clock]);
+  }, [request, clock]);
 
   const part = local?.metadata.parts[index];
   const urls = local?.urls[index];
@@ -223,12 +237,14 @@ export function useOpfsPlayback(userId: string, meetingId: string | null, revisi
         parts: local.metadata.parts,
         url: primary ?? null,
       }
-    : null;
+    : meetingId && result?.status === 'unavailable'
+      ? { meetingId, status: 'local-unavailable', durationMs: 0, parts: [], url: null }
+      : null;
   const player: MeetingPlayback = {
     info,
     available: !!primary,
     clock,
-    loadError: null,
+    loadError: result?.status === 'error' ? 'The browser couldn’t read the local recording.' : null,
     playError,
     playing,
     buffering: false,
@@ -273,15 +289,8 @@ export function useOpfsPlayback(userId: string, meetingId: string | null, revisi
   const deleteAudio = async () => {
     if (!meetingId) return;
     pause();
-    const previous = local;
-    setLocal(null);
-    try {
-      await audioStore.delete(meetingId);
-      setVersion((n) => n + 1);
-    } catch (error) {
-      setLocal(previous);
-      throw error;
-    }
+    await audioStore.delete(meetingId);
+    setVersion((n) => n + 1);
   };
   return { player, audioRef, secondaryRef, local: !!local, deleteAudio };
 }
