@@ -163,6 +163,20 @@ test('pages folder contents, keeps nested folders and hides private folders from
   await expect(rows.first()).toContainText('Reference material');
   await expect(rows.last()).toContainText('Planning note 25');
   await expect(more).toHaveCount(0);
+
+  await page
+    .getByTestId('page-tree')
+    .getByRole('button', { name: 'Expand Planning notes' })
+    .click();
+  await rowAction(page, 'Planning note 3', 'Rename');
+  const rename = page.getByRole('textbox', { name: /^Rename/ });
+  await rename.fill('Planning note renamed');
+  await rename.press('Enter');
+  await expect(contents.getByRole('link', { name: /Planning note renamed/ })).toBeVisible();
+  await expect(rows).toHaveCount(26);
+  await expect(rows.last()).toContainText('Planning note 25');
+  await expect(more).toHaveCount(0);
+
   await contents.getByRole('link', { name: /Reference material/ }).click();
   await expect(page).toHaveURL(`/d/${nested.id}`);
   await expect(contents.getByRole('link', { name: /Project brief/ })).toBeVisible();

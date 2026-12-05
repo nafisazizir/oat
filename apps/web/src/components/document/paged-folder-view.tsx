@@ -18,33 +18,34 @@ export function PagedFolderView({
 }) {
   const { client } = useWorkspaceHost();
   const [list, setList] = useState<{
-    initial: FolderContentsPage;
-    page: FolderContentsPage;
+    continuation: FolderContentsPage | null;
     status: 'idle' | 'loading' | 'error';
-  }>({ initial, page: initial, status: 'idle' });
-  if (list.initial !== initial) setList({ initial, page: initial, status: 'idle' });
+  }>({ continuation: null, status: 'idle' });
+  const cursor = list.continuation ? list.continuation.nextCursor : initial.nextCursor;
+  const seen = new Set(initial.nodes.map((node) => node.id));
+  const nodes = [
+    ...initial.nodes,
+    ...(list.continuation?.nodes ?? []).filter((node) => {
+      if (seen.has(node.id)) return false;
+      seen.add(node.id);
+      return true;
+    }),
+  ];
 
   async function loadMore() {
-    const cursor = list.page.nextCursor;
     if (cursor === null || list.status === 'loading') return;
     setList({ ...list, status: 'loading' });
     try {
       const next = await client.folders.children(folder.id, cursor);
-      setList((current) => {
-        if (current.initial !== initial) return current;
-        return {
-          ...current,
-          status: 'idle',
-          page: {
-            nodes: [...current.page.nodes, ...next.nodes],
-            nextCursor: next.nextCursor,
-          },
-        };
-      });
+      setList((current) => ({
+        status: 'idle',
+        continuation: {
+          nodes: [...(current.continuation?.nodes ?? []), ...next.nodes],
+          nextCursor: next.nextCursor,
+        },
+      }));
     } catch {
-      setList((current) =>
-        current.initial === initial ? { ...current, status: 'error' } : current,
-      );
+      setList((current) => ({ ...current, status: 'error' }));
     }
   }
 
@@ -52,9 +53,9 @@ export function PagedFolderView({
     <FolderView
       folder={folder}
       workspace={workspace}
-      children={list.page.nodes}
+      children={nodes}
       contentsFooter={
-        list.page.nextCursor !== null && (
+        cursor !== null && (
           <div className="flex flex-col items-center gap-2">
             {list.status === 'error' && (
               <p role="alert" className="text-copy-13 text-gray-900">
