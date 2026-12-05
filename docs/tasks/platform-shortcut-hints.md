@@ -34,3 +34,15 @@ passing on simulated Mac (2 failed, 1 passed). It passed on all three platforms 
 Signed-in Linux Chromium runs captured the original and updated Search and Settings labels in
 the same sidebar state. The after run opened the command palette with Ctrl+K and Settings with
 Ctrl+, without console errors. Native Windows and macOS browsers were not run.
+
+A labelled comparison also captures the signed-in app on main and the branch with a Windows
+user agent and `navigator.platform=Win32`, and on the branch with `MacIntel`. Chromium runs
+on Linux in all three panels.
+
+The full local gate at `c3e720a` reported 87 passed, 10 failed, 16 skipped and 2 not run in
+web E2E; editor E2E reported 16 passed and 2 skipped, and all 29 desktop cases skipped on Linux.
+On clean main at `778a588`, the note/calendar axe check and sidebar visibility badge check
+failed in both themes, as did the smoke check for an empty page tree and the recording test's
+60-second budget (at a different assertion). Enhance versions, conflict resolution, task
+assignment and template creation passed on main and on focused branch reruns. The original
+local-install typecheck error cleared after a frozen dependency install.

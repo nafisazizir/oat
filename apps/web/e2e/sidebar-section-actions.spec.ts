@@ -1,0 +1,65 @@
+import { devices } from '@playwright/test';
+
+import { expect, test } from './fixtures';
+
+const { defaultBrowserType: _browser, ...phone } = devices['Pixel 7'];
+
+test.describe('touch sidebar', () => {
+  test.use(phone);
+
+  test('section actions are visible and tappable without hover', async ({ page }, testInfo) => {
+    await page.goto('/home');
+    expect(await page.evaluate(() => matchMedia('(hover: none)').matches)).toBe(true);
+    await page.getByTestId('sidebar-trigger').tap();
+    const sidebar = page.getByRole('dialog', { name: 'Sidebar' });
+    const addPrivate = sidebar.getByRole('button', { name: 'Add to Private' });
+    const addShared = sidebar.getByRole('button', { name: 'Add to Shared' });
+    const newChat = sidebar.getByRole('link', { name: 'New chat' });
+
+    if (process.env.E2E_SIDEBAR_SCREENSHOTS) {
+      await sidebar.screenshot({ path: testInfo.outputPath('touch-sidebar.png'), scale: 'css' });
+    }
+    for (const action of [addPrivate, addShared, newChat]) {
+      await expect(action).toHaveCSS('opacity', '1');
+    }
+    for (const add of [addPrivate, addShared]) {
+      await add.tap();
+      await expect(page.getByRole('menuitem', { name: 'New page', exact: true })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: 'New folder', exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(add).toHaveAttribute('aria-expanded', 'false');
+    }
+    await newChat.tap();
+    await expect(page).toHaveURL(/\/assistant$/);
+  });
+});
+
+test('pointer sidebar section actions still reveal on hover and focus', async ({
+  page,
+}, testInfo) => {
+  await page.goto('/home');
+  expect(await page.evaluate(() => matchMedia('(hover: hover)').matches)).toBe(true);
+  const sidebar = page.getByTestId('app-sidebar');
+  const actions = [
+    ['tree-section-private', sidebar.getByRole('button', { name: 'Add to Private' })],
+    ['tree-section-shared', sidebar.getByRole('button', { name: 'Add to Shared' })],
+    ['chats-section', sidebar.getByRole('link', { name: 'New chat' })],
+  ] as const;
+
+  for (const [, action] of actions) await expect(action).toHaveCSS('opacity', '0');
+  if (process.env.E2E_SIDEBAR_SCREENSHOTS) {
+    await sidebar.screenshot({ path: testInfo.outputPath('pointer-idle.png'), scale: 'css' });
+  }
+  for (const [section, action] of actions) {
+    await sidebar.getByTestId(section).hover();
+    await expect(action).toHaveCSS('opacity', '1');
+  }
+  if (process.env.E2E_SIDEBAR_SCREENSHOTS) {
+    await sidebar.screenshot({ path: testInfo.outputPath('pointer-hover.png'), scale: 'css' });
+  }
+  await page.mouse.move(500, 20);
+  const [, newChat] = actions[2];
+  await expect(newChat).toHaveCSS('opacity', '0');
+  await newChat.focus();
+  await expect(newChat).toHaveCSS('opacity', '1');
+});

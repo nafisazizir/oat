@@ -12,6 +12,7 @@ import { AppSidebar } from './app-sidebar';
 import { WorkspaceHost } from './host';
 import { hrefOf } from './routes';
 import { ShellDataProvider } from './shell-data';
+import { registerBeforeWorkspaceLeave } from './switch-workspace';
 import { TreeActionsProvider, useTreeActions } from './tree-actions';
 import type { ShellData } from './tree';
 
@@ -231,7 +232,77 @@ describe('shared workspace shell', () => {
     await user.click(await screen.findByRole('menuitem', { name: /Cached/ }));
     expect(switchWorkspace).toHaveBeenCalledWith('cached');
     expect(remote).not.toHaveBeenCalled();
+    expect(host.navigate).toHaveBeenCalledWith({ view: 'home' });
     expect(host.refresh).toHaveBeenCalled();
+  });
+
+  it('routes Home when switching workspaces from an open document', async () => {
+    const { user, host } = setup(
+      { ...data, workspaces: [workspace, { ...workspace, id: 'other', name: 'Second Workspace' }] },
+      false,
+      'web',
+      { route: { view: 'document', id: 'p' } },
+    );
+    const switchActive = vi.spyOn(host.client.workspaces, 'switchActive');
+    await user.click(screen.getByTestId('workspace-switcher'));
+    await user.click(await screen.findByRole('menuitem', { name: /Second Workspace/ }));
+    await waitFor(() => expect(switchActive).toHaveBeenCalledWith('other'));
+    expect(host.navigate).toHaveBeenCalledWith({ view: 'home' });
+    expect(host.refresh).toHaveBeenCalled();
+  });
+
+  it('runs draft protection before switching workspaces and aborts if blocked', async () => {
+    const guard = vi.fn().mockResolvedValue(false);
+    const unregister = registerBeforeWorkspaceLeave(guard);
+    try {
+      const { user, host } = setup(
+        {
+          ...data,
+          workspaces: [workspace, { ...workspace, id: 'other', name: 'Second Workspace' }],
+        },
+        false,
+        'web',
+        { route: { view: 'document', id: 'p' } },
+      );
+      const switchActive = vi.spyOn(host.client.workspaces, 'switchActive');
+      await user.click(screen.getByTestId('workspace-switcher'));
+      await user.click(await screen.findByRole('menuitem', { name: /Second Workspace/ }));
+      await waitFor(() => expect(guard).toHaveBeenCalledOnce());
+      expect(switchActive).not.toHaveBeenCalled();
+      expect(host.navigate).not.toHaveBeenCalled();
+      expect(host.refresh).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
+  });
+
+  it('waits for draft flush before switching workspaces and routing Home', async () => {
+    const events: string[] = [];
+    const unregister = registerBeforeWorkspaceLeave(async () => {
+      events.push('flush');
+      return true;
+    });
+    try {
+      const switchWorkspace = vi.fn(async () => {
+        events.push('switch');
+      });
+      const { user, host } = setup(
+        {
+          ...data,
+          workspaces: [workspace, { ...workspace, id: 'other', name: 'Second Workspace' }],
+        },
+        false,
+        'web',
+        { route: { view: 'document', id: 'p' }, switchWorkspace },
+      );
+      await user.click(screen.getByTestId('workspace-switcher'));
+      await user.click(await screen.findByRole('menuitem', { name: /Second Workspace/ }));
+      await waitFor(() => expect(host.navigate).toHaveBeenCalledWith({ view: 'home' }));
+      expect(events).toEqual(['flush', 'switch']);
+      expect(host.refresh).toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
   });
   it.each([4, 0, null])('exports desktop notes through the host (count %s)', async (count) => {
     const exportNotes = vi.fn().mockResolvedValue(count);
