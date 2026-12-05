@@ -1,5 +1,8 @@
 import { DocumentKindSchema, DocumentVisibilitySchema, FolderVisibilitySchema } from '@oat/core';
 import { z } from 'zod';
+import { listSidebarNodesById, listSidebarPage } from '@oat/services/document-pages';
+import { SIDEBAR_ID_BATCH_SIZE, type SidebarPage } from '@oat/services/dto/api-types';
+import { documentNode, folderNode } from '@/lib/tree';
 
 import {
   createDocument,
@@ -103,6 +106,46 @@ export const EXPORTS_PER_MINUTE = 5;
 
 export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimiter } = {}) {
   return {
+    sidebar: {
+      GET: apiRoute(deps, async ({ db, actor, url }) => {
+        const ids = url.searchParams.get('ids');
+        if (ids !== null) {
+          let input: unknown;
+          try {
+            input = JSON.parse(ids);
+          } catch {
+            throw badRequest('Invalid sidebar item IDs.');
+          }
+          const parsed = z.array(Id).min(1).max(SIDEBAR_ID_BATCH_SIZE).safeParse(input);
+          if (!parsed.success) throw badRequest('Invalid sidebar item IDs.');
+          const rows = await listSidebarNodesById(db, actor, workspaceParam(url), parsed.data);
+          return {
+            nodes: [...rows.folders.map(folderNode), ...rows.documents.map(documentNode)],
+            nextOffset: null,
+          } satisfies SidebarPage;
+        }
+        const parsed = z
+          .object({
+            area: z.enum(['private', 'shared']),
+            parentId: Id.optional(),
+            offset: z.coerce.number().int().min(0).max(2_147_483_000),
+          })
+          .safeParse(Object.fromEntries(url.searchParams));
+        if (!parsed.success) throw badRequest('Invalid sidebar page.');
+        const { area, parentId, offset } = parsed.data;
+        const page = await listSidebarPage(
+          db,
+          actor,
+          workspaceParam(url),
+          { area, parentId: parentId ?? null },
+          offset,
+        );
+        return {
+          nodes: [...page.folders.map(folderNode), ...page.documents.map(documentNode)],
+          nextOffset: page.nextOffset,
+        } satisfies SidebarPage;
+      }),
+    },
     /** `/api/documents` */
     documents: {
       GET: apiRoute(deps, async ({ db, actor, url }) =>

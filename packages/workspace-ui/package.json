@@ -13,6 +13,7 @@
     "./host": "./src/host.tsx",
     "./shell-data": "./src/shell-data.tsx",
     "./tree-actions": "./src/tree-actions.tsx",
+    "./tree-pagination": "./src/tree-pagination.tsx",
     "./leave-workspace-dialog": "./src/leave-workspace-dialog.tsx",
     "./*": "./src/*.ts",
     "./*.test": null,

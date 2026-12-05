@@ -49,21 +49,21 @@ function applyOp(data: TreeData, op: TreeOp): TreeData {
       if (!node) return data;
       return {
         documents: documents.filter((d) => d.id !== op.id),
-        trash: [{ ...node, deletedAt: op.deletedAt }, ...trash],
+        trash: trash.some((d) => d.id === op.id)
+          ? trash
+          : [{ ...node, deletedAt: op.deletedAt }, ...trash],
       };
     }
     case 'deleteFolder': {
       // The folder and its subfolders go; the pages inside land in the trash.
       const ids = subtreeIds(documents, op.id);
-      const removed = documents.filter((d) => ids.has(d.id));
+      const trashedIds = new Set(trash.map((d) => d.id));
+      const removed = documents.filter(
+        (d) => ids.has(d.id) && d.kind !== 'folder' && !trashedIds.has(d.id),
+      );
       return {
         documents: documents.filter((d) => !ids.has(d.id)),
-        trash: [
-          ...removed
-            .filter((d) => d.kind !== 'folder')
-            .map((d) => ({ ...d, deletedAt: op.deletedAt })),
-          ...trash,
-        ],
+        trash: [...removed.map((d) => ({ ...d, deletedAt: op.deletedAt })), ...trash],
       };
     }
     case 'restore': {

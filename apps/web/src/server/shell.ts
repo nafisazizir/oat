@@ -10,6 +10,11 @@ import {
 } from '@oat/auth';
 import { type CalendarEvent, createPermissionContext } from '@oat/core';
 import { meeting } from '@oat/db';
+import {
+  DOCUMENT_PAGE_SIZE,
+  listDocumentPage,
+  listSidebarPage,
+} from '@oat/services/document-pages';
 import { eq } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { cache } from 'react';
@@ -17,6 +22,7 @@ import { cache } from 'react';
 import type { DocumentDetail, DocumentSummary, FolderSummary } from '@/lib/api-types';
 import {
   childrenOf,
+  type Area,
   displayName,
   documentNode,
   type DocumentNode,
@@ -128,26 +134,44 @@ const getContext = cache(async () => {
   return { db, user, session, workspaces, actor, active };
 });
 
-/** User, workspaces and the active workspace's tree + trash for the signed-in frame. */
-export const getShellData = cache(async (): Promise<ShellData> => {
+export type WebShellData = ShellData & { sidebarOffsets: Record<Area, number | null> | null };
+
+/** User, workspaces and the first page of each sidebar section for the signed-in frame. */
+export const getShellData = cache(async (): Promise<WebShellData> => {
   const { db, user, workspaces, actor, active } = await getContext();
-  const [folders, documents, trash, canJoin] = await Promise.all([
-    listFolders(db, actor, active.id),
-    listDocuments(db, actor, active.id),
-    listDocuments(db, actor, active.id, { trash: true }),
+  const [privateTree, sharedTree, canJoin] = await Promise.all([
+    listSidebarPage(db, actor, active.id, { area: 'private' }, 0),
+    listSidebarPage(db, actor, active.id, { area: 'shared' }, 0),
     // Yes or no only, with the context already loaded (never a workspace the user is in).
     hasAnyJoinChoice(db, user.id, actor.ctx),
   ]);
-  return buildShellData({
-    user,
-    workspaces,
-    activeWorkspaceId: active.id,
-    folders,
-    documents,
-    trash,
-    canJoin,
-  });
+  const paginated = privateTree.nextOffset !== null || sharedTree.nextOffset !== null;
+  const [privatePage, sharedPage] = paginated
+    ? await Promise.all([
+        listSidebarPage(db, actor, active.id, { area: 'private', parentId: null }, 0),
+        listSidebarPage(db, actor, active.id, { area: 'shared', parentId: null }, 0),
+      ])
+    : [privateTree, sharedTree];
+  return {
+    ...buildShellData({
+      user,
+      workspaces,
+      activeWorkspaceId: active.id,
+      folders: [...privatePage.folders, ...sharedPage.folders],
+      documents: [...privatePage.documents, ...sharedPage.documents],
+      canJoin,
+    }),
+    sidebarOffsets: paginated
+      ? { private: privatePage.nextOffset, shared: sharedPage.nextOffset }
+      : null,
+  };
 });
+
+export async function loadHomeNotes(page: number) {
+  const { db, actor, active } = await getContext();
+  const result = await listDocumentPage(db, actor, active.id, (page - 1) * DOCUMENT_PAGE_SIZE);
+  return { documents: result.documents.map(documentNode), hasMore: result.hasMore };
+}
 
 export type DocumentPageData =
   | { type: 'document'; document: DocumentDetail }
@@ -160,7 +184,7 @@ const isNotFound = (error: unknown) => error instanceof ApiError && error.status
  * `undefined` when it doesn't exist *or* the user can't read it (the page 404s either way).
  */
 export const loadDocumentPage = cache(async (id: string): Promise<DocumentPageData | undefined> => {
-  const { db, actor, active } = await getContext();
+  const { db, actor } = await getContext();
   try {
     return { type: 'document', document: await getDocument(db, actor, id) };
   } catch (error) {
@@ -168,18 +192,14 @@ export const loadDocumentPage = cache(async (id: string): Promise<DocumentPageDa
   }
   try {
     const folder = await readableFolder(db, actor, id);
-    // The active workspace's tree is already loaded; a folder from another workspace loads its own.
-    const documents =
-      folder.workspaceId === active.id
-        ? (await getShellData()).documents
-        : await Promise.all([
-            listFolders(db, actor, folder.workspaceId),
-            listDocuments(db, actor, folder.workspaceId),
-          ]).then(([folders, docs]) => [...folders.map(folderNode), ...docs.map(documentNode)]);
+    const [folders, docs] = await Promise.all([
+      listFolders(db, actor, folder.workspaceId, { parentId: folder.id }),
+      listDocuments(db, actor, folder.workspaceId, { folderId: folder.id }),
+    ]);
     return {
       type: 'folder',
       folder: toFolderSummary(actor, folder),
-      children: childrenOf(documents, folder.id),
+      children: childrenOf([...folders.map(folderNode), ...docs.map(documentNode)], folder.id),
     };
   } catch (error) {
     if (!isNotFound(error)) throw error;
