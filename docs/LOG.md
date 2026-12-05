@@ -473,6 +473,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Desktop packaging](tasks/9.1-desktop-packaging.md) · The Linux packaging smoke
   test launched the app from its ASAR and verified the configured origin. macOS artifacts are
   verified by the Desktop installer workflow; signing, notarization and auto-update remain deferred.
+- 2026-12-05 · [Tasks fetch failures](tasks/tasks-fetch-error.md) · Reproduced the silent 503
+  in the web app. The shared Tasks view now scopes its last successful result to the same query and
+  shows a recoverable alert independently of retained rows.
 - 2026-12-05 · [Hosted integration and web E2E gates](tasks/ci-full-test-gates.md) · Kept the fast jobs
   and added migration/integration and two web Playwright shards, each backed by the test Compose stack.
   Hosted verification is tracked in the task file.
