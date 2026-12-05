@@ -1,4 +1,5 @@
-import { type Env, resolveDeepgramEndpoints } from '@oat/stt/deepgram-config';
+import { LIVE_TRANSCRIPTION_MODEL } from '@oat/stt/gateway-live';
+import { createGateway } from 'ai';
 
 import type { SttTokenResponse } from '@/lib/api-types';
 
@@ -8,9 +9,7 @@ import { isTrustedWrite } from './api/route';
 /*
  * `POST /api/stt/token` (task 2.5, D-17): the desktop never holds a long-lived STT key. A signed-in client
  * (cookie or `Authorization: Bearer`) gets a short-lived token from the provider's grant endpoint plus the
- * live websocket URL it is valid for:
- *   - `DEEPGRAM_API_KEY` set → real Deepgram (`POST https://api.deepgram.com/v1/auth/grant`, key server-side);
- *   - otherwise the Deepgram-compatible mock at `${MOCKS_URL}/stt` (dev, tests; D-11).
+ * live websocket URL it is valid for, from AI Gateway or the local mock.
  * Each call asks the provider for a fresh token: tokens are never cached or shared between users.
  *
  *   200 { accessToken, expiresIn, listenUrl, keyterms } · 401 no session · 403 cross-site cookie request
@@ -21,13 +20,13 @@ import { isTrustedWrite } from './api/route';
 export const STT_TOKEN_TTL_SECONDS = 60;
 const GRANT_TIMEOUT_MS = 5_000;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+type SttEnv = Readonly<Record<string, string | undefined>>;
 
 export type SttTokenDeps = {
   /** Better Auth session lookup (cookie or bearer). */
   getSession(headers: Headers): Promise<{ user: { id: string } } | null>;
   allowedOrigins(): readonly string[];
-  /** `process.env` (DEEPGRAM_API_KEY, DEEPGRAM_BASE_URL, MOCKS_URL, NODE_ENV). */
-  env(): Env;
+  env(): SttEnv;
   fetch?: typeof globalThis.fetch;
   onError?: (message: string, error?: unknown) => void;
   /**
@@ -38,8 +37,7 @@ export type SttTokenDeps = {
 };
 
 /**
- * Keyterm budget: each term becomes a `keyterm=` query parameter on the live websocket URL, and Deepgram caps
- * keyterm prompting (~500 tokens), so a long profile vocabulary must not break the connection.
+ * Bound the profile vocabulary passed to the model.
  */
 export const KEYTERM_LIMITS = { terms: 50, termChars: 40, queryBytes: 2048 } as const;
 
@@ -77,50 +75,22 @@ export function createSttTokenRoute(deps: SttTokenDeps): (request: Request) => P
       if (!session) throw unauthorized();
 
       const env = deps.env();
-      const endpoints = resolveDeepgramEndpoints(env);
-      // A production server without a key must not hand out the local mock (unless it really is local,
-      // as in `pnpm dev:app`), the way `@oat/ai` refuses to fall back to localhost.
-      if (
-        env.NODE_ENV === 'production' &&
-        endpoints.mock &&
-        !LOOPBACK.has(new URL(endpoints.baseUrl).hostname)
-      ) {
-        onError('stt-token: no DEEPGRAM_API_KEY in production');
-        throw unavailable();
-      }
-      const apiKey = env.DEEPGRAM_API_KEY?.trim();
-      let res: Response;
+      let grant: { token: string; url: string };
       try {
-        res = await doFetch(endpoints.grantUrl, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            ...(apiKey ? { authorization: `Token ${apiKey}` } : {}),
-          },
-          body: JSON.stringify({ ttl_seconds: STT_TOKEN_TTL_SECONDS }),
-          redirect: 'error',
-          signal: AbortSignal.timeout(GRANT_TIMEOUT_MS),
+        grant = await sttGateway(env, (input, init) =>
+          doFetch(input, {
+            ...init,
+            redirect: 'error',
+            signal: AbortSignal.timeout(GRANT_TIMEOUT_MS),
+          }),
+        ).gateway.experimental_transcription.getToken({
+          model: LIVE_TRANSCRIPTION_MODEL,
+          expiresAfterSeconds: STT_TOKEN_TTL_SECONDS,
         });
-      } catch (error) {
-        onError('stt-token: grant request failed', error);
+      } catch {
+        onError('stt-token: Gateway could not mint a transcription token');
         throw unavailable();
       }
-      if (!res.ok) {
-        onError(`stt-token: grant answered HTTP ${res.status}`);
-        throw unavailable();
-      }
-      const body = (await res.json().catch(() => null)) as {
-        access_token?: unknown;
-        expires_in?: unknown;
-      } | null;
-      if (typeof body?.access_token !== 'string' || body.access_token === '') {
-        onError('stt-token: grant returned no access_token');
-        throw unavailable();
-      }
-      const expiresIn =
-        typeof body.expires_in === 'number' && body.expires_in > 0
-          ? body.expires_in
-          : STT_TOKEN_TTL_SECONDS;
       let keyterms: string[] = [];
       if (deps.keyterms) {
         try {
@@ -130,9 +100,9 @@ export function createSttTokenRoute(deps: SttTokenDeps): (request: Request) => P
         }
       }
       const payload: SttTokenResponse = {
-        accessToken: body.access_token,
-        expiresIn,
-        listenUrl: endpoints.listenUrl,
+        accessToken: grant.token,
+        expiresIn: STT_TOKEN_TTL_SECONDS,
+        listenUrl: grant.url,
         keyterms,
       };
       return Response.json(payload, { headers: { 'cache-control': 'no-store' } });
@@ -141,5 +111,31 @@ export function createSttTokenRoute(deps: SttTokenDeps): (request: Request) => P
       if (apiError) return errorResponse(apiError);
       throw error;
     }
+  };
+}
+
+export function sttGateway(env: SttEnv, fetch?: typeof globalThis.fetch) {
+  const apiKey = env.AI_GATEWAY_API_KEY?.trim();
+  if (apiKey || env.VERCEL_OIDC_TOKEN?.trim() || env.VERCEL) {
+    return {
+      mock: false,
+      gateway: createGateway({
+        apiKey,
+        baseURL: env.AI_GATEWAY_BASE_URL?.trim() || undefined,
+        fetch,
+      }),
+    };
+  }
+  const mock = new URL(env.MOCKS_URL?.trim() || 'http://localhost:14010');
+  if (env.NODE_ENV === 'production' && (!env.MOCKS_URL?.trim() || !LOOPBACK.has(mock.hostname))) {
+    throw new Error('No AI Gateway credential configured');
+  }
+  return {
+    mock: true,
+    gateway: createGateway({
+      apiKey: 'oat-local-mock',
+      baseURL: new URL('/stt', mock).toString(),
+      fetch,
+    }),
   };
 }

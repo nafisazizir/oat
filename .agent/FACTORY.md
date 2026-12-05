@@ -84,8 +84,8 @@ The factory only works if agents can check their own work. Design for it:
 - **Audio:** `FileSource` replays WAV fixtures (`fixtures/audio/*.wav`, two-channel me/them) through the
   same pipeline as the Swift sidecar. The real sidecar is verified once per change by a human checkpoint
   (macOS permission prompts can't be automated).
-- **STT:** `FakeSttProvider` returns scripted segments; a small recorded-response fixture covers the
-  Deepgram adapter. A live Deepgram smoke test runs only when `DEEPGRAM_API_KEY` is set.
+- **STT:** `FakeSttProvider` returns scripted segments; the local AI Gateway mock covers live streaming
+  and archive backfill. A real Gateway check requires a configured API key or Vercel OIDC.
 - **AI:** evals with fixture meetings; schema-validated outputs; a mocked model for unit tests.
 - **Web:** Playwright against `next dev` and against the Vercel preview URL.
 - **Desktop:** Playwright's Electron support (`_electron.launch`) for renderer flows; main-process logic
@@ -114,7 +114,7 @@ The factory only works if agents can check their own work. Design for it:
 
 ## 7. Human checkpoints (stop and ask)
 
-- Any credential/API key/OAuth app setup (Deepgram, AI Gateway, Google, Notion, Neon, Vercel link).
+- Any credential/API key/OAuth app setup (AI Gateway, Google, Notion, Neon, Vercel link).
 - macOS permission prompts (microphone, screen & system audio recording, calendars, accessibility).
 - Apple code signing, notarization, publishing a desktop release.
 - Production deploys, custom domains, anything that costs money beyond the dev tier.

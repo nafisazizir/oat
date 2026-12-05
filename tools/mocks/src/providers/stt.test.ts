@@ -1,28 +1,32 @@
 import { readFile } from 'node:fs/promises';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { createApp } from '../app.ts';
 import { startMocks, type RunningMocks } from '../server.ts';
 import standupShort from '../../../../fixtures/audio/standup-short.segments.json' with { type: 'json' };
 import { fixtureWords } from './stt.ts';
 
-// Grant over app.request(); websockets against an in-process server (no containers: unit tests).
+import { setTimeout as delay } from 'node:timers/promises';
 
-interface Results {
-  type: 'Results';
+const MODEL = 'elevenlabs/scribe-v2-realtime';
+const GRANT = '/v1/realtime/client-secrets';
+const PROTOCOL = 'ai-gateway-transcription.v1';
+const START = JSON.stringify({
+  type: 'transcription-stream.start',
+  inputAudioFormat: { type: 'audio/pcm', rate: 16_000 },
+});
+const DONE = JSON.stringify({ type: 'transcription-stream.audio-done' });
+
+interface Word {
+  text: string;
   start: number;
-  duration: number;
-  is_final: boolean;
-  speech_final: boolean;
-  from_finalize: boolean;
-  channel: {
-    alternatives: {
-      transcript: string;
-      words: { word: string; start: number; end: number; punctuated_word?: string }[];
-    }[];
-  };
+  end: number;
 }
-type ServerMessage = Results | { type: 'Metadata'; duration: number };
+interface ServerMessage {
+  type: string;
+  text?: string;
+  durationInSeconds?: number;
+  rawValue?: { words?: Word[] };
+}
 
 let running: RunningMocks | undefined;
 afterEach(async () => {
@@ -30,42 +34,40 @@ afterEach(async () => {
   running = undefined;
 });
 
-async function mocks(): Promise<RunningMocks> {
-  running = await startMocks();
-  return running;
-}
-
-const BASE_QUERY =
-  'encoding=linear16&sample_rate=16000&channels=1&interim_results=true&smart_format=true';
-
-interface Session {
-  ws: WebSocket;
-  messages: ServerMessage[];
-  closed: Promise<{ code: number; reason: string }>;
-}
-
-function connect(
-  m: RunningMocks,
-  query: string,
-  headers: Record<string, string> = { Authorization: 'Token dev' },
-  protocols?: string[],
-): Promise<Session> {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`${m.url.replace('http', 'ws')}/stt/v1/listen?${query}`, protocols, {
-      headers,
-    });
-    const messages: ServerMessage[] = [];
-    const closed = new Promise<{ code: number; reason: string }>((done) =>
-      ws.on('close', (code, reason) => done({ code, reason: reason.toString() })),
-    );
-    ws.on('message', (data) => messages.push(JSON.parse(data.toString()) as ServerMessage));
-    ws.on('open', () => resolve({ ws, messages, closed }));
-    ws.on('unexpected-response', (_req, res) => {
-      reject(Object.assign(new Error(`status ${res.statusCode}`), { status: res.statusCode }));
-    });
-    ws.on('error', reject);
+function mint(m: RunningMocks, expiresIn = 60) {
+  return fetch(m.url + GRANT, {
+    method: 'POST',
+    headers: { authorization: 'Bearer test', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: MODEL, routeKind: 'transcription', expiresIn }),
   });
 }
+
+async function token(m: RunningMocks) {
+  const body = (await (await mint(m)).json()) as { token: string };
+  return body.token;
+}
+
+function connect(m: RunningMocks, q: string, key?: string, start = START) {
+  const url = `${m.url.replace(/^http/, 'ws')}/stt/transcription-model?${q}`;
+  return new Promise<{ ws: WebSocket; messages: ServerMessage[]; closed: Promise<number> }>(
+    (resolve, reject) => {
+      const ws = new WebSocket(url, key ? [PROTOCOL, `ai-gateway-auth.${key}`] : [PROTOCOL]);
+      const messages: ServerMessage[] = [];
+      const closed = new Promise<number>((done) => ws.on('close', done));
+      ws.on('message', (data) => messages.push(JSON.parse(data.toString()) as ServerMessage));
+      ws.on('open', () => {
+        ws.send(start);
+        resolve({ ws, messages, closed });
+      });
+      ws.on('unexpected-response', (_req, res) => {
+        res.resume();
+        reject(Object.assign(new Error(`status ${res.statusCode}`), { status: res.statusCode }));
+      });
+      ws.on('error', reject);
+    },
+  );
+}
+const query = `ai-model-id=${MODEL}`;
 
 /** 16 kHz mono PCM: silence (tiny noise) and tone sections, in ms. */
 function synth(parts: { ms: number; tone: boolean }[]): Buffer {
@@ -105,252 +107,101 @@ async function wavChannel(name: string, channel: 0 | 1): Promise<Buffer> {
   throw new Error('no data chunk');
 }
 
-const results = (s: Session) => s.messages.filter((m): m is Results => m.type === 'Results');
-const finals = (s: Session) => results(s).filter((r) => r.is_final);
-const text = (rs: Results[]) =>
-  rs
-    .map((r) => r.channel.alternatives[0]!.transcript)
-    .filter(Boolean)
-    .join(' ');
-
-async function closeStream(s: Session) {
-  s.ws.send(JSON.stringify({ type: 'CloseStream' }));
-  return s.closed;
-}
-
-describe('stt grant (POST /stt/v1/auth/grant)', () => {
-  it('issues a short-lived token', async () => {
-    const { app } = createApp();
-    const res = await app.request('/stt/v1/auth/grant', { method: 'POST' });
+describe('AI Gateway STT mock', () => {
+  it('mints a model-scoped grant, validates TTL, and rejects expired grants', async () => {
+    const m = (running = await startMocks());
+    const now = Math.floor(Date.now() / 1000);
+    const res = await mint(m, 1);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { access_token: string; expires_in: number };
-    expect(body.access_token).toMatch(/^mock-dg-/);
-    expect(body.expires_in).toBe(30);
+    const body = (await res.json()) as { token: string; expiresAt: number };
+    expect(body.token).toMatch(/^mock-stt-/);
+    expect(body.expiresAt).toBeGreaterThanOrEqual(now + 1);
+    expect((await mint(m, 301)).status).toBe(400);
+    await delay(1050);
+    await expect(connect(m, query, body.token)).rejects.toMatchObject({ status: 401 });
   });
 
-  it('honours ttl_seconds and validates it', async () => {
-    const { app } = createApp();
-    const ok = await app.request('/stt/v1/auth/grant', {
-      method: 'POST',
-      body: JSON.stringify({ ttl_seconds: 120 }),
-    });
-    expect(await ok.json()).toMatchObject({ expires_in: 120 });
-    const bad = await app.request('/stt/v1/auth/grant', {
-      method: 'POST',
-      body: JSON.stringify({ ttl_seconds: 0 }),
-    });
-    expect(bad.status).toBe(400);
+  it('requires a fresh grant and redacts it in the upgrade log', async () => {
+    const m = (running = await startMocks());
+    await expect(connect(m, query)).rejects.toMatchObject({ status: 401 });
+    await expect(connect(m, query, 'forged')).rejects.toMatchObject({ status: 401 });
+    const key = await token(m);
+    const stream = await connect(m, query, key);
+    expect(stream.ws.protocol).toBe(PROTOCOL);
+    stream.ws.send(DONE);
+    expect(await stream.closed).toBe(1000);
+    await expect(connect(m, query, key)).rejects.toMatchObject({ status: 401 });
+    const logged = m.log.list({ provider: 'stt' }).find((r) => r.status === 101);
+    expect(logged?.headers['sec-websocket-protocol']).toBe(`${PROTOCOL}, [redacted]`);
   });
 
-  it('rejects with reject_auth', async () => {
-    const { app } = createApp();
-    const res = await app.request('/stt/v1/auth/grant?reject_auth=1', { method: 'POST' });
-    expect(res.status).toBe(401);
-  });
-});
-
-describe('stt listen handshake', () => {
-  it('requires credentials and only accepts granted bearer tokens', async () => {
-    const m = await mocks();
-    await expect(connect(m, BASE_QUERY, {})).rejects.toMatchObject({ status: 401 });
-    await expect(
-      connect(m, BASE_QUERY, { Authorization: 'Bearer not-granted' }),
-    ).rejects.toMatchObject({ status: 401 });
-    await expect(connect(m, `${BASE_QUERY}&reject_auth=1`)).rejects.toMatchObject({
-      status: 401,
-    });
-
-    const grant = (await (
-      await fetch(`${m.url}/stt/v1/auth/grant`, { method: 'POST' })
-    ).json()) as { access_token: string };
-    const viaHeader = await connect(m, BASE_QUERY, {
-      Authorization: `Bearer ${grant.access_token}`,
-    });
-    viaHeader.ws.close();
-    const viaProtocol = await connect(m, BASE_QUERY, {}, ['bearer', grant.access_token]);
-    expect(viaProtocol.ws.protocol).toBe('bearer');
-    viaProtocol.ws.close();
-
-    const statuses = m.log.list({ provider: 'stt' }).map((r) => r.status);
-    expect(statuses).toEqual([401, 401, 401, 200, 101, 101]);
-    const logged = m.log.list({ provider: 'stt' }).at(-1)!;
-    expect(logged.headers['sec-websocket-protocol']).toBe('bearer, [redacted]');
-  });
-
-  it('validates the query (400)', async () => {
-    const m = await mocks();
-    await expect(connect(m, 'encoding=opus&sample_rate=16000')).rejects.toMatchObject({
-      status: 400,
-    });
-    await expect(connect(m, 'encoding=linear16')).rejects.toMatchObject({ status: 400 });
-    await expect(
-      connect(m, `${BASE_QUERY}&mock_fixture=nope&mock_channel=mic`),
-    ).rejects.toMatchObject({ status: 400 });
-  });
-});
-
-describe('stt listen scenarios', () => {
-  it('reject_status answers the handshake with that status (402/429)', async () => {
-    const m = await mocks();
-    await expect(connect(m, `${BASE_QUERY}&reject_status=402`)).rejects.toMatchObject({
-      status: 402,
-    });
-    await expect(connect(m, `${BASE_QUERY}&reject_status=429`)).rejects.toMatchObject({
-      status: 429,
-    });
-  });
-
-  it('rejects an expired granted token', async () => {
-    const m = await mocks();
-    const grant = (await (
-      await fetch(`${m.url}/stt/v1/auth/grant`, {
-        method: 'POST',
-        body: JSON.stringify({ ttl_seconds: 1 }),
-      })
-    ).json()) as { access_token: string };
-    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2_000 });
-    try {
-      await expect(
-        connect(m, BASE_QUERY, { Authorization: `Bearer ${grant.access_token}` }),
-      ).rejects.toMatchObject({ status: 401 });
-    } finally {
-      vi.useRealTimers();
+  it('validates the model and audio format, and supports simulated handshake refusals', async () => {
+    const m = (running = await startMocks());
+    await expect(connect(m, 'ai-model-id=unknown')).rejects.toMatchObject({ status: 400 });
+    for (const status of [402, 429]) {
+      await expect(connect(m, `${query}&reject_status=${status}`)).rejects.toMatchObject({
+        status,
+      });
     }
+    const stream = await connect(m, query, await token(m), START.replace('16000', '100'));
+    expect(await stream.closed).toBe(1002);
   });
 
-  it('endpointing=false: no speech_final at the end of speech; Finalize flushes', async () => {
-    const s = await connect(
-      await mocks(),
-      `${BASE_QUERY.replace('interim_results=true', 'interim_results=false')}&endpointing=false`,
-    );
+  it('streams partials and timestamped finals, then flushes on audio-done', async () => {
+    const m = (running = await startMocks());
+    const stream = await connect(m, query, await token(m));
     sendChunked(
-      s.ws,
-      synth([
-        { ms: 1500, tone: true },
-        { ms: 1000, tone: false },
-      ]),
-    );
-    s.ws.send(JSON.stringify({ type: 'Finalize' }));
-    await closeStream(s);
-    const fs = finals(s).filter((r) => r.channel.alternatives[0]!.transcript);
-    expect(fs[0]).toMatchObject({ from_finalize: true });
-  });
-});
-
-describe('stt listen (corpus mode)', () => {
-  it('emits interims while speech goes on, a speech_final after the endpoint, contiguous results', async () => {
-    const s = await connect(await mocks(), `${BASE_QUERY}&endpointing=300`);
-    sendChunked(
-      s.ws,
+      stream.ws,
       synth([
         { ms: 1000, tone: false },
         { ms: 2000, tone: true },
-        { ms: 1000, tone: false },
       ]),
     );
-    const closed = await closeStream(s);
-    expect(closed.code).toBe(1000);
-
-    const rs = results(s);
-    const firstFinal = rs.findIndex((r) => r.is_final);
-    expect(firstFinal).toBeGreaterThan(0);
-    expect(rs.slice(0, firstFinal).every((r) => !r.is_final)).toBe(true);
-    const f = rs[firstFinal]!;
-    expect(f.speech_final).toBe(true);
-    expect(f.channel.alternatives[0]!.transcript).toMatch(/^Let us start with/);
-    const words = f.channel.alternatives[0]!.words;
-    expect(words[0]!.start).toBeGreaterThanOrEqual(1);
-    expect(words.at(-1)!.end).toBeLessThanOrEqual(3.1);
-    // Finals tile the audio without gaps or overlap.
-    const fs = finals(s);
-    for (let i = 1; i < fs.length; i++) {
-      expect(fs[i]!.start).toBeCloseTo(fs[i - 1]!.start + fs[i - 1]!.duration, 3);
-    }
-    expect(s.messages.at(-1)).toMatchObject({ type: 'Metadata', duration: 4 });
+    stream.ws.send(DONE);
+    expect(await stream.closed).toBe(1000);
+    expect(stream.messages.some(({ type }) => type === 'transcript-partial')).toBe(true);
+    const words = stream.messages.find(({ type }) => type === 'raw')?.rawValue?.words;
+    expect(words?.map(({ text }) => text).join(' ')).toMatch(/^Let us start with/);
+    expect(words?.[0]?.start).toBeGreaterThanOrEqual(1);
+    expect(words?.at(-1)?.end).toBeLessThanOrEqual(3);
+    expect(stream.messages.at(-1)).toMatchObject({ type: 'finish', durationInSeconds: 3 });
   });
 
-  it('finalizes on Finalize with from_finalize', async () => {
-    const s = await connect(await mocks(), BASE_QUERY);
-    sendChunked(s.ws, synth([{ ms: 1500, tone: true }]));
-    s.ws.send(JSON.stringify({ type: 'Finalize' }));
-    await closeStream(s);
-    expect(finals(s)[0]).toMatchObject({ from_finalize: true, is_final: true });
-  });
-
-  it('closes 1011 when idle and stays open with KeepAlive', async () => {
-    const m = await mocks();
-    const idle = await connect(m, `${BASE_QUERY}&mock_idle_timeout_ms=150`);
-    expect((await idle.closed).code).toBe(1011);
-
-    const kept = await connect(m, `${BASE_QUERY}&mock_idle_timeout_ms=150`);
-    const timer = setInterval(() => kept.ws.send(JSON.stringify({ type: 'KeepAlive' })), 40);
-    await new Promise((r) => setTimeout(r, 400));
-    clearInterval(timer);
-    expect(kept.ws.readyState).toBe(WebSocket.OPEN);
-    await closeStream(kept);
-  });
-
-  it('delays messages with latency_ms', async () => {
-    const s = await connect(await mocks(), `${BASE_QUERY}&latency_ms=200`);
+  it('delays responses, drops only the requested connections, and closes when idle', async () => {
+    const m = (running = await startMocks());
+    const scenario = `${query}&drop_after_ms=200&mock_session=replay`;
+    const first = await connect(m, scenario, await token(m));
+    sendChunked(first.ws, synth([{ ms: 500, tone: true }]));
+    expect(await first.closed).toBe(1006);
+    const key = await token(m);
     const t0 = performance.now();
-    sendChunked(s.ws, synth([{ ms: 1500, tone: true }]));
-    await new Promise<void>((resolve) => s.ws.once('message', () => resolve()));
+    const second = await connect(m, scenario + '&mock_offset_ms=200', key);
+    sendChunked(second.ws, synth([{ ms: 500, tone: true }]));
+    second.ws.send(DONE);
+    expect(await second.closed).toBe(1000);
+    const delayed = await connect(m, `${query}&latency_ms=200`, await token(m));
+    delayed.ws.send(DONE);
+    expect(await delayed.closed).toBe(1000);
     expect(performance.now() - t0).toBeGreaterThanOrEqual(190);
-    await closeStream(s);
+    const idle = await connect(m, `${query}&mock_idle_timeout_ms=80`, await token(m));
+    expect(await idle.closed).toBe(1011);
   });
 
-  it('drop_after_ms terminates the first connection only', async () => {
-    const m = await mocks();
-    const q = `${BASE_QUERY}&drop_after_ms=1000&mock_session=a`;
-    const first = await connect(m, q);
-    sendChunked(first.ws, synth([{ ms: 2000, tone: false }]));
-    expect((await first.closed).code).toBe(1006);
-
-    const second = await connect(m, `${q}&mock_offset_ms=900`);
-    sendChunked(second.ws, synth([{ ms: 2000, tone: false }]));
-    expect((await closeStream(second)).code).toBe(1000);
-  });
-});
-
-describe('stt listen (fixture mode)', () => {
-  it('transcribes a fixture channel to its ground truth, with word times on the socket clock', async () => {
-    const s = await connect(
-      await mocks(),
-      `${BASE_QUERY}&mock_fixture=standup-short&mock_channel=mic&endpointing=300`,
+  it('transcribes fixture words on the socket clock after reconnect', async () => {
+    const m = (running = await startMocks());
+    const offsetMs = 16_000;
+    const pcm = await wavChannel('standup-short', 0);
+    const stream = await connect(
+      m,
+      `${query}&mock_fixture=standup-short&mock_channel=mic&mock_offset_ms=${offsetMs}`,
+      await token(m),
     );
-    sendChunked(s.ws, await wavChannel('standup-short', 0));
-    await closeStream(s);
-
-    const truth = standupShort.filter((x) => x.source === 'mic').map((x) => x.text);
-    expect(text(finals(s))).toBe(truth.join(' '));
-    expect(results(s).some((r) => !r.is_final)).toBe(true);
-    const first = finals(s).find((r) => r.channel.alternatives[0]!.words.length)!;
-    expect(first.channel.alternatives[0]!.words[0]).toMatchObject({
-      word: 'morning',
-      punctuated_word: 'Morning,',
-      start: 0.5,
-    });
-  });
-
-  it('maps fixture time through mock_offset_ms (reconnect replay)', async () => {
-    const s = await connect(
-      await mocks(),
-      `${BASE_QUERY}&mock_fixture=standup-short&mock_channel=system&mock_offset_ms=16000`,
-    );
-    const system = await wavChannel('standup-short', 1);
-    sendChunked(s.ws, system.subarray(16_000 * 32));
-    await closeStream(s);
-    const truth = standupShort.filter((x) => x.source === 'system' && x.startMs >= 16_000);
-    expect(text(finals(s))).toBe(truth.map((x) => x.text).join(' '));
-    const firstWord = finals(s).find((r) => r.channel.alternatives[0]!.words.length)!.channel
-      .alternatives[0]!.words[0]!;
-    expect(firstWord.start).toBeCloseTo((truth[0]!.startMs - 16_000) / 1000, 2);
-  });
-
-  it('spreads words over each segment', () => {
-    const words = fixtureWords(standupShort, 'system');
-    expect(words[0]).toMatchObject({ startMs: 8634, punctuated: 'Nice.' });
-    const firstSeg = words.slice(0, 8);
-    expect(firstSeg.at(-1)!.endMs).toBeCloseTo(11729, 6);
+    sendChunked(stream.ws, pcm.subarray(offsetMs * 32));
+    stream.ws.send(DONE);
+    expect(await stream.closed).toBe(1000);
+    const expected = fixtureWords(standupShort, 'mic').filter((w) => w.centerMs >= offsetMs);
+    const words = stream.messages.flatMap((part) => part.rawValue?.words ?? []);
+    expect(words.map((w) => w.text)).toEqual(expected.map((w) => w.punctuated));
+    expect(words[0]?.start).toBeCloseTo((expected[0]!.startMs - offsetMs) / 1000, 2);
   });
 });

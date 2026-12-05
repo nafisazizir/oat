@@ -19,7 +19,7 @@ function grantResponse(body: unknown, status = 200) {
 }
 
 function route(overrides: Partial<SttTokenDeps> = {}) {
-  const fetch = vi.fn(async () => grantResponse({ access_token: 'tok-1', expires_in: 60 }));
+  const fetch = vi.fn(async () => grantResponse({ token: 'tok-1', expiresAt: 60 }));
   const onError = vi.fn();
   const handler = createSttTokenRoute({
     getSession: signedIn,
@@ -47,14 +47,19 @@ describe('POST /api/stt/token', () => {
     expect(await res.json()).toEqual({
       accessToken: 'tok-1',
       expiresIn: 60,
-      listenUrl: 'ws://localhost:14010/stt/v1/listen',
+      listenUrl:
+        'ws://localhost:14010/stt/transcription-model?ai-model-id=elevenlabs%2Fscribe-v2-realtime',
       keyterms: [],
     });
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('http://localhost:14010/stt/v1/auth/grant');
+    expect(url).toBe('http://localhost:14010/v1/realtime/client-secrets');
     expect(init.method).toBe('POST');
-    expect(JSON.parse(String(init.body))).toEqual({ ttl_seconds: STT_TOKEN_TTL_SECONDS });
-    expect(new Headers(init.headers).has('authorization')).toBe(false);
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'elevenlabs/scribe-v2-realtime',
+      routeKind: 'transcription',
+      expiresIn: STT_TOKEN_TTL_SECONDS,
+    });
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer oat-local-mock');
   });
 
   it('adds the session user’s profile vocabulary as keyterms; a lookup failure only drops them', async () => {
@@ -84,15 +89,17 @@ describe('POST /api/stt/token', () => {
     expect(bytes).toBeLessThanOrEqual(KEYTERM_LIMITS.queryBytes);
   });
 
-  it('uses real Deepgram with the server-side key when DEEPGRAM_API_KEY is set', async () => {
-    const { handler, fetch } = route({ env: () => ({ DEEPGRAM_API_KEY: 'dg-secret' }) });
+  it('uses AI Gateway with the server-side key when AI_GATEWAY_API_KEY is set', async () => {
+    const { handler, fetch } = route({ env: () => ({ AI_GATEWAY_API_KEY: 'gateway-key' }) });
     const res = await handler(bearerRequest());
     const body = (await res.json()) as Record<string, unknown>;
-    expect(body.listenUrl).toBe('wss://api.deepgram.com/v1/listen');
-    expect(JSON.stringify(body)).not.toContain('dg-secret');
+    expect(body.listenUrl).toBe(
+      'wss://ai-gateway.vercel.sh/v4/ai/transcription-model?ai-model-id=elevenlabs%2Fscribe-v2-realtime',
+    );
+    expect(JSON.stringify(body)).not.toContain('gateway-key');
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('https://api.deepgram.com/v1/auth/grant');
-    expect(new Headers(init.headers).get('authorization')).toBe('Token dg-secret');
+    expect(url).toBe('https://ai-gateway.vercel.sh/v1/realtime/client-secrets');
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer gateway-key');
   });
 
   it('asks the provider every time (tokens are never shared between calls or users)', async () => {

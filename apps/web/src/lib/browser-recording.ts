@@ -1,7 +1,7 @@
 import type { SyncPushResponse, SyncMeetingPush } from '@oat/core/sync';
 import { updateLiveTranscript } from '@oat/meeting-ui/live-transcript';
 import { meetingWhen } from '@oat/meeting-ui/format';
-import { BrowserSttStream, type SttSegment, type AudioFrame } from '@oat/stt/browser';
+import { GatewaySttStream, type SttSegment, type AudioFrame } from '@oat/stt/browser';
 
 import { meetingApi } from './meeting';
 import { pcmWorkletModule } from './recording-pcm';
@@ -117,7 +117,7 @@ export class BrowserRecording {
   #context: AudioContext | undefined;
   #media: MediaStream[] = [];
   #nodes: AudioNode[] = [];
-  #streams: BrowserSttStream[] = [];
+  #streams: GatewaySttStream[] = [];
   #queue = new RecordingQueue(
     (entries) =>
       recordingPost<SyncPushResponse>('/api/sync/push', { entries, device: { name: 'Browser' } }),
@@ -251,7 +251,7 @@ export class BrowserRecording {
       this.#checkSession();
       for (const [index, media] of this.#media.entries()) {
         const source = index === 0 ? 'mic' : 'system';
-        const stream = new BrowserSttStream({
+        const stream = new GatewaySttStream({
           source,
           sampleRate: 16000,
           getToken: () => recordingPost('/api/stt/token'),

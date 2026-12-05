@@ -470,3 +470,5 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   original-notes toast timeout on main, despite the note being restored. History success
   messages now get fresh toast IDs so an exiting toast cannot remove the next confirmation.
   Chromium checks active success messages and still verifies restored content and persistence.
+
+- 2026-12-05 · [STT Gateway migration](tasks/stt-ai-gateway.md) · D-44: live transcription and archive backfill moved to AI Gateway; verification tracked in the task file.

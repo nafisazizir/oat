@@ -417,3 +417,12 @@ editor can link the note to one (`PUT`/`DELETE /api/documents/:id/calendar-event
 key, fills an empty platform and adds the event's attendees; it never changes the title or body. Web only for
 now; the desktop header shows the same pill without the menu.
 
+## D-44 · 2026-12-05 · accepted · human
+
+**Route all AI through Vercel AI Gateway, including speech-to-text.** This supersedes the provider
+choices in D-10, D-11, D-14, and D-17 without changing capture or storage. Use
+`elevenlabs/scribe-v2-realtime` for live WebSocket transcription: Gateway lists it as a streaming
+transcription model, so clients can still show partials without waiting for batch jobs. Use
+`elevenlabs/scribe-v2` via the server for archive backfill. The web API uses the existing
+`AI_GATEWAY_API_KEY` or Vercel OIDC; web and desktop clients receive only short-lived, model-scoped live
+grants. Development and tests use the local Gateway mock. Apple signing is unchanged.

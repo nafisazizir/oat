@@ -52,7 +52,7 @@ function run(cmd, args, cwd) {
     const env = Object.fromEntries(
       Object.entries(process.env).filter(
         ([k]) =>
-          !/^(DATABASE_URL|REDIS_URL|MOCKS_URL|AI_|DEEPGRAM_|NOTION_|OAT_|BETTER_AUTH_)/.test(k),
+          !/^(DATABASE_URL|REDIS_URL|MOCKS_URL|AI_|VERCEL|NOTION_|OAT_|BETTER_AUTH_)/.test(k),
       ),
     );
     const child = spawn(cmd, args, { cwd, stdio: 'inherit', env });

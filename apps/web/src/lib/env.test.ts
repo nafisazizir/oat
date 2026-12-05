@@ -21,7 +21,6 @@ describe('parseEnv', () => {
     const env = parseEnv(example);
     expect(env.AI_GATEWAY_API_KEY).toBeUndefined();
     expect(env.AI_GATEWAY_BASE_URL).toBeUndefined();
-    expect(env.DEEPGRAM_API_KEY).toBeUndefined();
     expect(env.SMTP_USER).toBeUndefined();
   });
 
@@ -42,7 +41,9 @@ describe('parseEnv', () => {
   });
 
   it('rejects a malformed optional base URL', () => {
-    expect(() => parseEnv({ ...example, DEEPGRAM_BASE_URL: 'nope' })).toThrow(/DEEPGRAM_BASE_URL/);
+    expect(() => parseEnv({ ...example, AI_GATEWAY_BASE_URL: 'nope' })).toThrow(
+      /AI_GATEWAY_BASE_URL/,
+    );
   });
 });
 
@@ -61,7 +62,6 @@ describe('integrationModes', () => {
     const env = parseEnv({
       ...example,
       AI_GATEWAY_API_KEY: 'k',
-      DEEPGRAM_API_KEY: 'k',
       OAUTH_GOOGLE_ISSUER: 'https://accounts.google.com',
       NOTION_OAUTH_CLIENT_ID: 'id',
       NOTION_OAUTH_CLIENT_SECRET: 'secret',

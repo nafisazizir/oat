@@ -39,4 +39,4 @@ task brief (`task-file`), spawn a subagent (`subagent-briefs`) or research Grano
 pnpm + Turborepo · TypeScript everywhere · Electron + Vite (desktop) · Swift sidecar (audio capture) ·
 Next.js App Router on Vercel (web + API) · Postgres (Neon) + Drizzle · SQLite on desktop · Better Auth ·
 TipTap editor (JSON canonical, Markdown derived) · shadcn/ui + Tailwind tokens · Vercel AI SDK via AI Gateway ·
-Deepgram streaming STT (behind a provider interface) · eve for durable background agents (from M8).
+AI Gateway streaming STT (behind a provider interface) · eve for durable background agents (from M8).

@@ -1,0 +1,36 @@
+# Route speech-to-text through AI Gateway
+
+status: verify
+milestone: recording · deps: 2.2, 2.5, 2.7 · branch: devin/1796434555-stt-ai-gateway
+
+## Goal
+
+Use AI Gateway for transcription in the browser and macOS desktop app and for desktop archive backfill.
+Keep recording-clock timestamps, partials, finals, and reconnect/replay.
+
+## Context
+
+[D-44](../DECISIONS.md#d-44--2026-12-05--accepted--human) covers model selection and credentials.
+Apple Developer Program enrollment and signing are outside this change.
+
+## Acceptance and verification
+
+- Live STT uses Scribe v2 Realtime and a fresh scoped grant per socket.
+- Archive backfill uses Scribe v2 through the authenticated web API.
+- The mock and shared contract cover live timing, reconnect, and backfill.
+- Run `pnpm run ci --fast` and the relevant STT, web, and desktop integrations.
+- Live Gateway requires a provisioned key or OIDC token; desktop UI E2E requires macOS.
+
+## Evidence
+
+- Mocked Gateway: shared STT suites passed (30 unit, 9 integration); mock unit suite passed (111).
+- Web token and transcription routes passed (7 integration tests). Chromium recording passed
+  (3 tests including setup), exercising live mic transcription and persisted transcript playback.
+- Desktop archive recovery passed (1 integration test); the focused desktop unit suites passed
+  (39 tests with the CI timeout multiplier, `OAT_TEST_TIMEOUT_SCALE=3`).
+- `OAT_TEST_TIMEOUT_SCALE=3 pnpm run ci --fast` passed format, actionlint, typecheck, lint and
+  all 24 unit-test tasks.
+- The full integration gate passed (23 tasks). The full CI run was not green: Docker Hub
+  rate-limited actionlint, and an editor property test exceeded its 5-second budget. The
+  actionlint check passed after the image was pulled from the mirror.
+- No live credentials were provisioned. Native Electron E2E and visual verification were not run.

@@ -28,7 +28,7 @@ import { buildAgent, devEnv, freePort, startAgent } from '@oat/agents/post-meeti
 import { createAi } from '@oat/ai/provider';
 import { createDb, migrate } from '@oat/db';
 import { connectRedis, createIndexQueue, createIndexWorker, indexingConfig } from '@oat/indexing';
-import { gcalProvider, llmProvider, notionProvider, startMocks } from '@oat/mocks';
+import { gcalProvider, llmProvider, notionProvider, startMocks, sttProvider } from '@oat/mocks';
 import { createTestDatabase } from '@oat/testkit';
 
 import { databaseUrlFile, mocksUrlFile } from './paths';
@@ -47,6 +47,7 @@ const mocks = await startMocks({
     () => gcalProvider({ anchor: 'next-week' }),
     () => notionProvider(),
     () => llmProvider(),
+    () => sttProvider(),
   ],
 });
 const workerDb = createDb(db.url, { max: 4 });
@@ -114,6 +115,7 @@ console.log(
 const serverEnv = {
   ...process.env,
   DATABASE_URL: db.url,
+  MOCKS_URL: mocks.url,
   // Own rate-limit counters: parallel e2e servers share one dev Redis and all clients are 127.0.0.1.
   OAT_RATE_LIMIT_NAMESPACE: `e2e-${db.name}`,
   BETTER_AUTH_URL: `http://localhost:${port}`,

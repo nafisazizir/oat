@@ -4,7 +4,7 @@ import { BrowserRecording } from './browser-recording';
 import { meetingApi } from './meeting';
 import { BrowserAudioArchive } from './audio-store';
 import { IN_PROGRESS_MAX_MS } from '@oat/meeting-ui/format';
-import { BrowserSttStream, type SttSegment } from '@oat/stt/browser';
+import { GatewaySttStream, type SttSegment } from '@oat/stt/browser';
 
 function recordingLocks(occupied = false) {
   const held = new Set<string>();
@@ -135,8 +135,8 @@ describe('browser capture failures', () => {
       },
     });
     const pushed: unknown[] = [];
-    const listeners = vi.spyOn(BrowserSttStream.prototype, 'on');
-    const finish = vi.spyOn(BrowserSttStream.prototype, 'finish').mockImplementation(async () => {
+    const listeners = vi.spyOn(GatewaySttStream.prototype, 'on');
+    const finish = vi.spyOn(GatewaySttStream.prototype, 'finish').mockImplementation(async () => {
       expect(stop).toHaveBeenCalled();
       const listener = listeners.mock.calls.find(([event]) => event === 'segment')?.[1] as (
         segment: SttSegment,

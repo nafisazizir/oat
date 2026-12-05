@@ -59,7 +59,7 @@ All ports bind to `127.0.0.1` and sit in a private range so they don't clash wit
 | `redis`    | `redis:7.4.12-alpine`                                | 63790                     | Upstash / managed Redis              | `REDIS_URL`                       |
 | `mailpit`  | `axllent/mailpit:v1.33.1`                            | SMTP 11025, UI/API 18025  | Transactional email provider         | `SMTP_*`, `MAILPIT_URL`           |
 | `oauth`    | `ghcr.io/navikt/mock-oauth2-server:7.0.0` + `docker/oauth` | 18089               | Google OAuth / OIDC                  | `OAUTH_GOOGLE_*`                  |
-| `mocks`    | `tools/mocks` (`@oat/mocks`)                         | 14010                     | AI Gateway, Deepgram, Notion, GCal   | `MOCKS_URL`, `AI_*`, `DEEPGRAM_*`, `GOOGLE_CALENDAR_BASE_URL`, `NOTION_*` |
+| `mocks`    | `tools/mocks` (`@oat/mocks`)                         | 14010                     | AI Gateway, Notion, GCal   | `MOCKS_URL`, `AI_*`, `GOOGLE_CALENDAR_BASE_URL`, `NOTION_*` |
 
 - **Postgres**: database/user/password all `oat`. `vector`, `pg_trgm` and `unaccent` are enabled in `oat` and in
   `template1`, so every database created later has them too. Connect: `docker compose exec postgres psql -U oat`.
@@ -124,7 +124,7 @@ pnpm dev:app:stop                     # remove the app containers (stack keeps r
 `@oat/mocks` is a small Hono service. Each third-party API is a *provider* in `src/providers/<name>.ts`,
 mounted under `/<name>` and registered in `src/providers/index.ts` (today `example`, `llm`, `stt`, `gcal`
 and `notion`). A provider is a Hono sub-app plus optional
-`websockets` routes (raw `ws` sockets, e.g. a Deepgram-style streaming endpoint; see the `/example/ws` echo,
+`websockets` routes (raw `ws` sockets, e.g. a streaming transcription endpoint; see the `/example/ws` echo,
 with an optional `verify()` that can refuse the handshake with an HTTP status) and an optional `reset()`.
 Built-in routes:
 
@@ -182,32 +182,23 @@ the service natively while developing:
 MOCKS_PORT=14011 pnpm --filter @oat/mocks dev   # tsx watch; point MOCKS_URL at it (the container keeps :14010)
 ```
 
-### The `stt` provider (stands in for Deepgram)
+### The `stt` provider (stands in for AI Gateway transcription)
 
-- `POST /stt/v1/auth/grant` → `{ access_token, expires_in }` (short-lived token, D-17; body `{ ttl_seconds }`
-  optional). Any or no API key is accepted.
-- `WS /stt/v1/listen?encoding=linear16&sample_rate=16000&…`: binary PCM in, Deepgram `Results` JSON out
-  (interim + final, `speech_final`, `start`/`duration`, words; an often-empty interim every second of
-  silence), `KeepAlive`/`Finalize`/`CloseStream`, `endpointing=false`, close 1011 after 10 s without audio
-  or a message. Auth: `Authorization: Token <any>` or `Bearer <granted token>`
-  (or the `token`/`bearer` subprotocol pair); anything else is a 401 on the handshake.
-- Transcripts: an energy VAD finds speech; words come from a fixed sentence corpus, or with
-  `mock_fixture=<fixture>&mock_channel=mic|system` (+ `mock_offset_ms` after a reconnect) from
-  `fixtures/audio/<fixture>.segments.json`, so tests can assert exact text.
-- Scenario params (tests/dev tools only, never production code): `drop_after_ms` (+ `drop_times`,
-  `mock_session`), `latency_ms`, `reject_auth=1`, `reject_status=<code>` (e.g. 402/429 on the handshake),
-  `mock_idle_timeout_ms`. Full list in
-  `tools/mocks/src/providers/stt.ts`.
-- `POST /stt/v1/listen` (2.7): Deepgram's pre-recorded API subset — WAV (or raw `encoding=linear16`) body →
-  `metadata.duration`, `results.channels[0].alternatives[0].words`, `results.utterances` (`utterances=true`).
-  Same auth and word sources (`mock_fixture`/`mock_channel`/`mock_offset_ms` = time of the body's first
-  sample). The desktop uses it to back-fill STT outages from the local audio archive.
-- `POST /stt/_mock/outage {"down": true|false}` (2.7): while down, listen handshakes and batch requests get
-  503 and open sockets are dropped ("STT is down for 3 minutes"). `sttProvider({ acceptAnyBearer: true })`
-  (in-process only) accepts bearer tokens granted by another mock instance (the desktop e2e).
-- `@oat/stt` points at it by default (`resolveDeepgramEndpoints()`, see "Switching a provider" below). The
-  container image bundles the fixture ground truth; it gets the provider once `main` is rebuilt with
-  `pnpm dev:build`.
+- `POST /v1/realtime/client-secrets` mints a short-lived, single-use token scoped to
+  `elevenlabs/scribe-v2-realtime`. The app's authenticated `POST /api/stt/token` calls it server-side.
+- `WS /stt/transcription-model?ai-model-id=elevenlabs%2Fscribe-v2-realtime` takes a Gateway start frame,
+  raw 16-bit PCM, and an audio-done frame; it returns partials, timestamped commits, and a finish event.
+  Authentication uses the Gateway WebSocket subprotocols; the mock request log redacts the token.
+- `POST /stt/transcription-model` accepts the Gateway JSON envelope with base64 WAV audio and
+  `ai-model-id: elevenlabs/scribe-v2`. The desktop calls the authenticated `POST /api/stt/transcribe`
+  for archive backfill. The mock logs only the size of the audio payload.
+- Transcript words come from a deterministic corpus and energy VAD, or fixture ground truth selected by
+  `mock_fixture` and `mock_channel`; `mock_offset_ms` maps a replay or batch chunk to the fixture clock.
+  Other scenario parameters include `drop_after_ms`, `drop_times`, `mock_session`, `latency_ms`,
+  `reject_status`, and `mock_idle_timeout_ms`.
+- `POST /stt/_mock/outage` with `{"down":true}` closes active sockets and returns 503 for grants,
+  upgrades, and batch transcription until restored with `{"down":false}`.
+- Rebuild the local mock image with `pnpm dev:build` to get these routes; E2E uses the current checkout.
 
 ### The `gcal` provider (stands in for the Google Calendar API)
 
@@ -267,8 +258,7 @@ Every integration is selected by env: a base URL plus a key. With the key blank,
 
 | Integration | Real setup in `.env`                                                                    |
 | ----------- | --------------------------------------------------------------------------------------- |
-| AI Gateway  | `AI_GATEWAY_API_KEY=...` (`AI_GATEWAY_BASE_URL` only to override the default). On Vercel (`VERCEL`/`VERCEL_OIDC_TOKEN` set) without a key, the gateway uses Vercel OIDC. Otherwise `AI_BASE_URL` (default `${MOCKS_URL}/llm/v1`); with `NODE_ENV=production` and none of these set, `@oat/ai` throws `AiConfigError` instead of using localhost. Models per role: `AI_MODEL_ENHANCE/CHAT/FAST/EMBED` |
-| Deepgram    | `DEEPGRAM_API_KEY=...` (`DEEPGRAM_BASE_URL` only to override the default)               |
+| AI Gateway  | `AI_GATEWAY_API_KEY=...` (`AI_GATEWAY_BASE_URL` only to override the default). On Vercel (`VERCEL`/`VERCEL_OIDC_TOKEN` set) without a key, the gateway uses Vercel OIDC. Otherwise `AI_BASE_URL` (default `${MOCKS_URL}/llm/v1`); with `NODE_ENV=production` and none of these set, `@oat/ai` throws `AiConfigError` instead of using localhost. Models per role: `AI_MODEL_ENHANCE/CHAT/FAST/EMBED`. STT shares these credentials; with no Gateway credentials dev uses `${MOCKS_URL}/stt` |
 | Google      | `OAUTH_GOOGLE_ISSUER=https://accounts.google.com`, real `OAUTH_GOOGLE_CLIENT_ID/SECRET`; register the redirect URIs `${BETTER_AUTH_URL}/api/auth/callback/google` (sign-in) and `${BETTER_AUTH_URL}/api/auth/callback/google-calendar` (Connect Google Calendar), enable the Google Calendar API and add the `calendar.readonly` scope to the consent screen. Calendar reads then go to `https://www.googleapis.com` automatically (`GOOGLE_CALENDAR_BASE_URL` only to override) |
 | Notion      | `NOTION_OAUTH_CLIENT_ID/SECRET` of a Notion *public* integration (capabilities: read + insert + update content), redirect URI `${BETTER_AUTH_URL}/api/integrations/notion/callback`. The API then goes to `https://api.notion.com` (`NOTION_BASE_URL` only to override). In production with nothing set, Notion is hidden ("Not available") |
 | Email       | `SMTP_HOST/PORT/USER/PASSWORD/FROM` of the real provider (port 465 = implicit TLS)        |
@@ -413,8 +403,7 @@ writes `out/` (`out/main` ESM, `out/preload/index.cjs`, `out/renderer`). Run the
   the sidecar is never asked) and `OAT_TEST_RECORDING_MS`. Details:
   `docs/tasks/9.2-onboarding.md`.
 - **Recording (2.5).** Start/pause/stop in the main window (or Stop in the widget); the transcript is live
-  (mic = "me", system = "them"). STT tokens come from `POST /api/stt/token` (the mock in dev, Deepgram with
-  `DEEPGRAM_API_KEY`), audio goes to `<userData>/audio/<meeting>/{mic,system}.opus`. Sleep pauses the
+  (mic = "me", system = "them"). STT tokens come from `POST /api/stt/token` (the mock in dev, AI Gateway with a key or Vercel OIDC), audio goes to `<userData>/audio/<meeting>/{mic,system}.opus`. Sleep pauses the
   recording, quitting stops it gracefully first. Details: `docs/tasks/2.5-transcript-panel.md`.
 - **Local database + sync (2.6, D-19, D-28).** `<userData>/oat-<userId>.sqlite` (one per account; audio rows in the never-wiped `<userData>/audio-index.sqlite`) (`@oat/local-store`, Node's built-in
   `node:sqlite`: no native module, nothing to rebuild for Electron; WAL, one writer in main). It mirrors

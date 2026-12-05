@@ -1,9 +1,9 @@
 /**
  * `POST /api/stt/token` (2.5) with a real in-process Better Auth (bearer and cookie sessions, revoked
- * sessions) against the compose stack's Deepgram-compatible mock (`MOCKS_URL`, D-11).
+ * sessions) against the compose stack's AI Gateway mock (`MOCKS_URL`, D-11).
  */
 import { saveUserProfile } from '@oat/db';
-import { testEnv } from '@oat/testkit';
+import { startMocks, sttProvider, type RunningMocks } from '@oat/mocks';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { SttTokenResponse } from '@/lib/api-types';
@@ -16,20 +16,23 @@ import { createSttTokenRoute } from './stt-token';
 let h: Harness;
 let user: TestUser;
 let route: (request: Request) => Promise<Response>;
-const mocks = testEnv.mocksUrl();
+let mocks: RunningMocks;
 
 beforeAll(async () => {
   h = await createHarness();
+  mocks = await startMocks({ providers: [sttProvider] });
   user = await h.signUp('stt');
   route = createSttTokenRoute({
     getSession: (headers) => h.auth.api.getSession({ headers }),
     allowedOrigins: () => [BASE],
-    env: () => ({ MOCKS_URL: mocks }),
+    env: () => ({ MOCKS_URL: mocks.url }),
     keyterms: (userId) => profileKeyterms(h.db, userId),
   });
 }, 60_000);
 
-afterAll(() => h?.close());
+afterAll(async () => {
+  await Promise.all([h?.close(), mocks?.close()]);
+});
 
 const post = (headers: Record<string, string>) =>
   route(new Request(`${BASE}/api/stt/token`, { method: 'POST', headers }));
@@ -39,9 +42,11 @@ describe('POST /api/stt/token', () => {
     const res = await post({ authorization: `Bearer ${user.bearer}` });
     expect(res.status).toBe(200);
     const body = (await res.json()) as SttTokenResponse;
-    expect(body.accessToken).toMatch(/^mock-dg-/);
+    expect(body.accessToken).toMatch(/^mock-stt-/);
     expect(body.expiresIn).toBe(60);
-    expect(body.listenUrl).toBe(`${mocks.replace(/^http/, 'ws')}/stt/v1/listen`);
+    expect(body.listenUrl).toBe(
+      `${mocks.url.replace(/^http/, 'ws')}/stt/transcription-model?ai-model-id=elevenlabs%2Fscribe-v2-realtime`,
+    );
     expect(body.keyterms).toEqual([]);
   });
 

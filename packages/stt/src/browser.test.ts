@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { BrowserSttStream, type BrowserSocket } from './browser.ts';
+import { GatewaySttStream, type BrowserSocket } from './browser.ts';
 import type { SttSegment } from './types.ts';
 
 class Socket implements BrowserSocket {
@@ -20,17 +20,21 @@ class Socket implements BrowserSocket {
   open() {
     this.readyState = 1;
     this.onopen?.();
+    this.message({ type: 'stream-start' });
   }
-  result(text: string, final: boolean, duration = 0.02) {
-    this.onmessage?.({
-      data: JSON.stringify({
-        type: 'Results',
-        start: 0,
-        duration,
-        is_final: final,
-        channel: { alternatives: [{ transcript: text }] },
-      }),
+  message(message: unknown) {
+    this.onmessage?.({ data: JSON.stringify(message) });
+  }
+  result(text: string, final: boolean, endSecond = 0.02) {
+    this.message({
+      type: final ? 'transcript-final' : 'transcript-partial',
+      text,
+      startSecond: 0,
+      ...(final ? { endSecond } : { durationInSeconds: endSecond }),
     });
+  }
+  finish() {
+    this.message({ type: 'finish' });
   }
 }
 const frame = (tUs = 0) => ({
@@ -48,9 +52,10 @@ describe('browser STT', () => {
     const getToken = vi.fn(async () => ({
       listenUrl: 'ws://localhost/listen',
       accessToken: 'token',
+      expiresIn: 60,
       keyterms: [],
     }));
-    const stream = new BrowserSttStream({
+    const stream = new GatewaySttStream({
       source: 'mic',
       sampleRate: 16000,
       getToken,
@@ -75,9 +80,9 @@ describe('browser STT', () => {
     expect(getToken).toHaveBeenCalledTimes(2);
     sockets[1]!.open();
     expect(sockets[1]!.sent.filter((data) => data instanceof Uint8Array)).toHaveLength(1);
-    expect(sockets[1]!.sent.at(-1)).toBe('{"type":"CloseStream"}');
+    expect(sockets[1]!.sent.at(-1)).toBe('{"type":"transcription-stream.audio-done"}');
     sockets[1]!.result('Recovered last words', true);
-    sockets[1]!.onclose?.();
+    sockets[1]!.finish();
     await finish;
     expect(stream.committedMs).toBe(21.001);
     expect(stream.status).toBe('closed');
@@ -85,12 +90,13 @@ describe('browser STT', () => {
   it('trims finalized fractional-ms frames in integer microseconds before reconnecting', async () => {
     vi.useFakeTimers();
     const sockets: Socket[] = [];
-    const stream = new BrowserSttStream({
+    const stream = new GatewaySttStream({
       source: 'mic',
       sampleRate: 16000,
       getToken: async () => ({
         listenUrl: 'ws://localhost/listen',
         accessToken: 'token',
+        expiresIn: 60,
         keyterms: [],
       }),
       socket: () => {
@@ -110,7 +116,7 @@ describe('browser STT', () => {
     expect(sockets[1]!.sent.filter((data) => data instanceof Uint8Array)).toHaveLength(0);
     stream.write(frame(1126));
     const finish = stream.finish();
-    sockets[1]!.onclose?.();
+    sockets[1]!.finish();
     await finish;
     expect(stream.status).toBe('closed');
     await vi.advanceTimersByTimeAsync(30000);
@@ -123,13 +129,18 @@ describe('browser STT', () => {
       vi.useFakeTimers();
       const socket = new Socket();
       socket.bufferedAmount = 600000;
-      const stream = new BrowserSttStream({
+      const stream = new GatewaySttStream({
         source: 'mic',
         sampleRate: 16000,
         socket: () => socket,
         getToken: async () => {
           if (failure === 'offline') throw new Error('offline');
-          return { listenUrl: 'ws://localhost/listen', accessToken: 'token', keyterms: [] };
+          return {
+            listenUrl: 'ws://localhost/listen',
+            accessToken: 'token',
+            expiresIn: 60,
+            keyterms: [],
+          };
         },
       });
       const errors: string[] = [];
@@ -148,13 +159,14 @@ describe('browser STT', () => {
   it('reuses one id across interim updates and their final, allocating a new id only after finalization', async () => {
     vi.useFakeTimers();
     const socket = new Socket();
-    const stream = new BrowserSttStream({
+    const stream = new GatewaySttStream({
       source: 'mic',
       sampleRate: 16000,
       socket: () => socket,
       getToken: async () => ({
         listenUrl: 'ws://localhost/listen',
         accessToken: 'token',
+        expiresIn: 60,
         keyterms: [],
       }),
     });
@@ -179,13 +191,14 @@ describe('browser STT', () => {
     const getToken = vi.fn(async () => ({
       listenUrl: 'ws://localhost/listen',
       accessToken: 'token',
+      expiresIn: 60,
       keyterms: [],
     }));
     const socket = vi
       .fn()
       .mockReturnValueOnce(first)
       .mockImplementation(() => new Socket());
-    const stream = new BrowserSttStream({ source: 'mic', sampleRate: 16000, getToken, socket });
+    const stream = new GatewaySttStream({ source: 'mic', sampleRate: 16000, getToken, socket });
     const errors: string[] = [];
     stream.on('error', (error) => errors.push(error.message));
     await vi.advanceTimersByTimeAsync(0);
@@ -203,13 +216,14 @@ describe('browser STT', () => {
     vi.useFakeTimers();
     const socket = new Socket();
     socket.bufferedAmount = 600000;
-    const stream = new BrowserSttStream({
+    const stream = new GatewaySttStream({
       source: 'mic',
       sampleRate: 16000,
       socket: () => socket,
       getToken: async () => ({
         listenUrl: 'ws://localhost/listen',
         accessToken: 'token',
+        expiresIn: 60,
         keyterms: [],
       }),
     });
@@ -217,13 +231,13 @@ describe('browser STT', () => {
     await vi.advanceTimersByTimeAsync(0);
     socket.open();
     const finish = stream.finish();
-    expect(socket.sent).toHaveLength(0);
+    expect(socket.sent).toHaveLength(1);
     socket.bufferedAmount = 0;
     await vi.advanceTimersByTimeAsync(250);
     expect(socket.sent.filter((s) => s instanceof Uint8Array)).toHaveLength(1000);
-    expect(socket.sent.at(-1)).toBe('{"type":"CloseStream"}');
+    expect(socket.sent.at(-1)).toBe('{"type":"transcription-stream.audio-done"}');
     socket.result('All buffered speech', true, 20);
-    socket.onclose?.();
+    socket.finish();
     await finish;
     expect(stream.status).toBe('closed');
   });
@@ -237,11 +251,12 @@ describe('browser STT', () => {
       return socket;
     });
     const getToken = vi.fn(async () => ({
-      listenUrl: 'ws://localhost/stt/v1/listen',
+      listenUrl: 'ws://localhost/stt/transcription-model',
       accessToken: `grant-${sockets.length}`,
+      expiresIn: 60,
       keyterms: ['Oat'],
     }));
-    const stream = new BrowserSttStream({
+    const stream = new GatewaySttStream({
       source: 'mic',
       sampleRate: 16000,
       getToken,
@@ -253,10 +268,17 @@ describe('browser STT', () => {
     await vi.advanceTimersByTimeAsync(0);
     sockets[0]!.open();
     expect(connect.mock.calls[0]).toEqual([
-      expect.stringContaining('encoding=linear16'),
-      ['bearer', 'grant-0'],
+      'ws://localhost/stt/transcription-model',
+      ['ai-gateway-transcription.v1', 'ai-gateway-auth.grant-0'],
     ]);
-    expect(new URL(String(connect.mock.calls[0]?.[0])).searchParams.get('keyterm')).toBe('Oat');
+    expect(JSON.parse(String(sockets[0]!.sent[0]))).toMatchObject({
+      type: 'transcription-stream.start',
+      inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+      includeRawChunks: true,
+      providerOptions: {
+        elevenlabs: { streaming: { keyterms: ['Oat'], includeTimestamps: true } },
+      },
+    });
     sockets[0]!.result('draft', false);
     sockets[0]!.onclose?.();
     stream.write(frame(2020000));
@@ -273,8 +295,8 @@ describe('browser STT', () => {
       isFinal: true,
     });
     const finish = stream.finish();
-    expect(sockets[1]!.sent.at(-1)).toBe('{"type":"CloseStream"}');
-    sockets[1]!.onclose?.();
+    expect(sockets[1]!.sent.at(-1)).toBe('{"type":"transcription-stream.audio-done"}');
+    sockets[1]!.finish();
     await finish;
     expect(stream.status).toBe('closed');
   });
@@ -282,11 +304,13 @@ describe('browser STT', () => {
   it('retracts empty finals and retries a failed token without losing queued frames', async () => {
     vi.useFakeTimers();
     const socket = new Socket();
-    const getToken = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValue({ listenUrl: 'ws://localhost/listen', accessToken: 'new', keyterms: [] });
-    const stream = new BrowserSttStream({
+    const getToken = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({
+      listenUrl: 'ws://localhost/listen',
+      accessToken: 'new',
+      expiresIn: 60,
+      keyterms: [],
+    });
+    const stream = new GatewaySttStream({
       source: 'mic',
       sampleRate: 16000,
       getToken,
@@ -300,7 +324,7 @@ describe('browser STT', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(errors).toContain('connection');
     socket.open();
-    expect(socket.sent).toHaveLength(1);
+    expect(socket.sent.filter((s) => s instanceof Uint8Array)).toHaveLength(1);
     socket.result('uncertain', false);
     socket.result('', true);
     expect(segments.at(-1)).toMatchObject({ id: segments[0]!.id, text: '', isFinal: true });

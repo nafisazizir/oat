@@ -71,13 +71,26 @@ test('browser mic recording streams to mock STT and persists through cookie-auth
     socket.on('framereceived', (event) => {
       try {
         const message = JSON.parse(String(event.payload));
-        if (message.type === 'Results')
+        if (message.type === 'transcript-partial') {
           providerResults.push({
-            start: message.start,
-            duration: message.duration,
-            is_final: message.is_final,
-            text: message.channel.alternatives[0].transcript,
+            start: message.startSecond ?? 0,
+            duration: message.durationInSeconds ?? 0,
+            is_final: false,
+            text: message.text,
           });
+        } else if (
+          message.type === 'raw' &&
+          message.rawValue?.message_type === 'committed_transcript_with_timestamps'
+        ) {
+          const { text, words } = message.rawValue;
+          const start = words[0]?.start ?? 0;
+          providerResults.push({
+            start,
+            duration: (words.at(-1)?.end ?? start) - start,
+            is_final: true,
+            text,
+          });
+        }
       } catch {
         /* Binary PCM is not a provider result. */
       }

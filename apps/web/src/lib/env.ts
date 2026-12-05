@@ -49,8 +49,8 @@ export const envSchema = z
     MOCKS_URL: url,
     AI_GATEWAY_API_KEY: optional,
     AI_GATEWAY_BASE_URL: optional.pipe(url.optional()),
-    DEEPGRAM_API_KEY: optional,
-    DEEPGRAM_BASE_URL: optional.pipe(url.optional()),
+    VERCEL_OIDC_TOKEN: optional,
+    VERCEL: optional,
     /** Google Calendar API origin (blank: Google with a real issuer, else ${MOCKS_URL}/gcal). */
     GOOGLE_CALENDAR_BASE_URL: optional.pipe(url.optional()),
     /** Notion API origin (blank: api.notion.com with a client id, else ${MOCKS_URL}/notion). */
@@ -112,9 +112,10 @@ export function desktopDevHandoff(env: Pick<ServerEnv, 'NODE_ENV' | 'OAT_DESKTOP
 
 /** Which integrations talk to a real provider vs the local mock (key set → real). */
 export function integrationModes(env: ServerEnv) {
+  const ai = env.AI_GATEWAY_API_KEY || env.VERCEL_OIDC_TOKEN || env.VERCEL ? 'real' : 'mock';
   return {
-    ai: env.AI_GATEWAY_API_KEY ? 'real' : 'mock',
-    stt: env.DEEPGRAM_API_KEY ? 'real' : 'mock',
+    ai,
+    stt: ai,
     oauth: new URL(env.OAUTH_GOOGLE_ISSUER).hostname === 'accounts.google.com' ? 'real' : 'mock',
     calendar: isRealGoogleCalendar(googleCalendarBaseUrl(env)) ? 'real' : 'mock',
     notion: notionConfig(env)?.mode ?? 'off',

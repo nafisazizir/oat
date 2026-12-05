@@ -1365,9 +1365,6 @@ importers:
       '@oat/audio':
         specifier: workspace:*
         version: link:../audio
-      ws:
-        specifier: 'catalog:'
-        version: 8.23.0
     devDependencies:
       '@oat/mocks':
         specifier: workspace:*
@@ -1375,9 +1372,6 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
-      '@types/ws':
-        specifier: 'catalog:'
-        version: 8.18.2
       typescript:
         specifier: 'catalog:'
         version: 5.9.3

@@ -81,7 +81,7 @@ services:
     restart: unless-stopped
 
   mocks:
-    # Stands in for AI Gateway (LLM + embeddings), Deepgram, Notion, Google Calendar. See tools/mocks.
+    # Stands in for AI Gateway (LLM, embeddings, and STT), Notion, Google Calendar. See tools/mocks.
     build:
       context: .
       dockerfile: tools/mocks/Dockerfile
@@ -151,8 +151,6 @@ services:
       AI_GATEWAY_API_KEY: ${AI_GATEWAY_API_KEY:-}
       AI_GATEWAY_BASE_URL: ${AI_GATEWAY_BASE_URL:-}
       AI_BASE_URL: ${AI_BASE_URL:-}
-      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
-      DEEPGRAM_BASE_URL: ${DEEPGRAM_BASE_URL:-}
       # The post-meeting pipeline (8.3): the `agents` service. Without it, runs wait ("waiting for the
       # pipeline") until it is up.
       OAT_AGENTS_URL: http://agents:3100
