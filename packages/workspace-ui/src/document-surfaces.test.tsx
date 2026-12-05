@@ -404,7 +404,7 @@ describe('PageEditor', () => {
     vi.mocked(toast.dismiss).mockClear();
     unmount();
     expect(toast.dismiss).toHaveBeenCalledWith('conflict-doc');
-    action.onClick(new MouseEvent('click'));
+    action.onClick({} as Parameters<typeof action.onClick>[0]);
     expect(onReload).not.toHaveBeenCalled();
   });
   it('renders empty, read-only pages without saving', async () => {
