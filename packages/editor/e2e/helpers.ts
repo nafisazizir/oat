@@ -9,7 +9,7 @@ export async function openPlayground(
   const editor = page.getByRole('textbox', { name: 'Note' });
   await expect(editor).toBeVisible();
   await page.waitForFunction(() => window.__oatEditor !== undefined);
-  return editor;
+  return page.locator('.tiptap');
 }
 
 export function getJSON(page: Page): Promise<JSONContent> {
