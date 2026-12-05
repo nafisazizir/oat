@@ -195,4 +195,23 @@ describe('grouped desktop settings', () => {
     await userEvent.click(screen.getByTestId('settings-section-storage'));
     expect(await screen.findByText('Something went wrong.')).toBeTruthy();
   });
+
+  it('retries loading recording settings without leaving the section', async () => {
+    model.invoke.mockRejectedValueOnce(new Error('offline'));
+    show({ initialSection: 'recording' });
+    expect(await screen.findByText('Couldn’t load the recording settings.')).toBeTruthy();
+    expect(screen.queryByRole('switch')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    const enabled = await screen.findByRole('switch', {
+      name: 'Stop recording automatically when the meeting ends',
+    });
+    expect(enabled.getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByText('Couldn’t load the recording settings.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(
+      model.invoke.mock.calls.filter(([channel]) => channel === 'autostop:get-settings'),
+    ).toHaveLength(2);
+  });
 });

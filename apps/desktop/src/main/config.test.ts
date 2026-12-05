@@ -1,6 +1,28 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_WEB_URL, desktopConfigFromEnv, parseAudioSource, parseWebUrl } from './config.ts';
+import {
+  DEFAULT_WEB_URL,
+  buildWebOrigin,
+  desktopConfigFromEnv,
+  parseAudioSource,
+  parseWebUrl,
+} from './config.ts';
+
+describe('buildWebOrigin', () => {
+  it('defaults to localhost for an absent or empty build setting', () => {
+    expect(buildWebOrigin(undefined)).toBe(DEFAULT_WEB_URL);
+    expect(buildWebOrigin(' ')).toBe(DEFAULT_WEB_URL);
+  });
+
+  it('bakes only the normalized origin', () => {
+    expect(buildWebOrigin(' https://Oat.Example:443/path?q=1#hash ')).toBe('https://oat.example');
+  });
+
+  it.each(['not a URL', 'http://oat.example', 'https://user:pass@oat.example'])(
+    'rejects an invalid build setting: %s',
+    (raw) => expect(() => buildWebOrigin(raw)).toThrow(/OAT_SERVER_URL/),
+  );
+});
 
 describe('desktopConfigFromEnv', () => {
   it('dev: OAT_WEB_URL, else BETTER_AUTH_URL, else the default', () => {
@@ -38,6 +60,7 @@ describe('desktopConfigFromEnv', () => {
     const c = desktopConfigFromEnv(
       {
         OAT_WEB_URL: 'https://evil.example',
+        OAT_SERVER_URL: 'https://runtime.example',
         OAT_USER_DATA_DIR: '/tmp/x',
         OAT_E2E: '1',
         OAT_DEVTOOLS: '1',
@@ -50,7 +73,7 @@ describe('desktopConfigFromEnv', () => {
         OAT_PERMISSIONS: 'fixture:/tmp/permissions.json',
         OAT_TEST_RECORDING_MS: '1000',
       },
-      { isPackaged: true, bakedWebUrl: 'https://oat.example' },
+      { isPackaged: true, bakedWebUrl: buildWebOrigin('https://oat.example/') },
     );
     expect(c).toEqual({
       webUrl: 'https://oat.example',

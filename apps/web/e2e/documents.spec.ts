@@ -303,7 +303,10 @@ test.describe('conflicts', () => {
     await expect(editor(page).getByText('From elsewhere')).toBeVisible();
   });
 
-  test('an edit on a stale version shows the “changed elsewhere” state', async ({ page }) => {
+  test('a stale body edit can be compared and copied before using the saved version', async ({
+    page,
+    context,
+  }) => {
     const doc = await apiCreateDocument(page, { title: 'Shared draft' });
     await page.goto(`/d/${doc.id}`);
     await expect(page.getByTestId('document-title')).toHaveValue('Shared draft');
@@ -320,18 +323,35 @@ test.describe('conflicts', () => {
     await editor(page).click();
     await page.keyboard.type('My edit');
     await expect(page.getByTestId('save-status')).toHaveAttribute('data-state', 'conflict');
+    await expect(page.getByTestId('save-status')).toContainText('Not saved');
     await expect(page.getByText('This note changed elsewhere')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Reload' }).first()).toBeVisible();
+    await expect(page.getByTestId('document-title')).not.toBeEditable();
+    await expect(editor(page)).toHaveAttribute('contenteditable', 'false');
+    await expect(editor(page).getByText('My edit')).toBeVisible();
     await evidence33(page, 'conflict');
-    // Choosing Reload drops the local edits without an "unsaved changes" prompt, and shows theirs.
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.getByRole('button', { name: 'Compare versions' }).click();
+    const compare = page.getByRole('dialog', { name: 'Compare versions' });
+    await expect(compare.getByTestId('compare-local')).toContainText('My edit');
+    await expect(compare.getByTestId('compare-remote')).toContainText('Their edit');
+    await compare.getByRole('button', { name: 'Copy my edits' }).click();
+    await expect(compare.getByText('Copied')).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      'Shared draft\n\nMy edit',
+    );
+    await evidence33(page, 'conflict-compare');
+
     const dialogs: string[] = [];
     page.on('dialog', (dialog) => {
       dialogs.push(dialog.type());
       void dialog.accept();
     });
-    await page.getByTestId('save-status').getByRole('button', { name: 'Reload' }).click();
+    await compare.getByRole('button', { name: 'Discard & use latest' }).click();
+    await expect(compare).toHaveCount(0);
     await expect(editor(page).getByText('Their edit')).toBeVisible();
     await expect(editor(page).getByText('My edit')).toHaveCount(0);
+    await expect(editor(page)).toHaveAttribute('contenteditable', 'true');
+    await expect(page.getByTestId('document-title')).toBeEditable();
     expect(dialogs).toEqual([]);
   });
 });

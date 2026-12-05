@@ -1,0 +1,77 @@
+name: Desktop installer
+
+on:
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - 'native/oat-audio/**'
+      - 'packages/**'
+      - '.github/workflows/desktop-package.yml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.nvmrc'
+      - 'THIRD_PARTY_NOTICES.md'
+  push:
+    tags: ['v*', 'desktop-v*']
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: 'Web server origin (defaults to the OAT_SERVER_URL repository variable)'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: Unsigned macOS (${{ matrix.arch }})
+    runs-on: macos-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            swift_arch: arm64
+          - arch: x64
+            swift_arch: x86_64
+    env:
+      OAT_SERVER_URL: ${{ inputs.server_url || vars.OAT_SERVER_URL || 'https://oat.example.com' }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build installer and app bundle
+        run: pnpm --filter @oat/desktop run package "${{ matrix.arch }}"
+      - name: Verify packaged origin, app and audio sidecar
+        working-directory: apps/desktop
+        env:
+          OAT_ARCH: ${{ matrix.swift_arch }}
+        run: |
+          set -euo pipefail
+          app="$(find dist -type d -name Oat.app -print -quit)"
+          test -n "$app"
+          resources="$app/Contents/Resources"
+          test -s dist/*.dmg
+          test -s dist/*.zip
+          test -f "$resources/app.asar"
+          test -x "$resources/oat-audio"
+          test "$(lipo -archs "$app/Contents/MacOS/Oat")" = "$OAT_ARCH"
+          test "$(lipo -archs "$resources/oat-audio")" = "$OAT_ARCH"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleURLTypes:0:CFBundleURLSchemes:0' "$app/Contents/Info.plist")" = oat
+          origin="$(node --input-type=module -e "import { buildWebOrigin } from './src/main/config.ts'; console.log(buildWebOrigin(process.env.OAT_SERVER_URL))")"
+          grep -aFq -- "bakedWebUrl: \"$origin\"" "$resources/app.asar"
+          printf 'Verified packaged server origin: %s\n' "$origin" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oat-macos-${{ matrix.arch }}
+          path: |
+            apps/desktop/dist/*.dmg
+            apps/desktop/dist/*.zip
+          if-no-files-found: error

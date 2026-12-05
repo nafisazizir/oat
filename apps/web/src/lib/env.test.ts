@@ -9,6 +9,15 @@ const example = parseDotenv(
   readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8'),
 ) as Record<string, string>;
 
+const production = {
+  ...example,
+  NODE_ENV: 'production',
+  MOCKS_URL: undefined,
+  OAUTH_GOOGLE_ISSUER: 'https://accounts.google.com',
+  AI_GATEWAY_API_KEY: 'gateway-key',
+  DEEPGRAM_API_KEY: 'deepgram-key',
+};
+
 describe('parseEnv', () => {
   it('accepts the .env.example defaults as-is (the app boots on a fresh checkout)', () => {
     const env = parseEnv(example);
@@ -44,6 +53,44 @@ describe('parseEnv', () => {
   it('rejects a malformed optional base URL', () => {
     expect(() => parseEnv({ ...example, DEEPGRAM_BASE_URL: 'nope' })).toThrow(/DEEPGRAM_BASE_URL/);
   });
+
+  it('lists missing core and provider configuration together in production', () => {
+    expect(() => parseEnv({ NODE_ENV: 'production' })).toThrow(
+      /DATABASE_URL[\s\S]+SMTP_HOST[\s\S]+OAUTH_GOOGLE_ISSUER[\s\S]+AI_GATEWAY_API_KEY/,
+    );
+  });
+
+  it('accepts production configuration without a Deepgram key', () => {
+    expect(
+      parseEnv({ ...production, DEEPGRAM_API_KEY: undefined }).DEEPGRAM_API_KEY,
+    ).toBeUndefined();
+  });
+
+  it('does not silently use dev providers in production', () => {
+    expect(() => parseEnv({ ...example, NODE_ENV: 'production' })).toThrow(
+      /MOCKS_URL[\s\S]+AI_GATEWAY_API_KEY[\s\S]+OAUTH_GOOGLE_ISSUER/,
+    );
+  });
+
+  it('allows explicit local mock mode for production-build tests, but not on a public URL', () => {
+    const local = { ...example, NODE_ENV: 'production', OAT_LOCAL_MOCKS: '1' };
+    expect(integrationModes(parseEnv(local)).notion).toBe('mock');
+    expect(() => parseEnv({ ...local, BETTER_AUTH_URL: 'https://oat.example.com' })).toThrow(
+      /OAT_LOCAL_MOCKS/,
+    );
+  });
+
+  it.each([undefined, ' '])('requires MOCKS_URL in production mock mode (%s)', (MOCKS_URL) => {
+    expect(() =>
+      parseEnv({ ...example, NODE_ENV: 'production', OAT_LOCAL_MOCKS: '1', MOCKS_URL }),
+    ).toThrow('MOCKS_URL: required with OAT_LOCAL_MOCKS=1');
+  });
+
+  it('requires both credentials when the optional Notion provider is configured', () => {
+    expect(() => parseEnv({ ...production, NOTION_OAUTH_CLIENT_ID: 'id' })).toThrow(
+      /NOTION_OAUTH_CLIENT_SECRET/,
+    );
+  });
 });
 
 describe('integrationModes', () => {
@@ -76,11 +123,22 @@ describe('integrationModes', () => {
   });
 
   it('reports Notion off when it isn’t configured in production', () => {
-    const env = parseEnv({ ...example, NODE_ENV: 'production', MOCKS_URL: example.MOCKS_URL });
-    expect(integrationModes(env).notion).toBe('mock'); // MOCKS_URL set: still the mock
+    const env = parseEnv(production);
+    expect(integrationModes(env)).toEqual({
+      ai: 'real',
+      stt: 'real',
+      oauth: 'real',
+      calendar: 'real',
+      notion: 'off',
+    });
     expect(
       notionConfig(parseEnv({ ...example, NOTION_BASE_URL: 'https://api.notion.com' })),
     ).toBeNull();
+  });
+
+  it.each(['VERCEL', 'VERCEL_OIDC_TOKEN'])('reports Vercel OIDC via %s as real AI', (name) => {
+    const env = parseEnv({ ...production, AI_GATEWAY_API_KEY: undefined, [name]: 'set' });
+    expect(integrationModes(env).ai).toBe('real');
   });
 });
 
@@ -88,7 +146,7 @@ describe('desktopDevHandoff', () => {
   it('offers the copy-link fallback only outside production', () => {
     expect(desktopDevHandoff(parseEnv(example))).toBe(true);
     expect(desktopDevHandoff(parseEnv({ ...example, OAT_DESKTOP_DEV_HANDOFF: '0' }))).toBe(false);
-    expect(desktopDevHandoff(parseEnv({ ...example, NODE_ENV: 'production' }))).toBe(false);
+    expect(desktopDevHandoff(parseEnv(production))).toBe(false);
     expect(desktopDevHandoff({ NODE_ENV: 'production', OAT_DESKTOP_DEV_HANDOFF: '1' })).toBe(false);
   });
 
