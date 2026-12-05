@@ -122,6 +122,108 @@ test('stopping after the microphone disconnects saves the captured recording', a
     .toBeGreaterThan(0.25);
 });
 
+test('a force-closed recording tab can be reopened, but a live device still blocks', async ({
+  browser,
+  page,
+  baseURL,
+}, testInfo) => {
+  await page.goto('/sign-in');
+  await signInWithMagicLink(page, uniqueAddress('lost-recording-tab'), baseURL!);
+  const doc = await apiCreateDocument(page, {
+    title: 'Browser tab closed while recording',
+    kind: 'meeting',
+  });
+  const url = `/d/${doc.id}`;
+  const meetingUrl = `/api/documents/${doc.id}/meeting`;
+  const startMic = async (target: typeof page) => {
+    await target.getByRole('button', { name: 'Record', exact: true }).click();
+    await target.getByRole('button', { name: 'Mic only', exact: true }).click();
+  };
+  const recordingStatus = (target: typeof page) => target.getByTestId('web-recording');
+  const screenshot = async (target: typeof page, name: string) => {
+    await target.evaluate(() => document.fonts.ready);
+    const path = testInfo.outputPath(`${name}.png`);
+    await target.screenshot({ path, style: 'nextjs-portal { display: none !important; }' });
+    await testInfo.attach(name, { path, contentType: 'image/png' });
+  };
+  await page.goto(url);
+  await startMic(page);
+  await expect(recordingStatus(page)).toHaveAttribute('data-status', 'recording');
+  await expect
+    .poll(async () => (await (await page.request.get(meetingUrl)).json()).startedAt)
+    .toEqual(expect.any(String));
+  const first = await (await page.request.get(meetingUrl)).json();
+  expect(first.endedAt).toBeNull();
+
+  const sameBrowser = page.context();
+  const secondDevice = await browser.newContext({
+    baseURL,
+    permissions: ['microphone'],
+    storageState: { cookies: await sameBrowser.cookies(), origins: [] },
+  });
+  try {
+    const remote = await secondDevice.newPage();
+    await remote.goto(url);
+    await expect(remote.getByText('Live', { exact: true })).toBeVisible();
+    await startMic(remote);
+    await expect(
+      remote.getByRole('alert').filter({ hasText: 'Recording needs attention' }),
+    ).toContainText('This note is being recorded on another device');
+    await screenshot(remote, 'healthy-second-device-blocked');
+  } finally {
+    await secondDevice.close();
+  }
+
+  await page.close({ runBeforeUnload: false });
+  const reopened = await sameBrowser.newPage();
+  await reopened.goto(url);
+  expect(await (await reopened.request.get(meetingUrl)).json()).toMatchObject({
+    startedAt: first.startedAt,
+    endedAt: null,
+  });
+  expect(
+    await reopened.evaluate(
+      async (id) =>
+        (await navigator.locks.query()).held?.some((lock) => lock.name === `oat-recording:${id}`),
+      first.meetingId,
+    ),
+  ).toBe(false);
+  await expect.soft(reopened.getByText('Live', { exact: true })).toBeHidden({ timeout: 5000 });
+  await screenshot(reopened, 'reopened-before-retry');
+
+  await reopened.route('**/api/sync/push', (route) => route.fulfill({ status: 503 }));
+  const failedPush = reopened.waitForResponse(
+    (response) => response.url().endsWith('/api/sync/push') && response.status() === 503,
+  );
+  await startMic(reopened);
+  await expect(recordingStatus(reopened)).toHaveAttribute('data-status', 'recording');
+  await failedPush;
+  await reopened.close({ runBeforeUnload: false });
+
+  const retried = await sameBrowser.newPage();
+  await retried.goto(url);
+  expect(await (await retried.request.get(meetingUrl)).json()).toMatchObject({
+    startedAt: first.startedAt,
+    endedAt: null,
+  });
+  await expect.soft(retried.getByText('Live', { exact: true })).toBeHidden({ timeout: 5000 });
+  await startMic(retried);
+  try {
+    await expect(recordingStatus(retried)).toHaveAttribute('data-status', 'recording', {
+      timeout: 5000,
+    });
+  } finally {
+    await screenshot(retried, 'reopened-after-retry');
+  }
+  await expect
+    .poll(async () => (await (await retried.request.get(meetingUrl)).json()).startedAt)
+    .not.toBe(first.startedAt);
+  await retried.getByRole('button', { name: 'Stop recording', exact: true }).click();
+  await expect
+    .poll(async () => await (await retried.request.get(meetingUrl)).json())
+    .toMatchObject({ meetingId: first.meetingId, endedAt: expect.any(String) });
+});
+
 test('browser mic recording streams to mock STT and persists through cookie-authenticated sync', async ({
   browser,
   page,

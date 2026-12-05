@@ -62,6 +62,7 @@ import {
 } from './recording-controls';
 import { DocumentEditor } from '@/components/document/document-editor';
 import type { DocumentDetail } from '@/lib/api-types';
+import { isLocalRecordingTake, recordingLockName } from '@/lib/local-recording-take';
 import {
   appendLines,
   eventLinkError,
@@ -118,6 +119,30 @@ export function MeetingNote({
   const recording = useBrowserRecording();
   const recordingHere = recording.documentId === doc.id;
   const browserLive = recordingHere && !['idle', 'ended'].includes(recording.status);
+  const { meetingId, startedAt, endedAt } = info;
+  const [abandonedTake, setAbandonedTake] = useState<{ meetingId: string; startedAt: string }>();
+  const abandonedHere =
+    !endedAt && abandonedTake?.meetingId === meetingId && abandonedTake?.startedAt === startedAt;
+  useEffect(() => {
+    if (browserLive || !meetingId || !startedAt || endedAt) return;
+    if (!isLocalRecordingTake(user.id, meetingId, startedAt)) return;
+    let cancelled = false;
+    void navigator.locks
+      ?.query?.()
+      .then(({ held }) => {
+        if (
+          !cancelled &&
+          held &&
+          !held.some((lock) => lock.name === recordingLockName(meetingId)) &&
+          isLocalRecordingTake(user.id, meetingId, startedAt)
+        )
+          setAbandonedTake({ meetingId, startedAt });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [browserLive, endedAt, meetingId, startedAt, user.id]);
   const { player, audioRef, secondaryRef, local, deleteAudio } = useOpfsPlayback(
     user.id,
     info.meetingId ?? (recordingHere ? recording.meetingId : null),
@@ -395,6 +420,7 @@ export function MeetingNote({
         <MeetingTime
           startedAt={info.startedAt}
           endedAt={info.endedAt}
+          inferLive={!abandonedHere}
           // Server render + hydration in UTC (they must agree), then the viewer's zone.
           {...(hydrated ? {} : { timeZone: 'UTC' })}
           // Editors: the time opens the calendar events around then, to link the note to one.

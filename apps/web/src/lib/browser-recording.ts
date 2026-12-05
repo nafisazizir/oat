@@ -12,6 +12,12 @@ import {
   retryPendingRecordings,
 } from './recording-queue';
 import { AudioStore, BrowserAudioArchive } from './audio-store';
+import {
+  clearLocalRecordingTake,
+  isLocalRecordingTake,
+  markLocalRecordingTake,
+  recordingLockName,
+} from './local-recording-take';
 
 export interface RecordingState {
   documentId: string | null;
@@ -123,7 +129,7 @@ export class BrowserRecording {
       );
     await new Promise<void>((resolve, reject) => {
       const held = navigator.locks
-        .request<void>(`oat-recording:${meetingId}`, { ifAvailable: true }, async (lock) => {
+        .request<void>(recordingLockName(meetingId), { ifAvailable: true }, async (lock) => {
           if (!lock) {
             reject(new Error('This note is already being recorded in another tab'));
             return;
@@ -192,6 +198,10 @@ export class BrowserRecording {
     this.#state = { ...this.#state, ...patch };
     this.#listeners.forEach((listener) => listener());
   }
+  #clearLocalTake() {
+    if (this.#locks.length && this.#userId && this.#meeting?.startedAt)
+      clearLocalRecordingTake(this.#userId, this.#meeting.id, this.#meeting.startedAt);
+  }
   #warn = (event: BeforeUnloadEvent) => {
     if (active(this.#state) || this.#queue.pending) {
       event.preventDefault();
@@ -244,7 +254,14 @@ export class BrowserRecording {
         );
       await this.#takeLock(info.meetingId ?? documentId);
       this.#checkSession();
-      if (meetingWhen(info.startedAt, info.endedAt, Date.now()).inProgress)
+      if (
+        meetingWhen(info.startedAt, info.endedAt, Date.now()).inProgress &&
+        !(
+          info.meetingId &&
+          info.startedAt &&
+          isLocalRecordingTake(userId, info.meetingId, info.startedAt)
+        )
+      )
         throw new Error('This note is being recorded on another device');
       const context = new AudioContext();
       this.#context = context;
@@ -257,10 +274,11 @@ export class BrowserRecording {
       } finally {
         URL.revokeObjectURL(url);
       }
+      const startedAt = new Date().toISOString();
       this.#meeting = {
         id: info.meetingId ?? crypto.randomUUID(),
         documentId,
-        startedAt: new Date().toISOString(),
+        startedAt,
         endedAt: null,
         calendarEventId: info.recording?.calendarEventId ?? null,
         platform: 'browser',
@@ -361,6 +379,7 @@ export class BrowserRecording {
             { once: true },
           );
       }
+      markLocalRecordingTake(userId, this.#meeting.id, startedAt);
       this.#queue.enqueue({ op: 'upsert', table: 'meeting', row: this.#meeting });
       this.#set({ status: 'recording' });
       void this.#queue.flush();
@@ -461,6 +480,7 @@ export class BrowserRecording {
         row: { ...this.#meeting, endedAt },
       });
     await this.#queue.flush();
+    this.#clearLocalTake();
     await this.#dropLock();
     this.#set({ status: 'ended', micInterrupted: false });
   }
@@ -527,6 +547,7 @@ export class BrowserRecording {
         this.#streams = [];
       }
       this.#queue.clear();
+      this.#clearLocalTake();
       await this.#dropLock();
       this.#meeting = undefined;
       this.#userId = null;

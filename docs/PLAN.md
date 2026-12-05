@@ -1,5 +1,7 @@
 # Oat — Plan & Task Board
 
+- [ ] Recover web recording after losing its tab. [task](tasks/stale-live-recording.md)
+
 - [ ] Seventh scout finding 9: skip the desktop sidebar dataset reload after an empty sync.
   [task](tasks/idle-sync-sidebar-reload.md)
 
