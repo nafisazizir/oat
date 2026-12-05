@@ -297,6 +297,7 @@ async function switchContrast(toggle: Locator) {
     return {
       boundary: contrast(luminance(2), luminance(0)),
       thumb: contrast(luminance(3), luminance(1)),
+      thumbMatchesBorder: thumb.backgroundColor === track.borderTopColor,
       outline: contrast(luminance(4), luminance(0)),
     };
   });
@@ -322,9 +323,10 @@ test('meeting notes: the transcript toggle (off by default) appears for link sha
       const html = page.locator('html');
       if (theme === 'dark') await expect(html).toHaveClass(/\bdark\b/);
       else await expect(html).not.toHaveClass(/\bdark\b/);
-      const { boundary, thumb } = await switchContrast(toggle);
+      const { boundary, thumb, thumbMatchesBorder } = await switchContrast(toggle);
       expect(boundary, `${theme} ${state}: track contrast`).toBeGreaterThanOrEqual(3);
       expect(thumb, `${theme} ${state}: thumb contrast`).toBeGreaterThanOrEqual(3);
+      if (state === 'unchecked') expect(thumbMatchesBorder, `${theme}: off thumb shade`).toBe(true);
 
       await page.keyboard.press('Tab');
       await toggle.focus();
