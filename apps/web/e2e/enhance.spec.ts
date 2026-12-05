@@ -1,10 +1,11 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 
 import { createDb, meeting, participant, transcriptSegment } from '@oat/db';
+import type { TemplateDetail } from '@oat/services/dto/templates';
 import type { Page } from '@playwright/test';
 
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
-import { apiCreateDocument, unique } from './docs-helpers';
+import { activeWorkspaceId, apiCreateDocument, unique } from './docs-helpers';
 import { expect, test } from './fixtures';
 import { databaseUrlFile, EVIDENCE_4_4 } from './paths';
 
@@ -229,5 +230,54 @@ test.describe('template menu and errors', () => {
     await page.goto(`/d/${pageDoc.id}`);
     await expect(page.getByTestId('document-title')).toBeVisible();
     await expect(page.getByTestId('enhance-button')).toHaveCount(0);
+  });
+
+  test('reloads the template menu so renamed, new and deleted templates are current', async ({
+    page,
+  }) => {
+    const workspaceId = await activeWorkspaceId(page);
+    const headers = { origin: new URL(page.url()).origin };
+    const create = async (name: string) => {
+      const res = await page.request.post('/api/templates', {
+        headers,
+        data: {
+          workspaceId,
+          name,
+          instructions: '',
+          sections: [{ heading: 'Notes', instructions: '' }],
+        },
+      });
+      expect(res.status(), await res.text()).toBe(201);
+      return ((await res.json()) as TemplateDetail).template;
+    };
+    const original = await create(unique('Retro'));
+    const note = await apiCreateDocument(page, { title: unique('Menu call'), kind: 'meeting' });
+    await page.goto(`/d/${note.id}`);
+    const menu = page.getByTestId('enhance-template-menu');
+    const items = page.getByTestId('enhance-template');
+    await menu.click();
+    await expect(items.filter({ hasText: original.name })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // Changed elsewhere (another tab, another member) while this note stays open.
+    const renamed = unique('Weekly retro');
+    const patched = await page.request.patch(`/api/templates/${original.id}`, {
+      headers,
+      data: { expectedUpdatedAt: original.updatedAt, name: renamed },
+    });
+    expect(patched.status(), await patched.text()).toBe(200);
+    const added = await create(unique('Planning'));
+    await menu.click();
+    await expect(items.filter({ hasText: renamed })).toBeVisible();
+    await expect(items.filter({ hasText: added.name })).toBeVisible();
+    await expect(items.filter({ hasText: original.name })).toHaveCount(0);
+    await evidence(page, 'enhance-template-menu-refreshed');
+    await page.keyboard.press('Escape');
+
+    const deleted = await page.request.delete(`/api/templates/${added.id}`, { headers });
+    expect(deleted.status()).toBe(204);
+    await menu.click();
+    await expect(items.filter({ hasText: renamed })).toBeVisible();
+    await expect(items.filter({ hasText: added.name })).toHaveCount(0);
   });
 });

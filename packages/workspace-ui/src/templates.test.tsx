@@ -268,6 +268,61 @@ describe('TemplatePicker', () => {
     expect(load).toHaveBeenCalledWith('w');
     expect(select).toHaveBeenCalledWith('custom');
   });
+  it('reloads on every open so renamed, new and deleted templates are current', async () => {
+    const { Wrapper, load } = fake();
+    const select = vi.fn();
+    render(
+      <TemplatePicker
+        workspaceId="w"
+        label="Enhance with template"
+        trigger={<button>Pick a template</button>}
+        onSelect={select}
+      />,
+      { wrapper: Wrapper },
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Pick a template' }));
+    expect(await screen.findByRole('menuitem', { name: 'Team sync' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+
+    load.mockResolvedValue({
+      ...list,
+      custom: [{ ...custom, id: 'retro', name: 'Retro' }],
+    });
+    await user.click(screen.getByRole('button', { name: 'Pick a template' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Retro' }));
+    expect(screen.queryByRole('menuitem', { name: 'Team sync' })).toBeNull();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(select).toHaveBeenCalledWith('retro');
+  });
+  it('ignores a slower earlier load that resolves after a newer one', async () => {
+    const { Wrapper, load } = fake();
+    let resolveFirst: (value: TemplateList) => void = () => {};
+    load
+      .mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)))
+      .mockResolvedValueOnce({ ...list, custom: [{ ...custom, id: 'retro', name: 'Retro' }] });
+    render(
+      <TemplatePicker
+        workspaceId="w"
+        label="Enhance with template"
+        trigger={<button>Pick a template</button>}
+        onSelect={vi.fn()}
+      />,
+      { wrapper: Wrapper },
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Pick a template' }));
+    await screen.findByText('Loading…');
+    await user.click(document.body);
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Pick a template' }));
+    expect(await screen.findByRole('menuitem', { name: 'Retro' })).toBeTruthy();
+    resolveFirst(list);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.getByRole('menuitem', { name: 'Retro' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Team sync' })).toBeNull();
+  });
   it('shows load errors without applying a template', async () => {
     const { Wrapper } = fake(true);
     const select = vi.fn();
