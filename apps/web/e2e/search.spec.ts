@@ -95,7 +95,9 @@ test('⌘K reopens the command palette while the exit animation is running', asy
   await expect(input).toBeFocused();
   await page.keyboard.press('ControlOrMeta+k');
   await expect(palette).toHaveAttribute('data-open', '');
-  await pauseExit.evaluate((style) => style.remove());
+  await pauseExit.evaluate((style) => {
+    style.parentNode?.removeChild(style);
+  });
 
   await input.fill('Templates');
   await expect(
