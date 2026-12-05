@@ -65,6 +65,7 @@ describe('browser capture failures', () => {
     'new meeting',
     'failed signout',
     'replay overflow',
+    'microphone disconnect',
   ])('stops tracks and sockets and finalizes the archive on %s', async (reason) => {
     vi.stubGlobal('window', new EventTarget());
     const persisted = new Map<string, string>();
@@ -78,7 +79,7 @@ describe('browser capture failures', () => {
       removeItem: (key: string) => persisted.delete(key),
     });
     const stop = vi.fn();
-    const track = { stop, addEventListener: vi.fn() };
+    const track = Object.assign(new EventTarget(), { stop });
     const locks = recordingLocks();
     vi.stubGlobal('navigator', {
       locks,
@@ -175,7 +176,8 @@ describe('browser capture failures', () => {
     const recording = new BrowserRecording();
     await recording.start('document', false, 'alice');
     expect(recording.snapshot().status).toBe('recording');
-    if (reason === 'replay overflow') {
+    if (reason === 'microphone disconnect') track.dispatchEvent(new Event('ended'));
+    if (reason === 'replay overflow' || reason === 'microphone disconnect') {
       const error = listeners.mock.calls.find(([event]) => event === 'error')?.[1] as (
         error: SttError,
       ) => void;
@@ -196,6 +198,8 @@ describe('browser capture failures', () => {
         error: null,
         transcriptNotice: expect.stringContaining('transcript'),
       });
+      if (reason === 'microphone disconnect')
+        expect(recording.snapshot()).toMatchObject({ status: 'recording', micInterrupted: true });
     }
     expect(archiveStart).toHaveBeenCalledWith(
       reason === 'stale meeting' ? 12000 : 0,
