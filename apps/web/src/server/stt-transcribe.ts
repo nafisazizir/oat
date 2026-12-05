@@ -7,7 +7,7 @@ import { transcribe } from 'ai';
 
 import { ApiError, badRequest, errorResponse, toApiError, unauthorized } from './api/errors';
 import { isTrustedWrite } from './api/route';
-import { sttGateway, type SttTokenDeps } from './stt-token';
+import { limitStt, sttGateway, type SttTokenDeps } from './stt-token';
 
 export function createSttTranscribeRoute(deps: Omit<SttTokenDeps, 'keyterms'>) {
   return async (request: Request): Promise<Response> => {
@@ -15,7 +15,9 @@ export function createSttTranscribeRoute(deps: Omit<SttTokenDeps, 'keyterms'>) {
       if (!isTrustedWrite(request, deps.allowedOrigins())) {
         throw new ApiError(403, 'cross_site', 'Cross-site request refused.');
       }
-      if (!(await deps.getSession(request.headers))) throw unauthorized();
+      const session = await deps.getSession(request.headers);
+      if (!session) throw unauthorized();
+      await limitStt(deps.rateLimiter, 'stt-transcribe', session.user.id);
       const params = new URL(request.url).searchParams;
       const source = params.get('source');
       const offsetMs = Number(params.get('offsetMs') ?? 0);

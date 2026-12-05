@@ -480,3 +480,4 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   validates provider settings, and the web app sends a site-wide security policy. Verified
   exit 1 with missing config and a 200 response with all configured headers in a mock-free setup.
 - 2026-12-05 · [STT Gateway migration](tasks/stt-ai-gateway.md) · D-44: live transcription and archive backfill moved to AI Gateway; verification tracked in the task file.
+- 2026-12-05 · [STT Gateway review](tasks/stt-ai-gateway.md) · Kept replay-loss warnings visible, preserved timed finals after untimed ones, and added per-account STT request limits.

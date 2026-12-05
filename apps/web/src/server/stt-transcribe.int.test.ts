@@ -1,5 +1,6 @@
+import { createMemoryRateLimiter } from '@oat/auth';
 import { startMocks, sttProvider, type RunningMocks } from '@oat/mocks';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { denies } from './api/authz-markers';
 import { BASE, createHarness, type Harness, type TestUser } from './api/test-harness';
@@ -9,6 +10,7 @@ let harness: Harness;
 let mocks: RunningMocks;
 let user: TestUser;
 let route: ReturnType<typeof createSttTranscribeRoute>;
+const limiter = createMemoryRateLimiter();
 
 beforeAll(async () => {
   [harness, mocks] = await Promise.all([createHarness(), startMocks({ providers: [sttProvider] })]);
@@ -17,6 +19,7 @@ beforeAll(async () => {
     getSession: (headers) => harness.auth.api.getSession({ headers }),
     allowedOrigins: () => [BASE],
     env: () => ({ MOCKS_URL: mocks.url }),
+    rateLimiter: () => limiter,
   });
 }, 60_000);
 
@@ -44,8 +47,8 @@ function wav() {
   return bytes;
 }
 
-const post = (headers: Record<string, string>, body: BodyInit = wav()) =>
-  route(
+const post = (headers: Record<string, string>, body: BodyInit = wav(), handler = route) =>
+  handler(
     new Request(`${BASE}/api/stt/transcribe?source=system&offsetMs=2000`, {
       method: 'POST',
       headers: { 'content-type': 'audio/wav', ...headers },
@@ -77,5 +80,22 @@ describe('POST /api/stt/transcribe', () => {
         headers: { 'ai-model-id': 'elevenlabs/scribe-v2' },
       },
     ]);
+  });
+
+  it('rate limits the signed-in account before uploading audio to Gateway', async () => {
+    const hit = vi.fn(async () => ({ allowed: false, count: 21, retryAfter: 17 }));
+    const fetch = vi.fn(globalThis.fetch);
+    const handler = createSttTranscribeRoute({
+      getSession: async () => ({ user: { id: 'batch-user' } }),
+      allowedOrigins: () => [BASE],
+      env: () => ({ MOCKS_URL: mocks.url }),
+      fetch,
+      rateLimiter: () => ({ hit, close: async () => {} }),
+    });
+    const response = await post({ authorization: `Bearer ${user.bearer}` }, wav(), handler);
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('17');
+    expect(hit).toHaveBeenCalledWith('stt-transcribe:batch-user', 20, 60);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

@@ -2,6 +2,7 @@
  * `POST /api/stt/token` (2.5) with a real in-process Better Auth (bearer and cookie sessions, revoked
  * sessions) against the compose stack's AI Gateway mock (`MOCKS_URL`, D-11).
  */
+import { createMemoryRateLimiter } from '@oat/auth';
 import { saveUserProfile } from '@oat/db';
 import { startMocks, sttProvider, type RunningMocks } from '@oat/mocks';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -17,6 +18,7 @@ let h: Harness;
 let user: TestUser;
 let route: (request: Request) => Promise<Response>;
 let mocks: RunningMocks;
+const limiter = createMemoryRateLimiter();
 
 beforeAll(async () => {
   h = await createHarness();
@@ -26,6 +28,7 @@ beforeAll(async () => {
     getSession: (headers) => h.auth.api.getSession({ headers }),
     allowedOrigins: () => [BASE],
     env: () => ({ MOCKS_URL: mocks.url }),
+    rateLimiter: () => limiter,
     keyterms: (userId) => profileKeyterms(h.db, userId),
   });
 }, 60_000);

@@ -1,3 +1,4 @@
+import { createMemoryRateLimiter } from '@oat/auth';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -21,10 +22,12 @@ function grantResponse(body: unknown, status = 200) {
 function route(overrides: Partial<SttTokenDeps> = {}) {
   const fetch = vi.fn(async () => grantResponse({ token: 'tok-1', expiresAt: 60 }));
   const onError = vi.fn();
+  const limiter = createMemoryRateLimiter();
   const handler = createSttTokenRoute({
     getSession: signedIn,
     allowedOrigins: () => [BASE],
     env: () => ({ MOCKS_URL: 'http://localhost:14010' }),
+    rateLimiter: () => limiter,
     fetch: fetch as unknown as typeof globalThis.fetch,
     onError,
     ...overrides,
@@ -39,6 +42,16 @@ const bearerRequest = (headers: Record<string, string> = {}) =>
   });
 
 describe('POST /api/stt/token', () => {
+  it('rate limits the signed-in account before minting a Gateway grant', async () => {
+    const hit = vi.fn(async () => ({ allowed: false, count: 31, retryAfter: 24 }));
+    const { handler, fetch } = route({ rateLimiter: () => ({ hit, close: async () => {} }) });
+    const response = await handler(bearerRequest());
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('24');
+    expect(hit).toHaveBeenCalledWith('stt-token:u1', 30, 60);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('returns a fresh short-lived token from the mock grant endpoint (no key) and its listen URL', async () => {
     const { handler, fetch } = route();
     const res = await handler(bearerRequest());

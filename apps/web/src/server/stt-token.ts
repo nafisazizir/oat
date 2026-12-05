@@ -1,3 +1,4 @@
+import type { RateLimiter } from '@oat/auth';
 import { LIVE_TRANSCRIPTION_MODEL } from '@oat/stt/gateway-live';
 import { createGateway } from 'ai';
 
@@ -27,6 +28,7 @@ export type SttTokenDeps = {
   getSession(headers: Headers): Promise<{ user: { id: string } } | null>;
   allowedOrigins(): readonly string[];
   env(): SttEnv;
+  rateLimiter(): RateLimiter;
   fetch?: typeof globalThis.fetch;
   onError?: (message: string, error?: unknown) => void;
   /**
@@ -63,6 +65,25 @@ export function capKeyterms(terms: readonly string[]): string[] {
 const unavailable = () =>
   new ApiError(503, 'stt_unavailable', 'Live transcription is unavailable right now.');
 
+const STT_REQUESTS_PER_MINUTE = { 'stt-token': 30, 'stt-transcribe': 20 } as const;
+
+export async function limitStt(
+  rateLimiter: SttTokenDeps['rateLimiter'],
+  operation: keyof typeof STT_REQUESTS_PER_MINUTE,
+  userId: string,
+) {
+  const hit = await rateLimiter().hit(
+    `${operation}:${userId}`,
+    STT_REQUESTS_PER_MINUTE[operation],
+    60,
+  );
+  if (!hit.allowed) {
+    throw new ApiError(429, 'rate_limited', 'Too many transcription requests. Try again shortly.', {
+      retryAfter: hit.retryAfter,
+    });
+  }
+}
+
 export function createSttTokenRoute(deps: SttTokenDeps): (request: Request) => Promise<Response> {
   const doFetch = deps.fetch ?? globalThis.fetch;
   const onError = deps.onError ?? ((message, error) => console.error(message, error ?? ''));
@@ -73,6 +94,7 @@ export function createSttTokenRoute(deps: SttTokenDeps): (request: Request) => P
       }
       const session = await deps.getSession(request.headers);
       if (!session) throw unauthorized();
+      await limitStt(deps.rateLimiter, 'stt-token', session.user.id);
 
       const env = deps.env();
       let grant: { token: string; url: string };

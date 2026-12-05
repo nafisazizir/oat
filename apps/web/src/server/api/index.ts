@@ -72,6 +72,7 @@ export const sttToken = createSttTokenRoute({
   getSession: apiDeps.getSession,
   allowedOrigins: apiDeps.allowedOrigins,
   env: () => process.env,
+  rateLimiter: apiRateLimiter,
   keyterms: (userId) => profileKeyterms(getDb(), userId),
 });
 
@@ -79,6 +80,7 @@ export const sttTranscribe = createSttTranscribeRoute({
   getSession: apiDeps.getSession,
   allowedOrigins: apiDeps.allowedOrigins,
   env: () => process.env,
+  rateLimiter: apiRateLimiter,
 });
 
 /** "About me" (4.6). */

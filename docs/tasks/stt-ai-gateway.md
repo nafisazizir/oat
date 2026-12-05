@@ -34,3 +34,7 @@ Apple Developer Program enrollment and signing are outside this change.
   rate-limited actionlint, and an editor property test exceeded its 5-second budget. The
   actionlint check passed after the image was pulled from the mirror.
 - No live credentials were provisioned. Native Electron E2E and visual verification were not run.
+- PR #63 review regressions: replay-loss warning survives reconnect (13 browser recorder unit tests);
+  an untimed final cannot hide a later timed final (31 STT unit and 9 integration tests).
+  The existing API limiter now permits 30 live grants and 20 batch requests per minute per account
+  (15 token unit and 8 route integration tests).
