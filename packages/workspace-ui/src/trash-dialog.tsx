@@ -46,7 +46,7 @@ export function TrashDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { trash } = useShellData();
-  const { trashStatus } = useOptimisticTree();
+  const { trashStatus, hasMoreTrash, loadMoreTrash, moreTrashStatus } = useOptimisticTree();
   const { online } = useWorkspaceHost();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -61,7 +61,7 @@ export function TrashDialog({
           <p role="status">Loading trash…</p>
         ) : trashStatus === 'error' ? (
           <p role="alert">Couldn’t load trash. Close and reopen Trash to try again.</p>
-        ) : trash.length === 0 ? (
+        ) : trash.length === 0 && !hasMoreTrash ? (
           <EmptyState
             icon={IconTrash}
             title="The trash is empty"
@@ -70,11 +70,31 @@ export function TrashDialog({
             className="border-0"
           />
         ) : (
-          <ItemGroup className="-mx-2 max-h-96 gap-0.5 overflow-y-auto">
-            {trash.map((node) => (
-              <TrashRow key={node.id} node={node} onNavigate={() => onOpenChange(false)} />
-            ))}
-          </ItemGroup>
+          <>
+            {trash.length > 0 && (
+              <ItemGroup className="-mx-2 max-h-96 gap-0.5 overflow-y-auto">
+                {trash.map((node) => (
+                  <TrashRow key={node.id} node={node} onNavigate={() => onOpenChange(false)} />
+                ))}
+              </ItemGroup>
+            )}
+            {hasMoreTrash && (
+              <div className="grid gap-2">
+                {moreTrashStatus === 'error' && (
+                  <p role="alert" className="text-sm text-destructive">
+                    Couldn’t load more. Try again.
+                  </p>
+                )}
+                <Button
+                  variant="outline"
+                  disabled={moreTrashStatus === 'loading'}
+                  onClick={loadMoreTrash}
+                >
+                  {moreTrashStatus === 'loading' ? 'Loading more…' : 'Load more'}
+                </Button>
+              </div>
+            )}
+          </>
         )}
       </DialogContent>
     </Dialog>

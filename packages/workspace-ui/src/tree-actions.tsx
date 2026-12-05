@@ -353,8 +353,9 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
     async (node: DocumentNode, { quiet = false } = {}) => {
       const shown = tree.apply({ type: 'restore', id: node.id });
       try {
-        announceDocumentChange(await client.documents.restore(node.id));
-        shown.confirm();
+        const restored = await client.documents.restore(node.id);
+        announceDocumentChange(restored);
+        shown.confirm(documentNode(restored));
         refresh();
         if (!quiet) toast.success(`Restored ${titleOf(node)}`);
       } catch (error) {

@@ -58,7 +58,10 @@ test('pages Home and the sidebar, expands folders, and reads trash only when ope
   const trashReads: string[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());
-    if (url.pathname === '/api/documents' && url.searchParams.has('trash')) {
+    if (
+      url.pathname === '/api/documents/trash' ||
+      (url.pathname === '/api/documents' && url.searchParams.has('trash'))
+    ) {
       trashReads.push(request.url());
     }
   });
@@ -83,6 +86,73 @@ test('pages Home and the sidebar, expands folders, and reads trash only when ope
   await runCommand(page, 'Trash');
   await expect(page.getByTestId('trash-item')).toHaveText(/Already deleted/);
   expect(trashReads).toHaveLength(1);
+});
+
+test('pages Trash and restores and deletes notes from both pages', async ({ page }) => {
+  const { workspaceId, ownerId } = await apiCreateFolder(page, { name: 'Trash fixtures' });
+  const db = createDb(readFileSync(databaseUrlFile(new URL(page.url()).port), 'utf8').trim());
+  const id = (i: number) => `${workspaceId}-trash-${i}`;
+  try {
+    await db.insert(document).values(
+      Array.from({ length: 28 }, (_, i) => ({
+        id: id(i),
+        workspaceId,
+        ownerId,
+        kind: 'page' as const,
+        title: `Deleted note ${i}`,
+        deletedAt: new Date(Date.UTC(2026, 0, i + 1)),
+      })),
+    );
+  } finally {
+    await db.$client.end();
+  }
+
+  await runCommand(page, 'Trash');
+  const dialog = page.getByTestId('trash-dialog');
+  const rows = dialog.getByTestId('trash-item');
+  const row = (i: number) =>
+    rows.filter({ has: page.getByRole('link', { name: `Deleted note ${i}`, exact: true }) });
+  const more = dialog.getByRole('button', { name: 'Load more' });
+  await expect(rows).toHaveCount(24);
+  await expect(rows.first()).toContainText('Deleted note 27');
+  await expect(row(3)).toHaveCount(0);
+  await more.click();
+  await expect(rows).toHaveCount(28);
+  await expect(rows.last()).toContainText('Deleted note 0');
+  await expect(more).toHaveCount(0);
+
+  async function restoreFromTrash(i: number) {
+    const restored = page.waitForResponse(
+      (res) => new URL(res.url()).pathname === `/api/documents/${id(i)}/restore`,
+    );
+    await row(i).getByRole('button', { name: 'Restore' }).click();
+    expect((await restored).status()).toBe(200);
+    await expect(row(i)).toHaveCount(0);
+    const res = await page.request.get(`/api/documents/${id(i)}`);
+    expect(await res.json()).toMatchObject({ deletedAt: null });
+  }
+
+  async function deleteFromTrash(i: number) {
+    await row(i)
+      .getByRole('button', { name: `Delete Deleted note ${i} forever` })
+      .click();
+    const deleted = page.waitForResponse(
+      (res) =>
+        new URL(res.url()).pathname === `/api/documents/${id(i)}` &&
+        res.request().method() === 'DELETE',
+    );
+    await row(i).getByRole('button', { name: 'Delete forever', exact: true }).click();
+    expect((await deleted).status()).toBe(204);
+    await expect(row(i)).toHaveCount(0);
+    expect((await page.request.get(`/api/documents/${id(i)}`)).status()).toBe(404);
+  }
+
+  await restoreFromTrash(27);
+  await deleteFromTrash(26);
+  await restoreFromTrash(3);
+  await deleteFromTrash(2);
+  await expect(rows).toHaveCount(24);
+  await expect(row(0)).toBeVisible();
 });
 
 test('finds an unloaded folder in the command palette without fetching it before open', async ({

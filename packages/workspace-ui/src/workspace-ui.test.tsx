@@ -12,6 +12,7 @@ import { AppSidebar } from './app-sidebar';
 import { WorkspaceHost } from './host';
 import { hrefOf } from './routes';
 import { ShellDataProvider, useShellData } from './shell-data';
+import type { LoadTrash } from './use-trash-pages';
 import { registerBeforeWorkspaceLeave } from './switch-workspace';
 import { TreeActionsProvider, useTreeActions } from './tree-actions';
 import type { DocumentNode, ShellData } from './tree';
@@ -76,7 +77,7 @@ function setup(
   fail = false,
   platform: WorkspaceHost['platform'] = 'web',
   overrides: Partial<WorkspaceHost> = {},
-  loadTrash?: () => Promise<DocumentNode[]>,
+  loadTrash?: LoadTrash,
   loadSidebarNodes?: (ids: readonly string[], signal: AbortSignal) => Promise<DocumentNode[]>,
 ) {
   const transport = vi.fn<OatTransport>(async (request: OatRequest) => {
@@ -529,7 +530,7 @@ describe('shared workspace shell', () => {
     expect(await screen.findByText('The trash is empty')).toBeTruthy();
   });
   it('reads lazy trash only after the dialog opens and still removes a restored row', async () => {
-    const loadTrash = vi.fn(async () => [...data.trash]);
+    const loadTrash = vi.fn(async () => ({ nodes: [...data.trash], nextCursor: null }));
     const { user, restore } = setup({ ...data, trash: [] }, false, 'web', {}, loadTrash);
     expect(loadTrash).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Open trash' }));
@@ -538,6 +539,32 @@ describe('shared workspace shell', () => {
     await user.click(screen.getByRole('button', { name: 'Restore' }));
     expect(restore).toHaveBeenCalledWith('t');
     await waitFor(() => expect(screen.queryByTestId('trash-item')).toBeNull());
+  });
+  it('keeps loaded rows on failure, retries the cursor and preserves pages across a restore refresh', async () => {
+    const older = { ...data.trash[0]!, id: 'older', title: 'Older deleted page' };
+    const loadTrash = vi
+      .fn<LoadTrash>()
+      .mockResolvedValueOnce({ nodes: [...data.trash], nextCursor: 'cursor-2' })
+      .mockRejectedValueOnce(new Error('try again'))
+      .mockResolvedValueOnce({ nodes: [older], nextCursor: null });
+    const value = { ...data, trash: [] };
+    const { user, restore, host, refresh } = setup(value, false, 'web', {}, loadTrash);
+    await user.click(screen.getByRole('button', { name: 'Open trash' }));
+    await user.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Couldn’t load more');
+    expect(screen.getByText('Deleted page')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('Older deleted page')).toBeTruthy();
+    expect(loadTrash.mock.calls.map(([cursor]) => cursor)).toEqual([null, 'cursor-2', 'cursor-2']);
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+
+    await user.click(screen.getAllByRole('button', { name: 'Restore' })[0]!);
+    expect(restore).toHaveBeenCalledWith('t');
+    await waitFor(() => expect(host.refresh).toHaveBeenCalledOnce());
+    refresh({ ...value });
+    expect(screen.queryByText('Deleted page')).toBeNull();
+    expect(screen.getByText('Older deleted page')).toBeTruthy();
+    expect(loadTrash).toHaveBeenCalledTimes(3);
   });
   it('rolls back a failed creation and reports the error', async () => {
     const { user, host } = setup(data, true);

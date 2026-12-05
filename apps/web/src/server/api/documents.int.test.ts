@@ -5,10 +5,11 @@
  */
 import { findFirstWorkspaceId } from '@oat/auth';
 import { document } from '@oat/db';
-import { eq } from 'drizzle-orm';
+import { TRASH_PAGE_SIZE } from '@oat/services/trash-pages';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import type { DocumentDetail, DocumentSummary, FolderSummary } from '@/lib/api-types';
+import type { DocumentDetail, DocumentSummary, FolderSummary, TrashPage } from '@/lib/api-types';
 
 import {
   call,
@@ -441,5 +442,48 @@ describe('trash, restore, permanent delete', () => {
     expect((await list(admin, team, true)).body.map((x) => x.id)).not.toContain(d.id);
     expect((await get(admin, d.id)).status).toBe(404);
     expect((await trash(admin, d.id, true)).status).toBe(404);
+  });
+});
+
+describe('Trash pages', () => {
+  it('paginates only readable rows with a stable cursor, even if its row is removed', async () => {
+    denies('GET /api/documents/trash');
+    const workspaceId = await h.teamWorkspace(owner, [
+      [admin, 'admin'],
+      [member, 'member'],
+    ]);
+    const deletedAt = sql`'2026-01-01T00:00:00.123456Z'::timestamptz`;
+    const ownIds = Array.from(
+      { length: TRASH_PAGE_SIZE + 1 },
+      (_, i) => `trash-${String(i).padStart(3, '0')}`,
+    );
+    const own = { workspaceId, ownerId: member.id, kind: 'page' as const, deletedAt };
+    await h.db
+      .insert(document)
+      .values([
+        ...ownIds.map((id) => ({ ...own, id })),
+        { ...own, id: 'older', deletedAt: sql`'2026-01-01T00:00:00.123455Z'::timestamptz` },
+        { ...own, id: 'hidden', ownerId: owner.id },
+        { ...own, id: 'shared', ownerId: owner.id, visibility: 'workspace' },
+        { ...own, id: 'live', deletedAt: null },
+      ]);
+
+    const page = (as: TestUser, cursor: string | null = null) => {
+      const query = new URLSearchParams({ workspaceId });
+      if (cursor !== null) query.set('cursor', cursor);
+      return call<TrashPage>(h.api.trashPage.GET, 'GET', `/api/documents/trash?${query}`, { as });
+    };
+    const first = await page(member);
+    expect(first.status).toBe(200);
+    expect(first.body.documents.map(({ id }) => id)).toEqual(ownIds.slice(0, TRASH_PAGE_SIZE));
+    expect(first.body.nextCursor).toEqual(expect.any(String));
+    expect((await trash(member, ownIds[TRASH_PAGE_SIZE - 1]!, true)).status).toBe(204);
+    const second = await page(member, first.body.nextCursor);
+    expect(second.status).toBe(200);
+    expect(second.body.documents.map(({ id }) => id)).toEqual([ownIds.at(-1), 'older']);
+    expect(second.body.nextCursor).toBeNull();
+    expect((await page(admin)).body.documents.map(({ id }) => id)).toEqual(['shared']);
+    expect((await page(outsider, first.body.nextCursor)).status).toBe(404);
+    expect((await page(member, 'not a cursor')).status).toBe(400);
   });
 });

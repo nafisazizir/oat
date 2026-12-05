@@ -1,5 +1,7 @@
 # Oat — Plan & Task Board
 
+- [ ] Fifth scout finding 3: page the web Trash dialog. [task](tasks/trash-pagination.md)
+
 - [ ] Third scout finding 6: retry opening a saved chat in place after a load failure.
   [task](tasks/saved-chat-retry.md)
 
