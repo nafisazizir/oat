@@ -122,7 +122,8 @@ test('browser mic recording streams to mock STT and persists through cookie-auth
   await expect(page.getByTestId('web-recording')).toHaveAttribute('data-status', 'recording');
   await expect(page.getByTestId('note-bottom-bar').getByTestId('web-recording')).toBeVisible();
   await expect(group.getByLabel('Recorded time')).toHaveCount(0);
-  await expect(group.getByRole('button')).toHaveCount(2);
+  await expect(group.getByRole('button')).toHaveCount(3);
+  await expect(group.getByRole('button', { name: 'Stop recording', exact: true })).toBeVisible();
   await expect(group.getByRole('button', { name: 'Pause', exact: true })).toHaveCSS(
     'border-inline-start-width',
     '0px',
@@ -159,7 +160,13 @@ test('browser mic recording streams to mock STT and persists through cookie-auth
   const collapsed = (await group.boundingBox())!;
   await page.getByTestId('transcript-toggle').click();
   await expect(page.getByTestId('note-dock-row')).toBeHidden();
-  await expect.poll(() => group.boundingBox()).toEqual(collapsed);
+  await expect
+    .poll(async () => {
+      const { x, y, height } = (await group.boundingBox())!;
+      return { x, y, height };
+    })
+    .toEqual({ x: collapsed.x, y: collapsed.y, height: collapsed.height });
+  await expect(group.getByRole('button', { name: 'Stop recording', exact: true })).toHaveCount(0);
   const transcriptPanel = page.getByTestId('transcript-panel');
   const footer = transcriptPanel.locator('footer');
   await expect(footer.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();

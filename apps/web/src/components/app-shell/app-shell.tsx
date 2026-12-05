@@ -3,13 +3,14 @@
 import { DropdownMenuSeparator } from '@oat/ui/components/dropdown-menu';
 import { SidebarInset, SidebarMenuItem, SidebarMenuButton } from '@oat/ui/components/sidebar';
 import { IconEdit } from '@tabler/icons-react';
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import type { Route } from 'next';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { createOatClient, fetchTransport } from '@oat/client';
 import {
   WorkspaceHost,
+  useWorkspaceHost,
   hrefOf,
   routeOf,
   type AppRoute,
@@ -35,7 +36,18 @@ function HostLink({
   route,
   ...props
 }: { route: AppRoute } & Omit<React.ComponentProps<'a'>, 'href'>) {
-  return <Link href={hrefOf(route) as Route} {...props} />;
+  const host = useWorkspaceHost();
+  return (
+    <Link
+      href={hrefOf(route) as Route}
+      {...props}
+      onNavigate={(event) => {
+        if (hrefOf(route) === hrefOf(host.route)) return;
+        event.preventDefault();
+        host.navigate(route);
+      }}
+    />
+  );
 }
 
 function WebSidebar() {
@@ -94,22 +106,45 @@ export function AppShell({
     const url = new URL(routeHref, 'https://oat.invalid');
     return routeOf(url.pathname, url.search);
   }, [routeHref]);
+  const guard = useRef<(() => Promise<boolean>) | null>(null);
+  const checkingNavigation = useRef(false);
+  const registerNavigationGuard = useCallback((check: () => Promise<boolean>) => {
+    guard.current = check;
+    return () => {
+      if (guard.current === check) guard.current = null;
+    };
+  }, []);
+  const confirmNavigation = useCallback(async () => {
+    if (checkingNavigation.current) return false;
+    const check = guard.current;
+    if (!check) return true;
+    checkingNavigation.current = true;
+    try {
+      return (await check()) && guard.current === check;
+    } finally {
+      checkingNavigation.current = false;
+    }
+  }, []);
   const host = useMemo<WorkspaceHost>(
     () => ({
       platform: 'web',
       appOrigin: typeof window === 'undefined' ? '' : window.location.origin,
       client,
       route,
-      navigate: (route, options) =>
-        options?.replace
-          ? router.replace(hrefOf(route) as Route)
-          : router.push(hrefOf(route) as Route),
+      navigate: (target, options) => {
+        const href = hrefOf(target) as Route;
+        const navigate = () => (options?.replace ? router.replace(href) : router.push(href));
+        if (options?.confirmed || !guard.current || href === routeHref) navigate();
+        else void confirmNavigation().then((allowed) => allowed && navigate());
+      },
+      registerNavigationGuard,
+      confirmNavigation,
       hrefOf,
       Link: HostLink,
       refresh: () => router.refresh(),
       online: true,
     }),
-    [client, router, route],
+    [client, router, route, routeHref, registerNavigationGuard, confirmNavigation],
   );
   useSyncEvents(); // live tree/page updates when another tab or device edits (3.5)
   useEffect(

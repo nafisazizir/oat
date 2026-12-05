@@ -217,6 +217,103 @@ test('edit the body, then rename from the sidebar: no false conflict, the editor
   await expect(editor(page).getByText('First line and more')).toBeVisible();
 });
 
+test.describe('failed saves', () => {
+  test.use({ allowConsoleErrors: true });
+
+  const draft = 'Irreplaceable meeting input';
+
+  async function failDocumentSaves(page: Page, api: string) {
+    const endpoint = `**${api}`;
+    await page.route(endpoint, (route) =>
+      route.request().method() === 'PATCH'
+        ? route.fulfill({
+            status: 503,
+            json: { error: { code: 'unavailable', message: 'Service unavailable' } },
+          })
+        : route.continue(),
+    );
+    return endpoint;
+  }
+
+  async function retryAndVerifyDraft(page: Page, endpoint: string, api: string) {
+    await page.unroute(endpoint);
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await saved(page);
+    const response = await page.request.get(api);
+    expect(response.ok()).toBe(true);
+    expect(JSON.stringify((await response.json()).contentJson)).toContain(draft);
+  }
+
+  test('Oat navigation warns and reopening restores the draft', async ({ page }, testInfo) => {
+    const doc = await apiCreateDocument(page, { title: 'Meeting input' });
+    const api = `/api/documents/${doc.id}`;
+    const endpoint = await failDocumentSaves(page, api);
+    const href = `/d/${doc.id}`;
+    await page.goto(href);
+    await editor(page).fill(draft);
+    await expect(page.getByText('Couldn’t save')).toBeVisible();
+    const screenshot = (name: string) =>
+      page.screenshot({
+        path: testInfo.outputPath(name),
+        style: 'nextjs-portal { display: none !important; }',
+      });
+    await screenshot('01-failed-save-before-leaving.png');
+
+    const home = page.getByRole('link', { name: 'Oat', exact: true });
+    const cancel = page.waitForEvent('dialog').then(async (dialog) => {
+      await dialog.dismiss();
+      expect(dialog.message()).toContain('Leave this page?');
+    });
+    await home.click();
+    await cancel;
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    await expect(editor(page)).toHaveText(draft);
+
+    const leave = page.waitForEvent('dialog').then((dialog) => dialog.accept());
+    await home.click();
+    await leave;
+    await expect(page).toHaveURL(/\/home$/);
+    await treeRow(page, doc.title).getByRole('link').click();
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    await expect(editor(page)).toHaveText(draft);
+    await expect(page.getByText('Couldn’t save')).toBeVisible();
+    await screenshot('02-failed-save-after-reopening.png');
+
+    await retryAndVerifyDraft(page, endpoint, api);
+    await home.click();
+    await expect(page).toHaveURL(/\/home$/);
+  });
+
+  test('browser Back and Forward restore the failed draft', async ({ page }, testInfo) => {
+    const doc = await apiCreateDocument(page, { title: 'Meeting input' });
+    const api = `/api/documents/${doc.id}`;
+    const endpoint = await failDocumentSaves(page, api);
+    await page.reload();
+    await treeRow(page, doc.title).getByRole('link').click();
+    const documentUrl = new RegExp(`/d/${doc.id}$`);
+    await expect(page).toHaveURL(documentUrl);
+    await editor(page).fill(draft);
+    await expect(page.getByText('Couldn’t save')).toBeVisible();
+
+    const screenshot = (name: string) =>
+      page.screenshot({
+        path: testInfo.outputPath(name),
+        style: 'nextjs-portal { display: none !important; }',
+      });
+    await page.goBack();
+    await expect(page).toHaveURL(/\/home$/);
+    await expect(editor(page)).toBeHidden();
+    await screenshot('back-forward-01-after-back.png');
+
+    await page.goForward();
+    await expect(page).toHaveURL(documentUrl);
+    await expect(editor(page)).toHaveText(draft);
+    await expect(page.getByText('Couldn’t save')).toBeVisible();
+    await screenshot('back-forward-02-after-forward.png');
+    await retryAndVerifyDraft(page, endpoint, api);
+  });
+});
+
 test.describe('conflicts', () => {
   // The 409 itself is logged by the browser as a failed resource load.
   test.use({ allowConsoleErrors: true });
