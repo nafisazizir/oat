@@ -4,7 +4,7 @@ import type { DocumentDetail, DocumentSharing, FolderSummary } from '@oat/servic
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
 import { FolderView, ShellFolderView } from './folder-view';
 import { WorkspaceHost } from './host';
@@ -94,7 +94,13 @@ const shell: ShellData = {
 
 function fake(
   mode:
-    'success' | 'conflict' | 'rebase' | 'error' | 'share-error' | 'share-update-error' = 'success',
+    | 'success'
+    | 'conflict'
+    | 'rebase'
+    | 'error'
+    | 'unavailable'
+    | 'share-error'
+    | 'share-update-error' = 'success',
 ) {
   let current = doc;
   let access = sharing;
@@ -114,6 +120,11 @@ function fake(
       body = access;
     } else if (request.method === 'PATCH') {
       updates++;
+      if (mode === 'unavailable')
+        return {
+          status: 503,
+          json: async () => ({ error: { code: 'unavailable', message: 'Unavailable' } }),
+        };
       if (mode === 'error')
         return {
           status: 403,
@@ -214,6 +225,8 @@ describe('ShareDialog', () => {
 });
 
 describe('PageEditor', () => {
+  beforeEach(() => window.localStorage.clear());
+
   it('autosaves title and real editor body changes with the current baseVersion', async () => {
     const { Wrapper, update, host } = fake();
     let state: ReturnType<typeof usePageEditor> | undefined;
@@ -465,6 +478,257 @@ describe('PageEditor', () => {
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Unsaved title');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+  });
+  it('restores a failed title and body on remount, then retries the save', async () => {
+    const { Wrapper } = fake('unavailable');
+    const page = <PageEditor document={doc} workspace={workspace} />;
+    const { unmount } = render(page, { wrapper: Wrapper });
+    const body = await screen.findByRole('textbox', { name: 'Note' });
+    await userEvent.setup().type(body, 'Draft body');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Draft title' },
+    });
+    expect(await screen.findByText('Couldn’t save')).toBeTruthy();
+    unmount();
+
+    const recovered = fake();
+    const reopened = render(page, { wrapper: recovered.Wrapper });
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Draft title');
+    expect(await screen.findByRole('textbox', { name: 'Note' })).toHaveProperty(
+      'textContent',
+      expect.stringContaining('Draft body'),
+    );
+    await waitFor(() => expect(screen.getByTestId('save-status').dataset.state).toBe('saved'));
+    expect(recovered.update).toHaveBeenCalledTimes(1);
+    reopened.unmount();
+
+    render(page, { wrapper: recovered.Wrapper });
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', doc.title);
+  });
+  it('saves the recovered body but preserves the conflicting title for review', async () => {
+    const { Wrapper } = fake('unavailable');
+    const { unmount } = render(<PageEditor document={doc} workspace={workspace} />, {
+      wrapper: Wrapper,
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Local title' },
+    });
+    await userEvent
+      .setup()
+      .type(await screen.findByRole('textbox', { name: 'Note' }), 'Draft body');
+    expect(await screen.findByText('Couldn’t save')).toBeTruthy();
+    unmount();
+
+    const reopened = fake();
+    render(
+      <PageEditor document={{ ...doc, title: 'Server title', version: 2 }} workspace={workspace} />,
+      { wrapper: reopened.Wrapper },
+    );
+    expect(await screen.findByRole('textbox', { name: 'Note' })).toHaveProperty(
+      'textContent',
+      expect.stringContaining('Draft body'),
+    );
+    await screen.findByRole('button', { name: 'Compare versions' });
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Local title');
+    expect(Object.values(window.localStorage).join('')).toContain('Local title');
+    expect(reopened.update).toHaveBeenCalledOnce();
+    expect(reopened.update.mock.calls[0]?.[1]).not.toHaveProperty('title');
+  });
+  it('locks a recovered body while the independent title is saving', async () => {
+    const failed = fake('unavailable');
+    const page = <PageEditor document={doc} workspace={workspace} />;
+    const { unmount } = render(page, { wrapper: failed.Wrapper });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Draft title' },
+    });
+    await userEvent
+      .setup()
+      .type(await screen.findByRole('textbox', { name: 'Note' }), 'Draft body');
+    await screen.findByText('Couldn’t save');
+    unmount();
+
+    const reopened = fake();
+    const saved = { ...remote, title: 'Draft title', version: 3 };
+    let finishSave!: (doc: DocumentDetail) => void;
+    reopened.update.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSave = resolve;
+        }),
+    );
+    render(<PageEditor document={{ ...remote, title: doc.title }} workspace={workspace} />, {
+      wrapper: reopened.Wrapper,
+    });
+    const note = await screen.findByRole('textbox', { name: 'Note' });
+    expect(note.textContent).toContain('Draft body');
+    expect(note.getAttribute('contenteditable')).toBe('false');
+    await userEvent.setup().type(note, ' must not autosave');
+    await waitFor(() =>
+      expect(reopened.update).toHaveBeenCalledExactlyOnceWith('doc', {
+        baseVersion: 2,
+        title: 'Draft title',
+      }),
+    );
+    await act(async () => finishSave(saved));
+    await screen.findByRole('button', { name: 'Compare versions' });
+    expect(reopened.update).toHaveBeenCalledOnce();
+  });
+  it('discards the recovered body even if another editor has already cleared the saved title', async () => {
+    const failed = fake('unavailable');
+    const { unmount } = render(<PageEditor document={doc} workspace={workspace} />, {
+      wrapper: failed.Wrapper,
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Draft title' },
+    });
+    await userEvent
+      .setup()
+      .type(await screen.findByRole('textbox', { name: 'Note' }), 'Draft body');
+    await screen.findByText('Couldn’t save');
+    unmount();
+
+    const latest = { ...remote, title: 'Draft title', version: 3 };
+    const first = fake();
+    const second = fake();
+    first.update.mockResolvedValueOnce(latest);
+    second.update.mockRejectedValueOnce(stale(latest));
+    const reload = vi
+      .spyOn(first.host.client.documents, 'get')
+      .mockRejectedValueOnce(new Error('Network unavailable'))
+      .mockResolvedValue(latest);
+    vi.spyOn(second.host.client.documents, 'get').mockResolvedValue(latest);
+    const page = <PageEditor document={{ ...remote, title: doc.title }} workspace={workspace} />;
+    const a = render(page, { wrapper: first.Wrapper });
+    const b = render(page, { wrapper: second.Wrapper });
+    await within(a.container).findByRole('button', { name: 'Compare versions' });
+    await userEvent
+      .setup()
+      .click(await within(b.container).findByRole('button', { name: 'Discard & use latest' }));
+    await waitFor(() =>
+      expect(within(b.container).queryByRole('button', { name: 'Compare versions' })).toBeNull(),
+    );
+    const user = userEvent.setup();
+    await user.click(within(a.container).getByRole('button', { name: 'Compare versions' }));
+    await user.click(screen.getByRole('button', { name: 'Keep my edits' }));
+    await screen.findByText('Couldn’t load the latest version. Try again.');
+    await user.click(screen.getByRole('button', { name: 'Keep my edits' }));
+    await waitFor(() =>
+      expect(within(a.container).queryByRole('button', { name: 'Compare versions' })).toBeNull(),
+    );
+    expect(first.update).toHaveBeenCalledOnce();
+    expect(reload).toHaveBeenCalledTimes(2);
+    a.unmount();
+    b.unmount();
+
+    render(<PageEditor document={latest} workspace={workspace} />, { wrapper: second.Wrapper });
+    expect(await screen.findByRole('textbox', { name: 'Note' })).toHaveProperty(
+      'textContent',
+      'Remote body',
+    );
+    expect(screen.queryByRole('button', { name: 'Compare versions' })).toBeNull();
+  });
+  it('adopts the newer body when a 409 acknowledges the recovered title', async () => {
+    const failed = fake('unavailable');
+    const page = <PageEditor document={doc} workspace={workspace} />;
+    const { unmount } = render(page, { wrapper: failed.Wrapper });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Local title' },
+    });
+    await screen.findByText('Couldn’t save');
+    unmount();
+
+    const reopened = fake();
+    reopened.update.mockRejectedValueOnce(stale({ ...remote, title: 'Local title' }));
+    render(page, { wrapper: reopened.Wrapper });
+    const note = await screen.findByRole('textbox', { name: 'Note' });
+    await waitFor(() => expect(note.textContent).toContain('Remote body'));
+    await userEvent.setup().type(note, 'More: ');
+    await waitFor(() => expect(reopened.update).toHaveBeenCalledTimes(2));
+    expect(reopened.update.mock.calls[1]?.[1].baseVersion).toBe(2);
+    expect(JSON.stringify(reopened.update.mock.calls[1]?.[1].contentJson)).toContain('Remote body');
+  });
+  it('recovers unsaved fields from two editors that were already open', async () => {
+    const first = fake('unavailable');
+    const second = fake('unavailable');
+    const page = <PageEditor document={doc} workspace={workspace} />;
+    const a = render(page, { wrapper: first.Wrapper });
+    const b = render(page, { wrapper: second.Wrapper });
+    fireEvent.change(within(a.container).getByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Draft from the first tab' },
+    });
+    await within(a.container).findByText('Couldn’t save');
+    a.unmount();
+
+    await userEvent
+      .setup()
+      .type(await within(b.container).findByRole('textbox', { name: 'Note' }), 'Second tab');
+    await within(b.container).findByText('Couldn’t save');
+    b.unmount();
+
+    const reopened = fake();
+    render(page, { wrapper: reopened.Wrapper });
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty(
+      'value',
+      'Draft from the first tab',
+    );
+    expect(await screen.findByRole('textbox', { name: 'Note' })).toHaveProperty(
+      'textContent',
+      expect.stringContaining('Second tab'),
+    );
+    await waitFor(() => expect(screen.getByTestId('save-status').dataset.state).toBe('saved'));
+  });
+  it('does not restore a saved title from a second tab’s failed body draft', async () => {
+    const first = fake('unavailable');
+    const second = fake('unavailable');
+    const page = <PageEditor document={doc} workspace={workspace} />;
+    const a = render(page, { wrapper: first.Wrapper });
+    const b = render(page, { wrapper: second.Wrapper });
+    fireEvent.change(within(a.container).getByRole('textbox', { name: 'Title' }), {
+      target: { value: 'First tab title' },
+    });
+    await within(a.container).findByText('Couldn’t save');
+    const user = userEvent.setup();
+    await user.type(within(b.container).getByRole('textbox', { name: 'Note' }), 'Second tab body');
+    await within(b.container).findByText('Couldn’t save');
+
+    first.update.mockResolvedValueOnce({ ...doc, title: 'First tab title', version: 2 });
+    await user.click(within(a.container).getByRole('button', { name: 'Retry' }));
+    await waitFor(() =>
+      expect(within(a.container).getByTestId('save-status').dataset.state).toBe('saved'),
+    );
+    a.unmount();
+    b.unmount();
+
+    const reopened = fake();
+    render(
+      <PageEditor
+        document={{ ...doc, title: 'Renamed later', version: 3 }}
+        workspace={workspace}
+      />,
+      {
+        wrapper: reopened.Wrapper,
+      },
+    );
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Renamed later');
+    expect(await screen.findByRole('textbox', { name: 'Note' })).toHaveProperty(
+      'textContent',
+      expect.stringContaining('Second tab body'),
+    );
+    await waitFor(() => expect(screen.getByTestId('save-status').dataset.state).toBe('saved'));
+    expect(reopened.update).toHaveBeenCalledOnce();
+    expect(reopened.update.mock.calls[0]?.[1]).not.toHaveProperty('title');
+  });
+  it('removes conflict actions when leaving their editor', async () => {
+    const { Wrapper } = fake('conflict');
+    const { unmount } = render(<PageEditor document={doc} workspace={workspace} />, {
+      wrapper: Wrapper,
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Local title' },
+    });
+    await screen.findByRole('button', { name: 'Compare versions' });
+    unmount();
+    expect(screen.queryByRole('button', { name: 'Compare versions' })).toBeNull();
   });
   it('exposes the title as the page heading, named by the current title', async () => {
     const { Wrapper } = fake();

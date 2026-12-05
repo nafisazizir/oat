@@ -23,7 +23,10 @@ export async function prepareWorkspaceLeave(): Promise<boolean> {
   return true;
 }
 
-type SwitchHost = Pick<WorkspaceHost, 'client' | 'navigate' | 'refresh' | 'switchWorkspace'>;
+type SwitchHost = Pick<
+  WorkspaceHost,
+  'client' | 'navigate' | 'refresh' | 'switchWorkspace' | 'confirmNavigation'
+>;
 
 /**
  * Single workspace-switch operation shared by the sidebar switcher and command palettes:
@@ -39,7 +42,8 @@ export async function switchWorkspace(
   options?.onBeforeSwitch?.();
   if (host.switchWorkspace) await host.switchWorkspace(workspaceId);
   else await host.client.workspaces.switchActive(workspaceId);
-  host.navigate({ view: 'home' });
+  if (host.confirmNavigation) host.navigate({ view: 'home' }, { confirmed: true });
+  else host.navigate({ view: 'home' });
   host.refresh();
   return true;
 }

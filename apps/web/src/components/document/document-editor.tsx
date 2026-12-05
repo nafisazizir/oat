@@ -2,13 +2,13 @@
 
 import type { JSONContent } from '@oat/editor';
 import { useCallback, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { createOatClient, fetchTransport } from '@oat/client';
 import { DocumentEditorSurface, noteToastId } from '@oat/feature-ui/document';
 import type { DocumentDetail } from '@/lib/api-types';
 import type { WorkspaceAudience } from '@/lib/workspace';
 import { PageEditor, usePageEditor } from '@oat/workspace-ui/page-editor';
+import { useWorkspaceHost } from '@oat/workspace-ui/host';
 import type { SaveDocument } from '@oat/workspace-ui/use-autosave';
 import { TopBarActions } from '@/components/app-shell/top-bar';
 import { PipelineStatus } from '@/components/pipeline/pipeline-status';
@@ -44,13 +44,13 @@ export function DocumentEditor({
 }
 
 function WebSurface(extras: Extras) {
-  const router = useRouter();
+  const { navigate } = useWorkspaceHost();
   const { doc, editable } = usePageEditor();
   return (
     <DocumentEditorSurface
       {...extras}
       Actions={TopBarActions}
-      onOpenIntegrations={() => router.push('/settings/integrations')}
+      onOpenIntegrations={() => navigate({ view: 'settings', section: 'integrations' })}
       renderPipeline={(follow) => (
         <PipelineStatus documentId={doc.id} canRun={editable} onEnhancing={follow} />
       )}
