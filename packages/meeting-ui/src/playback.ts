@@ -160,8 +160,7 @@ export function playbackNotice(status: PlaybackInfo['status']): PlaybackNotice |
     case 'local-unavailable':
       return {
         title: 'Audio isn’t available in this browser',
-        detail:
-          'Audio doesn’t sync. It may still be available in the browser or app that recorded it.',
+        detail: 'Audio stays on the device that recorded it.',
       };
   }
 }

@@ -211,9 +211,7 @@ test('browser mic recording streams to mock STT and persists through cookie-auth
       const missingAudio = 'Audio isn’t available in this browser';
       await expect(panel.getByTestId('transcript-segment')).toHaveText(words);
       await expect(playback.getByText(missingAudio, { exact: true })).toBeVisible();
-      await expect(playback).toContainText(
-        'Audio doesn’t sync. It may still be available in the browser or app that recorded it.',
-      );
+      await expect(playback).toContainText('Audio stays on the device that recorded it.');
       await expect(panel.getByTestId('playback-toggle')).toHaveCount(0);
       const screenshots = process.env.E2E_LOCAL_AUDIO_SCREENSHOTS;
       if (screenshots) {
