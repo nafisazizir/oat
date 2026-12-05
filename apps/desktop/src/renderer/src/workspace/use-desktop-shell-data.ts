@@ -175,12 +175,20 @@ export function useDesktopShellData(
           .flat()
           .filter((doc) => requested.has(doc.id))
           .map(documentNode);
-        setKnownTrash({ scope, nodes });
+        setKnownTrash((previous) => ({
+          scope,
+          nodes: [
+            ...(previous?.scope === scope
+              ? previous.nodes.filter(({ id }) => !requested.has(id) && !liveIds.has(id))
+              : []),
+            ...nodes,
+          ],
+        }));
       },
       () => {},
     );
     return () => controller.abort();
-  }, [remote, workspaceId, scope, lookupKey, failed, apiOnline]);
+  }, [remote, workspaceId, scope, lookupKey, liveIds, failed, apiOnline]);
   const trash = useMemo(() => {
     if (knownTrash?.scope !== scope) return base.trash;
     const ids = new Set<string>(JSON.parse(lookupKey));

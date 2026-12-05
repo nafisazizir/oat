@@ -127,3 +127,36 @@ it('reconciles only local documents absent from the live list and keeps matched 
   rerender();
   expect(result.current.home.documents.map(({ id }) => id)).not.toContain('cached-trash');
 });
+
+it('recognizes the previously opened trashed meeting when navigating back offline', async () => {
+  model.load.mockResolvedValue(server);
+  // Trashed meetings are omitted from meetings:list even when their native detail is cached.
+  model.trashByIds.mockImplementation(async (_workspace, ids: string[]) =>
+    ids.map((id) => ({
+      id,
+      title: id,
+      kind: 'meeting',
+      deletedAt: pending.createdAt,
+    })),
+  );
+  const { result, rerender } = renderHook(
+    ({ selected }) => useDesktopShellData(user, [], snapshot, null, selected),
+    { initialProps: { selected: 'first-meeting' } },
+  );
+  await waitFor(() =>
+    expect(result.current.data.trash).toContainEqual(
+      expect.objectContaining({ id: 'first-meeting', kind: 'meeting' }),
+    ),
+  );
+  rerender({ selected: 'second-meeting' });
+  await waitFor(() =>
+    expect(result.current.data.trash).toContainEqual(
+      expect.objectContaining({ id: 'second-meeting', kind: 'meeting' }),
+    ),
+  );
+  model.online = false;
+  rerender({ selected: 'first-meeting' });
+  expect(result.current.data.trash).toContainEqual(
+    expect.objectContaining({ id: 'first-meeting', kind: 'meeting' }),
+  );
+});
