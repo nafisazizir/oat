@@ -61,7 +61,7 @@ function usePageEditorState(
     accountId,
     id: doc.id,
     version: doc.version,
-    initial: { title: doc.title, contentJson: doc.contentJson },
+    initial: doc,
     enabled: editable,
     onRestore: (patch) => {
       if (patch.title !== undefined) setTitle(patch.title);
