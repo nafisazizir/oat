@@ -169,6 +169,90 @@ describe('meeting info', () => {
     expect((await info(owner, page.id)).status).toBe(400);
     expect((await add(owner, page.id, { name: 'X' })).status).toBe(400);
   });
+
+  it('windows around deep-linked lines past 5,000 and pages earlier/later lines', async () => {
+    const longDoc = await note(owner, { title: 'Long marathon sync' });
+    const [m] = await h.db
+      .insert(meeting)
+      .values({
+        documentId: longDoc.id,
+        startedAt: new Date('2026-11-15T10:00:00Z'),
+        endedAt: new Date('2026-11-15T12:00:00Z'),
+      })
+      .returning();
+    const total = 5001;
+    const rows = Array.from({ length: total }, (_, idx) => {
+      const n = idx + 1;
+      return {
+        id: `${m!.id}-scout-${n}`,
+        meetingId: m!.id,
+        source: (n % 2 === 0 ? 'mic' : 'system') as 'mic' | 'system',
+        startMs: n * 1000,
+        endMs: n * 1000 + 500,
+        text: `Line ${n}`,
+      };
+    });
+    for (let i = 0; i < rows.length; i += 1000) {
+      await h.db.insert(transcriptSegment).values(rows.slice(i, i + 1000));
+    }
+
+    // Default load caps at 5,000 and flags that more lines follow.
+    const head = await info(owner, longDoc.id, { transcript: true });
+    expect(head.status).toBe(200);
+    expect(head.body.transcript).toHaveLength(5000);
+    expect(head.body.transcript?.at(-1)?.id).toBe(`${m!.id}-scout-5000`);
+    expect(head.body.transcriptWindow).toEqual({ hasBefore: false, hasAfter: true });
+
+    // Deep link to line 5,001 by seg + t lands on a window containing scout-5001.
+    const bySeg = await call<MeetingInfo>(
+      api.meeting.GET,
+      'GET',
+      `/api/documents/${longDoc.id}/meeting?transcript=1&t=5001&seg=${encodeURIComponent(`${m!.id}-scout-5001`)}`,
+      { as: owner, params: { id: longDoc.id } },
+    );
+    expect(bySeg.status).toBe(200);
+    expect(bySeg.body.transcript).toHaveLength(5000);
+    expect(bySeg.body.transcript?.some((l) => l.id === `${m!.id}-scout-5001`)).toBe(true);
+    expect(bySeg.body.transcriptWindow).toEqual({ hasBefore: true, hasAfter: false });
+
+    // Deep link by timestamp only (`?t=5001`, search hit shape) also includes scout-5001.
+    const byTime = await call<MeetingInfo>(
+      api.meeting.GET,
+      'GET',
+      `/api/documents/${longDoc.id}/meeting?transcript=1&t=5001`,
+      { as: owner, params: { id: longDoc.id } },
+    );
+    expect(byTime.status).toBe(200);
+    expect(byTime.body.transcript?.some((l) => l.id === `${m!.id}-scout-5001`)).toBe(true);
+    expect(byTime.body.transcriptWindow).toEqual({ hasBefore: true, hasAfter: false });
+
+    // Paging backward from the windowed slice reaches line 1 with no overlap or gaps.
+    const firstInWindow = bySeg.body.transcript![0]!;
+    const earlier = await call<MeetingInfo>(
+      api.meeting.GET,
+      'GET',
+      `/api/documents/${longDoc.id}/meeting?transcript=1&beforeMs=${firstInWindow.startMs}&beforeId=${encodeURIComponent(firstInWindow.id)}`,
+      { as: owner, params: { id: longDoc.id } },
+    );
+    expect(earlier.status).toBe(200);
+    expect(earlier.body.transcript?.[0]?.id).toBe(`${m!.id}-scout-1`);
+    expect(earlier.body.transcriptWindow).toEqual({ hasBefore: false, hasAfter: true });
+    expect((earlier.body.transcript?.length ?? 0) + (bySeg.body.transcript?.length ?? 0)).toBe(
+      total,
+    );
+
+    // Paging forward from the head slice reaches line 5,001.
+    const lastInHead = head.body.transcript!.at(-1)!;
+    const later = await call<MeetingInfo>(
+      api.meeting.GET,
+      'GET',
+      `/api/documents/${longDoc.id}/meeting?transcript=1&afterMs=${lastInHead.startMs}&afterId=${encodeURIComponent(lastInHead.id)}`,
+      { as: owner, params: { id: longDoc.id } },
+    );
+    expect(later.status).toBe(200);
+    expect(later.body.transcript?.map((l) => l.id)).toEqual([`${m!.id}-scout-5001`]);
+    expect(later.body.transcriptWindow).toEqual({ hasBefore: true, hasAfter: false });
+  }, 30_000);
 });
 
 describe('participants', () => {

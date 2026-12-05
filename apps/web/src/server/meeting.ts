@@ -5,12 +5,13 @@ import { and, asc, count, eq, max } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { maybeLive, type MeetingNoteInfo, type MeetingParticipant } from '@/lib/meeting';
+import { type DeepLinkFocus, parseDeepLink, wantsTranscript } from '@/lib/transcript';
 
 import type { Actor } from './actor';
 import { badRequest, forbidden, notFound } from './api/errors';
 import { type ApiDeps, apiRoute, readJson } from './api/route';
 import { getDocument } from './documents';
-import { transcriptLineCount, transcriptLines } from './transcript';
+import { type TranscriptCursor, transcriptLineCount, transcriptWindow } from './transcript';
 
 /*
  * The meeting side of a meeting note (3.4): its times and attendees for the document page's header, and the
@@ -56,7 +57,14 @@ export async function loadMeetingInfo(
   actor: Actor,
   documentId: string,
   /** `after`: only lines starting at or after this many ms (live polling fetches what's new). */
-  opts: { transcript?: boolean | 'live'; after?: number; recording?: boolean } = {},
+  opts: {
+    transcript?: boolean | 'live';
+    after?: number;
+    focus?: DeepLinkFocus;
+    before?: TranscriptCursor;
+    afterCursor?: TranscriptCursor;
+    recording?: boolean;
+  } = {},
 ): Promise<MeetingNoteInfo | null> {
   const doc = await getDocument(db, actor, documentId);
   if (doc.kind !== 'meeting') return null;
@@ -89,9 +97,15 @@ export async function loadMeetingInfo(
           .orderBy(asc(participant.createdAt), asc(participant.id))
       : [],
     includeLines
-      ? (meet ? transcriptLines(db, meet.id, opts.after) : Promise.resolve([])).then(
-          (transcript) => ({ transcript }),
-        )
+      ? (meet
+          ? transcriptWindow(db, meet.id, {
+              ...(opts.after !== undefined ? { afterMs: opts.after } : {}),
+              ...(opts.focus ? { focus: opts.focus } : {}),
+              ...(opts.before ? { before: opts.before } : {}),
+              ...(opts.afterCursor ? { after: opts.afterCursor } : {}),
+            })
+          : Promise.resolve({ lines: [], window: { hasBefore: false, hasAfter: false } })
+        ).then((slice) => ({ transcript: slice.lines, transcriptWindow: slice.window }))
       : opts.transcript === 'live' && meet
         ? transcriptLineCount(db, meet.id).then((transcriptCount) => ({ transcriptCount }))
         : {},
@@ -178,16 +192,40 @@ export async function removeParticipant(
 
 type IdParams = { id: string };
 
+const CURSOR_ID = /^[\w.:-]{1,100}$/;
+
+function parseCursor(msParam: string | null, idParam: string | null): TranscriptCursor | undefined {
+  if (!msParam || !idParam || !CURSOR_ID.test(idParam)) return undefined;
+  const startMs = Number(msParam);
+  if (!Number.isInteger(startMs) || startMs < 0) return undefined;
+  return { startMs, id: idParam };
+}
+
 /** `/api/documents/[id]/meeting` and `/api/documents/[id]/participants[/participantId]`. */
 export function createMeetingApi(deps: ApiDeps) {
   return {
     meeting: {
       GET: apiRoute<IdParams>(deps, async ({ db, actor, params, url }) => {
         const after = Number(url.searchParams.get('after'));
+        const focus = parseDeepLink({
+          t: url.searchParams.get('t') ?? undefined,
+          seg: url.searchParams.get('seg') ?? undefined,
+        });
+        const before = parseCursor(
+          url.searchParams.get('beforeMs'),
+          url.searchParams.get('beforeId'),
+        );
+        const afterCursor = parseCursor(
+          url.searchParams.get('afterMs'),
+          url.searchParams.get('afterId'),
+        );
         const info = await loadMeetingInfo(db, actor, params.id, {
           transcript: url.searchParams.get('transcript') === '1',
           recording: url.searchParams.get('recording') === '1',
           ...(Number.isInteger(after) && after > 0 ? { after } : {}),
+          ...(wantsTranscript(focus) ? { focus } : {}),
+          ...(before ? { before } : {}),
+          ...(afterCursor ? { afterCursor } : {}),
         });
         if (!info) throw badRequest('Only meeting notes have a meeting side.');
         return info;
