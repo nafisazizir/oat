@@ -6,14 +6,10 @@ import {
   type GoogleCalendarConnection,
   googleCalendarTokenProvider,
 } from '@oat/auth';
-import { CalendarAccessError, calendarEventKey, mergeCalendarEvents } from '@oat/calendar';
+import { calendarEventKey, mergeCalendarEvents } from '@oat/calendar';
 import { GoogleCalendarSource } from '@oat/calendar/google';
 import { type CalendarEvent, compareCalendarEvents, isAttending, upcoming } from '@oat/core';
-import type {
-  CalendarSourceState,
-  CalendarSourceStatus,
-  UpcomingMeetings,
-} from '@oat/services/dto/calendar';
+import type { CalendarSourceState, UpcomingMeetings } from '@oat/services/dto/calendar';
 
 import { googleCalendarBaseUrl, serverEnv } from '@/lib/env';
 
@@ -42,21 +38,25 @@ const globalForCalendar = globalThis as typeof globalThis & {
 };
 const sources = (globalForCalendar.__oatGoogleCalendarSources ??= new Map());
 
+function createGoogleSource(connection: GoogleCalendarConnection, userId: string) {
+  return new GoogleCalendarSource({
+    clientOptions: {
+      baseUrl: googleCalendarBaseUrl(serverEnv()),
+      getAccessToken: googleCalendarTokenProvider(getAuth().api, {
+        accountId: connection.accountId,
+        userId,
+      }),
+    },
+  });
+}
+
 function googleSource(connection: GoogleCalendarConnection, userId: string): GoogleCalendarSource {
   let source = sources.get(connection.accountId);
   if (source) {
     // Most recently used last, so the oldest is evicted first.
     sources.delete(connection.accountId);
   } else {
-    source = new GoogleCalendarSource({
-      clientOptions: {
-        baseUrl: googleCalendarBaseUrl(serverEnv()),
-        getAccessToken: googleCalendarTokenProvider(getAuth().api, {
-          accountId: connection.accountId,
-          userId,
-        }),
-      },
-    });
+    source = createGoogleSource(connection, userId);
   }
   sources.set(connection.accountId, source);
   if (sources.size > MAX_CACHED_SOURCES) sources.delete(sources.keys().next().value!);
@@ -65,6 +65,37 @@ function googleSource(connection: GoogleCalendarConnection, userId: string): Goo
 
 export function getGoogleCalendarConnection(userId: string) {
   return findGoogleCalendarConnection(getDb(), userId);
+}
+
+function isCalendarAccessError(error: unknown): boolean {
+  // Routes and server components share sources but can bundle separate error constructors.
+  return error instanceof Error && error.name === 'CalendarAccessError';
+}
+
+async function readGoogleCalendar<T>(
+  connection: GoogleCalendarConnection,
+  read: () => Promise<T>,
+): Promise<{ state: 'ok'; data: T } | { state: 'reconnect' | 'error' }> {
+  if (!connection.hasCalendarScope) return { state: 'reconnect' };
+  try {
+    return { state: 'ok', data: await read() };
+  } catch (error) {
+    if (isCalendarAccessError(error)) return { state: 'reconnect' };
+    console.error('calendar: Google Calendar read failed:', error);
+    return { state: 'error' };
+  }
+}
+
+export async function checkGoogleCalendarAccess(
+  connection: GoogleCalendarConnection,
+  userId: string,
+): Promise<CalendarSourceState> {
+  const read = await readGoogleCalendar(connection, () => {
+    // Reuse a running calendar sync without populating the upcoming-events cache from Settings.
+    const source = sources.get(connection.accountId) ?? createGoogleSource(connection, userId);
+    return source.sync();
+  });
+  return read.state;
 }
 
 /** In-progress and upcoming events of every connected calendar (cancelled/declined/all-day left out). */
@@ -78,25 +109,17 @@ export async function listUpcomingMeetings(
   const connection = await getGoogleCalendarConnection(userId);
   if (!connection) return { connected: false, sources: [], events: [] };
 
-  const status: CalendarSourceStatus = { kind: 'google', state: 'ok', email: connection.email };
-  let events: CalendarEvent[] = [];
-  if (!connection.hasCalendarScope) {
-    status.state = 'reconnect';
-  } else {
-    try {
-      events = await googleSource(connection, userId).fetchEvents({
-        // Meetings already under way are still "upcoming" until they end.
-        from: new Date(now.getTime() - 24 * 3_600_000),
-        to: new Date(now.getTime() + horizonMs),
-      });
-    } catch (error) {
-      status.state = error instanceof CalendarAccessError ? 'reconnect' : 'error';
-      if (status.state === 'error') console.error('calendar: Google Calendar read failed:', error);
-    }
-  }
+  const read = await readGoogleCalendar(connection, () =>
+    googleSource(connection, userId).fetchEvents({
+      // Meetings already under way are still "upcoming" until they end.
+      from: new Date(now.getTime() - 24 * 3_600_000),
+      to: new Date(now.getTime() + horizonMs),
+    }),
+  );
+  const events = read.state === 'ok' ? read.data : [];
   return {
     connected: true,
-    sources: [status],
+    sources: [{ kind: 'google', state: read.state, email: connection.email }],
     events: upcoming(mergeCalendarEvents([events]), now, horizonMs).slice(0, limit),
   };
 }
@@ -120,7 +143,7 @@ export async function findCalendarEvent(
     });
     return events.find((e) => e.id === eventId) ?? null;
   } catch (error) {
-    if (!(error instanceof CalendarAccessError)) {
+    if (!isCalendarAccessError(error)) {
       console.error('calendar: Google Calendar read failed:', error);
     }
     return null;
@@ -147,7 +170,7 @@ export async function findCalendarEventByKey(
     });
     return events.find((e) => calendarEventKey(e) === key) ?? null;
   } catch (error) {
-    if (!(error instanceof CalendarAccessError)) {
+    if (!isCalendarAccessError(error)) {
       console.error('calendar: Google Calendar read failed:', error);
     }
     return null;
@@ -206,8 +229,7 @@ export async function listEventsNear(
         .sort(compareCalendarEvents),
     };
   } catch (error) {
-    if (error instanceof CalendarAccessError)
-      return { connected: true, state: 'reconnect', events: [] };
+    if (isCalendarAccessError(error)) return { connected: true, state: 'reconnect', events: [] };
     console.error('calendar: Google Calendar read failed:', error);
     return { connected: true, state: 'error', events: [] };
   }

@@ -33,7 +33,8 @@ import type { GoogleCalendarListEntry, GoogleDateTime, GoogleEvent } from './typ
  * always upcoming. `anchor: 'fixture'` serves the fixture's own dates (normaliser parity tests).
  *
  * Test controls: `POST /gcal/_mock/expire-sync-tokens` (every sync token → 410),
- * `POST /gcal/_mock/revoke-token` `{ "token": "…" }`.
+ * `POST /gcal/_mock/revoke-token` `{ "token": "…" }`,
+ * `POST /gcal/_mock/unavailable` `{ "subject": "…", "unavailable": true }` (Calendar API → 503 for that subject).
  */
 export interface GcalProviderOptions {
   anchor?: 'fixture' | 'next-week';
@@ -117,6 +118,7 @@ export function gcalProvider(options: GcalProviderOptions = {}): MockProvider {
   const zone = fixture.timeZone ?? 'UTC';
   let epochCounter = 0;
   const revoked = new Set<string>();
+  const unavailable = new Set<string>();
 
   const weeksFor = (t: number) =>
     anchorMode === 'fixture' || t < anchorMs ? 0 : Math.floor((t - anchorMs) / WEEK_MS) + 1;
@@ -189,6 +191,21 @@ export function gcalProvider(options: GcalProviderOptions = {}): MockProvider {
     revoked.add(body.token);
     return c.json({ ok: true });
   });
+  app.post('/_mock/unavailable', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      subject?: unknown;
+      unavailable?: unknown;
+    };
+    if (typeof body.subject !== 'string' || typeof body.unavailable !== 'boolean') {
+      return c.json(
+        { error: 'body must be { "subject": "<sub>", "unavailable": true|false }' },
+        400,
+      );
+    }
+    if (body.unavailable) unavailable.add(body.subject);
+    else unavailable.delete(body.subject);
+    return c.json({ ok: true });
+  });
 
   // --- auth --------------------------------------------------------------------------------------------
   app.use('/calendar/v3/*', async (c, next) => {
@@ -217,6 +234,9 @@ export function gcalProvider(options: GcalProviderOptions = {}): MockProvider {
         'insufficientPermissions',
         'Request had insufficient authentication scopes.',
       );
+    }
+    if (typeof claims?.sub === 'string' && unavailable.has(claims.sub)) {
+      return c.json({ error: { code: 503, message: 'Calendar is temporarily unavailable' } }, 503);
     }
     await next();
   });
