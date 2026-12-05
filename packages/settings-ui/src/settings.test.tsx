@@ -7,7 +7,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { SettingsPanel, type SettingsSectionId } from './index';
+import { SettingsPanel, type SettingsSectionId, type SettingsServices } from './index';
 
 const profile: ProfileDto = {
   name: 'Ada',
@@ -110,7 +110,10 @@ function show(
     return { status: 200, json: async () => result };
   });
   const connect = vi.fn(async () => {});
-  const exportNotes = vi.fn<() => Promise<number | null>>(async () => 2);
+  const exportNotes = vi.fn<SettingsServices['exportNotes']>(async () => ({
+    count: 2,
+    truncated: false,
+  }));
   render(
     <TooltipProvider>
       <SettingsPanel
@@ -296,7 +299,7 @@ it.each([false, true])(
 
 it('handles empty, cancelled and failed standalone exports', async () => {
   const { exportNotes } = show('workspace', { canLeave: false });
-  exportNotes.mockResolvedValueOnce(0);
+  exportNotes.mockResolvedValueOnce({ count: 0, truncated: false });
   const button = await screen.findByRole('button', { name: 'Export my notes' });
   await userEvent.click(button);
   expect(await screen.findByText(/file is empty/)).toBeTruthy();

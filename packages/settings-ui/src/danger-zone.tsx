@@ -1,6 +1,8 @@
 'use client';
 
 import { useSettings, useWorkspaceAction } from './services';
+import type { NoteExportResult } from '@oat/core/note-export';
+import { cn } from '@oat/ui';
 import { Alert, AlertDescription } from '@oat/ui/components/alert';
 import {
   AlertDialog,
@@ -27,6 +29,7 @@ import { IconAlertCircle } from '@tabler/icons-react';
 import { useState, useTransition } from 'react';
 
 import { LeaveWorkspaceDialog } from './leave-workspace-dialog';
+import { noteExportMessage } from './note-export-message';
 
 function Row({
   title,
@@ -143,7 +146,7 @@ const LAST_WORKSPACE = 'This is your only workspace. Create or join another one 
 
 function ExportNotesRow({ workspaceId }: { workspaceId: string }) {
   const { exportNotes } = useSettings();
-  const [message, setMessage] = useState<string | null>(null);
+  const [result, setResult] = useState<NoteExportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   return (
@@ -157,16 +160,10 @@ function ExportNotesRow({ workspaceId }: { workspaceId: string }) {
           disabled={pending}
           onClick={() =>
             startTransition(async () => {
-              setMessage(null);
+              setResult(null);
               setError(null);
               try {
-                const count = await exportNotes(workspaceId);
-                if (count !== null)
-                  setMessage(
-                    count === 0
-                      ? 'You have no notes of your own here, so the file is empty.'
-                      : `Saved ${count === 1 ? '1 note' : `${count} notes`} to a ZIP file.`,
-                  );
+                setResult(await exportNotes(workspaceId));
               } catch {
                 setError('Couldn’t export your notes. Nothing was downloaded — try again.');
               }
@@ -176,8 +173,14 @@ function ExportNotesRow({ workspaceId }: { workspaceId: string }) {
           {pending && <Spinner data-icon="inline-start" />}
           Export my notes
         </Button>
-        <p role="status" className="text-copy-13 text-gray-900 empty:hidden">
-          {message}
+        <p
+          role="status"
+          className={cn(
+            'text-copy-13 empty:hidden',
+            result?.truncated ? 'max-w-60 text-amber-900' : 'text-gray-900',
+          )}
+        >
+          {result ? noteExportMessage(result) : null}
         </p>
         {error && (
           <p role="alert" className="text-copy-13 text-red-900">
