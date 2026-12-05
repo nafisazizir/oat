@@ -592,7 +592,10 @@ describe('PageEditor', () => {
     const second = fake();
     first.update.mockResolvedValueOnce(latest);
     second.update.mockRejectedValueOnce(stale(latest));
-    vi.spyOn(first.host.client.documents, 'get').mockResolvedValue(latest);
+    const reload = vi
+      .spyOn(first.host.client.documents, 'get')
+      .mockRejectedValueOnce(new Error('Network unavailable'))
+      .mockResolvedValue(latest);
     vi.spyOn(second.host.client.documents, 'get').mockResolvedValue(latest);
     const page = <PageEditor document={{ ...remote, title: doc.title }} workspace={workspace} />;
     const a = render(page, { wrapper: first.Wrapper });
@@ -607,10 +610,13 @@ describe('PageEditor', () => {
     const user = userEvent.setup();
     await user.click(within(a.container).getByRole('button', { name: 'Compare versions' }));
     await user.click(screen.getByRole('button', { name: 'Keep my edits' }));
+    await screen.findByText('Couldn’t load the latest version. Try again.');
+    await user.click(screen.getByRole('button', { name: 'Keep my edits' }));
     await waitFor(() =>
       expect(within(a.container).queryByRole('button', { name: 'Compare versions' })).toBeNull(),
     );
     expect(first.update).toHaveBeenCalledOnce();
+    expect(reload).toHaveBeenCalledTimes(2);
     a.unmount();
     b.unmount();
 

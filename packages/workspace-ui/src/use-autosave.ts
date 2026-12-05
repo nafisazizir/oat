@@ -554,10 +554,10 @@ export function useAutosave({
   const resolveConflict = useCallback(
     async (choice: 'latest' | 'local') => {
       if (!conflict || !stopped.current || recoveryInFlight.current || !pending.current) return;
-      const candidate = choice === 'local' ? { ...pending.current } : {};
-      removeRetiredFields(candidate);
+      const candidate = choice === 'local' ? pending.current : undefined;
+      if (candidate) removeRetiredFields(candidate);
       const savedPatch =
-        candidate.title !== undefined || candidate.contentJson !== undefined
+        candidate?.title !== undefined || candidate?.contentJson !== undefined
           ? candidate
           : undefined;
       const remote = conflict.remote;

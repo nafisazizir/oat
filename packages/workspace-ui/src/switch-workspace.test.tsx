@@ -28,12 +28,13 @@ const initial = {
   deletedAt: null,
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
-  access: { edit: true, delete: true, share: true, manage: true },
+  access: { edit: true, delete: true },
   shares: [],
 } satisfies Parameters<typeof useAutosave>[0]['initial'];
 
 function DraftHarness({ save }: { save: SaveDocument }) {
   const autosave = useAutosave({
+    accountId: initial.ownerId,
     id: 'doc-1',
     version: 1,
     initial,
