@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Request } from '@playwright/test';
 
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
 import { expect, test } from './fixtures';
@@ -172,6 +172,51 @@ test('start from scratch, then delete', async ({ page }) => {
   await page.getByRole('button', { name: 'Delete template' }).click();
   await page.waitForURL(/\/templates$/);
   await expect(page.getByTestId('template-card').filter({ hasText: 'Design crit' })).toHaveCount(0);
+});
+
+test('edits made while creating a template carry over as unsaved changes', async ({ page }) => {
+  await page.goto('/templates/new');
+  const name = page.getByRole('textbox', { name: 'Template name' });
+  const status = page.getByTestId('save-status');
+  await name.fill('Release review');
+
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/templates', async (route) => {
+    if (route.request().method() === 'POST') await hold;
+    await route.continue();
+  });
+  const isCreate = (request: Request) =>
+    request.url().endsWith('/api/templates') && request.method() === 'POST';
+  const create = page.getByRole('button', { name: 'Create template' });
+  try {
+    await Promise.all([page.waitForRequest(isCreate), create.click()]);
+    await expect(create).toBeDisabled();
+    await name.fill('Release review — final');
+    await page.getByRole('button', { name: 'Add section' }).click();
+    await headings(page).nth(1).fill('Decisions');
+    await shoot(page, 'template-create-pending-edit');
+  } finally {
+    release();
+  }
+
+  const response = await page.waitForResponse((result) => isCreate(result.request()));
+  expect(response.status()).toBe(201);
+  const { template } = await response.json();
+  expect(template.name).toBe('Release review');
+  expect(template.sections).toHaveLength(1);
+  await expect(page).toHaveURL(`/templates/${template.id}`);
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
+  await shoot(page, 'template-create-after-response');
+  await expect(name).toHaveValue('Release review — final');
+  await expectOrder(page, ['Summary', 'Decisions']);
+  await expect(status).toHaveText('Unsaved changes');
+
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(status).toHaveText('All changes saved');
+  await page.reload();
+  await expect(name).toHaveValue('Release review — final');
+  await expectOrder(page, ['Summary', 'Decisions']);
 });
 
 test('a stale template save keeps the newer version and the unsaved draft', async ({

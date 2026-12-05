@@ -66,7 +66,7 @@ describe('cached desktop workspace selection', () => {
           activeId: 'w',
           targetId: 'w',
         });
-        const state = useDesktopShellData(user, [], snapshot, null);
+        const state = useDesktopShellData(user, [], snapshot, null, 0);
         return {
           state,
           snapshot,
@@ -128,6 +128,7 @@ describe('cached desktop workspace selection', () => {
           targetId: 'removed',
         },
         null,
+        0,
       ),
     );
     try {
@@ -159,7 +160,7 @@ describe('cached desktop workspace selection', () => {
     vi.spyOn(api.documents, 'list').mockResolvedValue([]);
     const snapshot = { workspaces: [workspace, next], activeId: 'w', targetId: 'w' };
     const { result, rerender, unmount } = renderHook(
-      ({ activeId }) => useDesktopShellData(user, [], { ...snapshot, activeId }, null),
+      ({ activeId }) => useDesktopShellData(user, [], { ...snapshot, activeId }, null, 0),
       { initialProps: { activeId: 'w' } },
     );
     await waitFor(() => expect(api.documents.list).toHaveBeenCalled());

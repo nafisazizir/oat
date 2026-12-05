@@ -3,14 +3,10 @@ import 'server-only';
 import type { JoiningView, WorkspaceSettings } from '@oat/services/dto/workspaces';
 
 import {
-  findLiveWorkspace,
-  getJoinSettings,
   type JoinSettings,
   listableDomain,
-  listJoinRequests,
-  listMembers,
-  listPendingInvites,
-  loadPermissionContext,
+  type listMembers,
+  type listPendingInvites,
   type PendingJoinRequest,
   WORKSPACE_RESTORE_DAYS,
 } from '@oat/auth';
@@ -32,14 +28,8 @@ import {
   roleIn,
   type WorkspaceAccess,
 } from '@oat/core';
-import { cache } from 'react';
 
 import { displayName } from '@/lib/tree';
-import { workspaceIcon } from '@/lib/workspace';
-
-import { getDb } from './db';
-import { requireSession } from './session';
-import { getShellData } from './shell';
 
 /*
  * Data for `/settings/workspace` (5.1): the active workspace, its members, invites, join settings and
@@ -142,34 +132,3 @@ export function buildWorkspaceSettings(input: {
     approveRoles,
   };
 }
-
-/** Settings for the session's active workspace (the one in the switcher). Deduped per request. */
-export const getWorkspaceSettings = cache(async (): Promise<WorkspaceSettings> => {
-  const { user } = await requireSession();
-  const { workspace: active } = await getShellData();
-  const db = getDb();
-  const [row, ctx, members, invites, joining, joinRequests] = await Promise.all([
-    findLiveWorkspace(db, active.id),
-    loadPermissionContext(db, user.id),
-    listMembers(db, active.id),
-    listPendingInvites(db, active.id),
-    getJoinSettings(db, active.id),
-    listJoinRequests(db, active.id),
-  ]);
-  if (!row) throw new Error('active workspace disappeared');
-  return buildWorkspaceSettings({
-    userId: user.id,
-    ctx,
-    workspace: {
-      id: row.id,
-      name: row.name,
-      slug: row.slug,
-      icon: workspaceIcon(row.logo),
-    },
-    members,
-    invites,
-    viewer: { email: user.email, emailVerified: user.emailVerified },
-    joining,
-    joinRequests,
-  });
-});

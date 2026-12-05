@@ -2,6 +2,9 @@
 
 - [ ] Recover web recording after losing its tab. [task](tasks/stale-live-recording.md)
 
+- [ ] Seventh scout finding 9: skip the desktop sidebar dataset reload after an empty sync.
+  [task](tasks/idle-sync-sidebar-reload.md)
+
 - [ ] Page desktop Trash using the shared cursor API. [task](tasks/desktop-trash-pagination.md)
 
 - [ ] Fifth scout finding 3: page the web Trash dialog. [task](tasks/trash-pagination.md)

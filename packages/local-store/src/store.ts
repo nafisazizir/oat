@@ -922,16 +922,20 @@ export class LocalStore {
    * Applies one pull page (requested with `sentCursor`). Returns `restart: true` when the user joined a
    * workspace since the last pull: nothing of the page is applied, the cursor is reset, pull again.
    */
-  applyPull(page: SyncPullResponse, sentCursor: string | null): { restart: boolean } {
+  applyPull(
+    page: SyncPullResponse,
+    sentCursor: string | null,
+  ): { restart: boolean; workspaceIdsChanged: boolean } {
     const known = new Set<string>(JSON.parse(this.getState(STATE.workspaces) ?? '[]') as string[]);
     const current = new Set(page.workspaceIds);
     const joined = page.workspaceIds.some((id) => !known.has(id));
+    const workspaceIdsChanged = joined || known.size !== current.size;
     return this.#remote(() => {
       this.#dropWorkspacesExcept(current);
       this.setState(STATE.workspaces, JSON.stringify([...current].sort()));
       if (joined && sentCursor !== null) {
         this.setState(STATE.cursor, null);
-        return { restart: true };
+        return { restart: true, workspaceIdsChanged };
       }
       this.#db.exec('PRAGMA defer_foreign_keys = ON');
       // Once the first full pull is done, a meeting note we haven't seen before (new access: shared with
@@ -949,7 +953,7 @@ export class LocalStore {
       this.setState(STATE.cursor, page.cursor);
       this.setState(STATE.scope, String(SYNC_PULL_SCOPE));
       if (!page.hasMore) this.setState(STATE.initial, null);
-      return { restart: false };
+      return { restart: false, workspaceIdsChanged };
     });
   }
 

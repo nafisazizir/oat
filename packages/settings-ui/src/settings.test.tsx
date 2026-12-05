@@ -8,7 +8,7 @@ import type {
 import { PROFILE_LIMITS, type ProfileDto } from '@oat/services/dto/profile';
 import type { WorkspaceSettings } from '@oat/services/dto/workspaces';
 import { TooltipProvider } from '@oat/ui/components/tooltip';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -61,6 +61,7 @@ function show(
     recordingActive?: boolean;
     profileLoadError?: string;
     inviteError?: string;
+    invites?: WorkspaceSettings['invites'];
     notion?: {
       connection: NotionConnectionInfo;
       targets: NotionTargetOption[];
@@ -69,7 +70,11 @@ function show(
     };
   } = {},
 ) {
-  let settings = { ...workspace, canLeave: options.canLeave ?? workspace.canLeave };
+  let settings = {
+    ...workspace,
+    canLeave: options.canLeave ?? workspace.canLeave,
+    invites: options.invites ?? workspace.invites,
+  };
   let profileLoadError = options.profileLoadError;
   let inviteError = options.inviteError;
   let notion = options.notion?.connection ?? null;
@@ -179,6 +184,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -415,6 +421,44 @@ it('shows the viewer’s membership and management controls from the API', async
   show('members');
   expect((await screen.findByTestId('member-row')).textContent).toContain('Ada');
   expect(screen.getByRole('button', { name: 'Invite people' })).toBeTruthy();
+});
+
+it('marks a loaded pending invite as expired at its deadline without refetching', async () => {
+  vi.useFakeTimers();
+  const now = new Date('2026-11-14T12:00:00Z');
+  vi.setSystemTime(now);
+  const pending = {
+    id: 'pending',
+    email: 'pending@example.test',
+    role: 'member',
+    state: 'pending',
+    expiresAt: new Date(now.getTime() + 1_000).toISOString(),
+    invitedBy: 'Ada',
+    canResend: true,
+  } as const;
+  const { transport } = show('members', {
+    invites: [
+      pending,
+      { ...pending, id: 'server-expired', email: 'expired@example.test', state: 'expired' },
+    ],
+  });
+  await act(async () => {});
+
+  const [pendingRow, serverExpiredRow] = screen
+    .getAllByTestId('invite-row')
+    .map((row) => within(row));
+  if (!pendingRow || !serverExpiredRow) throw new Error('Expected both invite rows');
+  expect(
+    pendingRow.getByText(/expires in less than an hour/).classList.contains('text-red-900'),
+  ).toBe(false);
+  expect(serverExpiredRow.getByText('expired').classList.contains('text-red-900')).toBe(true);
+
+  transport.mockClear();
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+  expect(pendingRow.getByText('expired').classList.contains('text-red-900')).toBe(true);
+  expect(pendingRow.queryByText(/expires expired/)).toBeNull();
+  expect(transport).not.toHaveBeenCalled();
 });
 
 it('resets the invite role and error when closing via Cancel, Escape, or after sending', async () => {

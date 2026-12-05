@@ -40,7 +40,8 @@ export function TemplateView({
   const workspace = initialData?.workspace ?? shell.workspace;
   return (
     <Detail
-      key={`${workspace.id}:${templateId}`}
+      key={`${shell.user.id}:${workspace.id}:${templateId}`}
+      accountId={shell.user.id}
       templateId={templateId}
       initialData={initialData}
       workspace={workspace}
@@ -49,10 +50,12 @@ export function TemplateView({
 }
 
 function Detail({
+  accountId,
   templateId,
   initialData,
   workspace,
 }: {
+  accountId: string;
   templateId: string;
   initialData?: InitialDetail;
   workspace: Workspace;
@@ -81,6 +84,7 @@ function Detail({
         <TemplateEditor
           key={template.id}
           mode="edit"
+          accountId={accountId}
           workspaceId={template.workspaceId!}
           templateId={template.id}
           updatedAt={template.updatedAt}
