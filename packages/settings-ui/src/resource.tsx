@@ -70,22 +70,24 @@ export function useSettingsResource<T>(
     cacheKey !== undefined && cache?.has(cacheKey) ? { data: cache.get(cacheKey) as T } : null,
   );
   const active = useRef<AbortController | null>(null);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(() => {
     active.current?.abort();
     const request = new AbortController();
     active.current = request;
-    try {
-      const data = await Promise.resolve().then(() => load(request.signal));
-      if (!request.signal.aborted) {
-        if (cacheKey !== undefined) cache?.set(cacheKey, data);
-        setValue({ data });
-      }
-    } catch (error) {
-      if (!request.signal.aborted) {
-        setValue((previous) => (previous && 'data' in previous ? previous : { error: true }));
-        throw error;
-      }
-    }
+    return Promise.resolve()
+      .then(() => load(request.signal))
+      .then((data) => {
+        if (!request.signal.aborted) {
+          if (cacheKey !== undefined) cache?.set(cacheKey, data);
+          setValue({ data });
+        }
+      })
+      .catch((error: unknown) => {
+        if (!request.signal.aborted) {
+          setValue((previous) => (previous && 'data' in previous ? previous : { error: true }));
+          throw error;
+        }
+      });
   }, [load, cache, cacheKey]);
   useEffect(() => {
     void refresh().catch(() => {});
