@@ -2,6 +2,8 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'electron-vite';
 
+import { buildWebOrigin } from './src/main/config.ts';
+
 /**
  * electron-vite: `src/main` (ESM), `src/preload` (CJS, one self-contained file: sandboxed preloads can't
  * `require` anything but `electron`), `src/renderer` (React + @oat/ui). Output in `out/`.
@@ -10,8 +12,13 @@ import { defineConfig } from 'electron-vite';
  * every dependency (only `electron` and Node built-ins stay external). That also keeps the packaged app
  * (9.1) free of a runtime `node_modules`.
  */
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   main: {
+    define: {
+      __OAT_BUILT_WEB_ORIGIN__: JSON.stringify(
+        buildWebOrigin(command === 'build' ? process.env.OAT_SERVER_URL : undefined),
+      ),
+    },
     build: {
       externalizeDeps: false,
       rolldownOptions: { input: 'src/main/index.ts' },
@@ -33,4 +40,4 @@ export default defineConfig({
     build: { minify: true },
     server: { strictPort: false },
   },
-});
+}));

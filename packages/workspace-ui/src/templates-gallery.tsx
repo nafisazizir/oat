@@ -16,7 +16,7 @@ type Props = { initialData?: TemplateList; workspace?: { id: string; name: strin
 function TemplateCard({ template }: { template: TemplateDto }) {
   const { Link } = useWorkspaceHost();
   return (
-    <li>
+    <li className="min-w-0">
       <Link
         route={{ view: 'template', id: template.id }}
         className="flex h-full flex-col gap-4 rounded-lg border border-gray-alpha-400 bg-background-100 p-5 transition-colors outline-none hover:border-gray-alpha-500 hover:bg-gray-alpha-100 focus-visible:ring-3 focus-visible:ring-gray-600/50"
@@ -68,6 +68,7 @@ function Gallery({ initialData, workspace }: Props & { workspace: { id: string; 
       <PageHeader
         title="Templates"
         description="Templates shape how Oat turns your notes and the transcript into clean notes."
+        wrapActions
       >
         {canCreate && create}
       </PageHeader>
@@ -75,7 +76,7 @@ function Gallery({ initialData, workspace }: Props & { workspace: { id: string; 
         <div id="builtin-heading">
           <SectionHeading>Built-in</SectionHeading>
         </div>
-        <ul className="grid gap-4 sm:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {builtins.map((t) => (
             <TemplateCard key={t.id} template={t} />
           ))}
@@ -86,7 +87,7 @@ function Gallery({ initialData, workspace }: Props & { workspace: { id: string; 
           <SectionHeading>{workspace.name}</SectionHeading>
         </div>
         {custom.length ? (
-          <ul className="grid gap-4 sm:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {custom.map((t) => (
               <TemplateCard key={t.id} template={t} />
             ))}

@@ -470,6 +470,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   original-notes toast timeout on main, despite the note being restored. History success
   messages now get fresh toast IDs so an exiting toast cannot remove the next confirmation.
   Chromium checks active success messages and still verifies restored content and persistence.
+- 2026-12-05 · [Desktop packaging](tasks/9.1-desktop-packaging.md) · The Linux packaging smoke
+  test launched the app from its ASAR and verified the configured origin. macOS artifacts are
+  verified by the Desktop installer workflow; signing, notarization and auto-update remain deferred.
 - 2026-12-05 · [Failed-save drafts](tasks/3.3-documents.md#follow-up-failed-save-drafts) ·
   Retain unsaved title and body by account and document. Web workspace navigation tries saving and
   asks before leaving if it still cannot save; reopening restores the draft and retries.
