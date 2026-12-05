@@ -2,7 +2,7 @@
 
 import { useOptimistic, useState, useTransition, type ReactNode } from 'react';
 import { cn } from '@oat/ui/lib/utils';
-import { useAppShortcut } from '@oat/ui/hooks/use-app-shortcut';
+import { useAppShortcut, useAppShortcutLabel } from '@oat/ui/hooks/use-app-shortcut';
 import { Avatar, AvatarFallback, AvatarImage } from '@oat/ui/components/avatar';
 import {
   DropdownMenu,
@@ -56,6 +56,7 @@ export function WorkspaceSwitcher({
   const host = useWorkspaceHost();
   const { Link } = host;
   const { workspace: loadedWorkspace, workspaces, canJoin, user } = useShellData();
+  const settingsShortcut = useAppShortcutLabel('settings');
   const [currentWorkspace, showWorkspace] = useOptimistic(loadedWorkspace);
   const [createOpen, setCreateOpen] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -110,7 +111,7 @@ export function WorkspaceSwitcher({
                 <IconSettings />
               </MenuIcon>
               <span>Settings</span>
-              <Kbd className="ms-auto">⌘,</Kbd>
+              {settingsShortcut && <Kbd className="ms-auto">{settingsShortcut}</Kbd>}
             </DropdownMenuItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
@@ -179,6 +180,7 @@ export function AppSidebar({
   const { Link } = host;
   const { workspace } = useShellData();
   const { saving } = useOptimisticTree();
+  const searchShortcut = useAppShortcutLabel('palette');
   useAppShortcut('settings', () => host.navigate({ view: 'settings' }));
   return (
     <Sidebar
@@ -203,15 +205,17 @@ export function AppSidebar({
           {primaryAction}
           <SidebarMenuItem>
             <SidebarMenuButton
-              tooltip="Search · ⌘K"
+              tooltip={searchShortcut ? `Search · ${searchShortcut}` : 'Search'}
               onClick={() => (onSearch ? onSearch() : host.navigate({ view: 'search' }))}
             >
               <IconSearch />
               <span>Search</span>
             </SidebarMenuButton>
-            <SidebarMenuBadge>
-              <Kbd>⌘K</Kbd>
-            </SidebarMenuBadge>
+            {searchShortcut && (
+              <SidebarMenuBadge>
+                <Kbd>{searchShortcut}</Kbd>
+              </SidebarMenuBadge>
+            )}
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>

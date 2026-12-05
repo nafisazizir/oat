@@ -156,6 +156,19 @@ test('bubble menu toggles marks and edits links', async ({ page }) => {
   await page.keyboard.press('Shift+Home');
   const toolbar = page.getByRole('toolbar', { name: 'Text formatting' });
   await expect(toolbar).toBeVisible();
+  const mac = await page.evaluate(() => /^Mac/.test(navigator.platform));
+  await expect(toolbar.getByRole('button', { name: 'Bold' })).toHaveAttribute(
+    'title',
+    mac ? 'Bold (⌘B)' : 'Bold (Ctrl+B)',
+  );
+  await expect(toolbar.getByRole('button', { name: 'Highlight' })).toHaveAttribute(
+    'title',
+    mac ? 'Highlight (⌘⇧H)' : 'Highlight (Ctrl+Shift+H)',
+  );
+  await expect(toolbar.getByRole('button', { name: 'Add link' })).toHaveAttribute(
+    'title',
+    mac ? 'Link (⌘K)' : 'Link (Ctrl+K)',
+  );
 
   await toolbar.getByRole('button', { name: 'Bold' }).click();
   await expect(editor.locator('strong')).toHaveText('select me');

@@ -6,7 +6,7 @@ import { useWorkspaceHost, useTreeActions } from '@oat/workspace-ui';
 import { toast } from 'sonner';
 import { useSidebar } from '@oat/ui/components/sidebar';
 import { createContext, useContext, useMemo, useState } from 'react';
-import { useAppShortcut } from '@oat/ui/hooks/use-app-shortcut';
+import { useAppShortcut, useShortcutModifier } from '@oat/ui/hooks/use-app-shortcut';
 
 import { useTheme } from '../theme-provider';
 import { useShellData } from '@oat/workspace-ui/shell-data';
@@ -40,12 +40,14 @@ export function CommandMenu() {
   const { theme, setTheme } = useTheme();
   const newNote = useNewNote();
   const { documents, workspaces, workspace } = useShellData();
+  const shortcutModifier = useShortcutModifier();
   const local = buildHostCommands({
     navigate: host.navigate,
     documents,
     workspaces,
     activeWorkspaceId: workspace.id,
     toggleSidebar,
+    shortcutModifier,
     theme,
     setTheme,
     newPage: tree.canCreate

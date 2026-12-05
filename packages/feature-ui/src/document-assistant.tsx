@@ -292,7 +292,7 @@ export function DocumentAssistant({
         size="sm"
         variant="ghost"
         data-testid="assistant-toggle"
-        aria-keyshortcuts="Meta+J"
+        aria-keyshortcuts="Meta+J Control+J"
         onClick={() => toggle(true)}
         className={cn(
           'bg-background-100 px-3 hover:bg-gray-alpha-100',
@@ -319,7 +319,7 @@ export function DocumentAssistant({
         size="lg"
         shape="rounded"
         data-testid="assistant-toggle"
-        aria-keyshortcuts="Meta+J"
+        aria-keyshortcuts="Meta+J Control+J"
         aria-expanded={open}
         onClick={() => toggle(true)}
         className="pointer-events-auto w-full justify-start gap-2 bg-background-100 text-gray-900 shadow-sm"

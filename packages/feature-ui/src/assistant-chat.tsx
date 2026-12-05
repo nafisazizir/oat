@@ -15,6 +15,7 @@ import {
 import { Alert, AlertAction, AlertDescription } from '@oat/ui/components/alert';
 import { Item, ItemContent, ItemDescription, ItemTitle } from '@oat/ui/components/item';
 import { Kbd, KbdGroup } from '@oat/ui/components/kbd';
+import { useShortcutModifier } from '@oat/ui/hooks/use-app-shortcut';
 import { Skeleton } from '@oat/ui/components/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@oat/ui/components/tooltip';
 import {
@@ -88,6 +89,7 @@ export function AssistantChat({
   onThreadChange,
 }: AssistantChatProps) {
   const { client, navigate } = useFeatureUi();
+  const shortcutModifier = useShortcutModifier();
   const listRequest = useRef<AbortController | null>(null);
   const [threadError, setThreadError] = useState<string | null>(null);
   const documentId = scope.kind === 'document' ? scope.documentId : undefined;
@@ -341,10 +343,12 @@ export function AssistantChat({
               </TooltipTrigger>
               <TooltipContent>
                 Close
-                <KbdGroup>
-                  <Kbd>⌘</Kbd>
-                  <Kbd>J</Kbd>
-                </KbdGroup>
+                {shortcutModifier && (
+                  <KbdGroup>
+                    <Kbd>{shortcutModifier === '⌘' ? '⌘' : 'Ctrl'}</Kbd>
+                    <Kbd>J</Kbd>
+                  </KbdGroup>
+                )}
               </TooltipContent>
             </Tooltip>
           )}

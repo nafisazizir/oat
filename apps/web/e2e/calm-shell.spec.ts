@@ -5,6 +5,25 @@ import { expect, sidebarSelector, test } from './fixtures';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
+test('sidebar labels match the platform and open search and settings from the keyboard', async ({
+  page,
+}) => {
+  await page.goto('/home');
+  const mac = await page.evaluate(() => /^Mac/.test(navigator.platform));
+  const sidebar = page.getByTestId('app-sidebar');
+  await expect(sidebar.locator('kbd')).toHaveText(mac ? '⌘K' : 'Ctrl+K');
+  await page.getByTestId('workspace-switcher').click();
+  await expect(page.getByRole('menuitem', { name: /^Settings/ }).locator('kbd')).toHaveText(
+    mac ? '⌘,' : 'Ctrl+,',
+  );
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+,');
+  await expect(page).toHaveURL(/\/settings$/);
+});
+
 for (const theme of ['light', 'dark'] as const) {
   test(`calm shell controls work expanded and collapsed (${theme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: theme });

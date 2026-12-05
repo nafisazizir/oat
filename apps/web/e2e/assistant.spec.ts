@@ -237,7 +237,14 @@ test('note panel: streamed answer with citation chips that jump to the transcrip
 
   // The conversation is kept: reopen the panel after closing it and pick it from the history.
   // Closing hands focus back to the toggle; Escape inside the panel closes it too.
-  await page.getByRole('button', { name: 'Close assistant' }).click();
+  const closeAssistant = page.getByRole('button', { name: 'Close assistant' });
+  await closeAssistant.hover();
+  const mac = await page.evaluate(() => /^Mac/.test(navigator.platform));
+  await expect(page.getByRole('tooltip').locator('[data-slot="kbd"]')).toHaveText([
+    mac ? '⌘' : 'Ctrl',
+    'J',
+  ]);
+  await closeAssistant.click();
   await expect(panel(page)).toBeHidden();
   await expect(page.getByTestId('assistant-toggle')).toBeFocused();
   await page.getByTestId('assistant-toggle').click();

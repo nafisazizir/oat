@@ -479,3 +479,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Web production configuration](tasks/web-prod-config.md) · Production startup
   validates provider settings, and the web app sends a site-wide security policy. Verified
   exit 1 with missing config and a 200 response with all configured headers in a mock-free setup.
+- 2026-12-05 · [Browser shortcut hints](tasks/platform-shortcut-hints.md) · The web label regressions
+  went from two failures to three passing platform cases. Signed-in Linux Chromium runs captured the
+  before and after sidebar and verified Ctrl+K and Ctrl+, still open the intended views.
