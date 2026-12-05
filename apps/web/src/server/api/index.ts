@@ -5,7 +5,7 @@ import { createRateLimiter, type RateLimiter } from '@oat/auth';
 import { notionConfig, serverEnv } from '@/lib/env';
 
 import { getAuth, getAuthConfig } from '../auth';
-import { findCalendarEvent, listEventsNear } from '../calendar';
+import { checkGoogleCalendarAccess, findCalendarEvent, listEventsNear } from '../calendar';
 import { createCalendarNotesApi } from '../calendar-notes';
 import { createMeetingEventApi } from '../meeting-event';
 import { getDb } from '../db';
@@ -37,6 +37,7 @@ export const apiDeps: ApiDeps = {
 export const api = createApi(apiDeps, { rateLimiter: () => apiRateLimiter() });
 
 export const workspaceApi = createWorkspaceApi(apiDeps, {
+  checkCalendarAccess: checkGoogleCalendarAccess,
   context: async (_userId, headers) => {
     const session = await getAuth().api.getSession({ headers });
     if (!session) throw new Error('Authenticated session disappeared.');

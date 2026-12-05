@@ -199,7 +199,7 @@ function CalendarPanel({ services, notice, mock }: IntegrationProps) {
   const [showNotice, setShowNotice] = useState(true);
   const connection = value && 'data' in value ? value.data : null;
   const connected = connection?.connected === true;
-  const needsReconnect = connected && !connection.hasCalendarScope;
+  const needsReconnect = connected && (!connection.hasCalendarScope || connection.needsReconnect);
   const connectButton = (
     <IntegrationButton
       run={() => connect('google-calendar', workspaceId)}
@@ -216,16 +216,23 @@ function CalendarPanel({ services, notice, mock }: IntegrationProps) {
       description="Read-only calendar access for upcoming meetings."
       action={
         connection && (
-          <Badge variant={connected ? 'secondary' : 'outline'} data-testid="google-calendar-status">
-            {connected ? 'Connected' : 'Not connected'}
+          <Badge
+            variant={needsReconnect ? 'destructive' : connected ? 'secondary' : 'outline'}
+            data-testid="google-calendar-status"
+          >
+            {needsReconnect ? 'Needs reconnecting' : connected ? 'Connected' : 'Not connected'}
           </Badge>
         )
       }
     >
       {(error || callbackError) && <Message error>{error || callbackError}</Message>}
-      {connected && showNotice && notice?.connected === 'google-calendar' && !callbackError && (
-        <Message>Google Calendar is connected. Your next meetings now show on Home.</Message>
-      )}
+      {connected &&
+        !needsReconnect &&
+        showNotice &&
+        notice?.connected === 'google-calendar' &&
+        !callbackError && (
+          <Message>Google Calendar is connected. Your next meetings now show on Home.</Message>
+        )}
       {consent && (!connected || needsReconnect) && <ConsentHint refresh={refresh} />}
       {connection ? (
         <IntegrationRow
@@ -241,7 +248,9 @@ function CalendarPanel({ services, notice, mock }: IntegrationProps) {
           }
           description={
             needsReconnect
-              ? 'Calendar access wasn’t granted. Connect again and allow it.'
+              ? connection.hasCalendarScope
+                ? 'Oat can’t read this calendar. Connect again to restore access.'
+                : 'Calendar access wasn’t granted. Connect again and allow it.'
               : connected && connection.connectedAt
                 ? `Connected ${formatDate(connection.connectedAt)}`
                 : 'Choose a Google account and allow read-only calendar access.'
