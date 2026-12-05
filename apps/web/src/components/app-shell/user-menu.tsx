@@ -7,6 +7,7 @@ import {
 } from '@oat/ui/components/dropdown-menu';
 
 import { IconLogout } from '@tabler/icons-react';
+import { useWorkspaceHost } from '@oat/workspace-ui';
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 import { toast } from 'sonner';
@@ -16,9 +17,11 @@ import { browserRecording } from '@/lib/browser-recording';
 
 export function AccountMenuItems() {
   const router = useRouter();
+  const { confirmNavigation } = useWorkspaceHost();
   const [pending, startTransition] = useTransition();
   const signOut = () =>
     startTransition(async () => {
+      if (confirmNavigation && !(await confirmNavigation())) return;
       await browserRecording.endSession();
       const { error } = await authClient.signOut();
       if (error) {

@@ -69,6 +69,26 @@ it('passes empty list payloads through without validation', async () => {
   expect(await client.documents.list({ workspaceId: 'w', trash: false })).toEqual([]);
 });
 
+it('requests a sidebar page with its branch, offset and cancellation signal', async () => {
+  const { client, transport } = mock();
+  const signal = new AbortController().signal;
+  const query = { workspaceId: 'w', area: 'shared', parentId: null, offset: 24 } as const;
+  await client.sidebar.page(query, { signal });
+  expect(transport).toHaveBeenCalledWith({ method: 'GET', path: '/api/sidebar', query, signal });
+});
+
+it('requests only the given sidebar item IDs', async () => {
+  const { client, transport } = mock();
+  const signal = new AbortController().signal;
+  await client.sidebar.nodes('w', ['a', 'b'], { signal });
+  expect(transport).toHaveBeenCalledWith({
+    method: 'GET',
+    path: '/api/sidebar',
+    query: { workspaceId: 'w', ids: '["a","b"]' },
+    signal,
+  });
+});
+
 it('returns the enhancement stream unchanged and accepts a resume point and signal', async () => {
   const body = new ReadableStream<Uint8Array>();
   const transport = vi

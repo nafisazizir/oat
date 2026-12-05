@@ -7,7 +7,7 @@
 import type { Role } from '@oat/core';
 import { sectionTree, sidebarSection, type SidebarSection } from '@oat/core/sections';
 
-import type { Access, DocumentSummary, FolderSummary } from '@oat/services/dto/api-types';
+import type { DocumentSummary, FolderSummary, SidebarNode } from '@oat/services/dto/api-types';
 
 export type Workspace = {
   id: string;
@@ -19,7 +19,7 @@ export type Workspace = {
   icon?: string | null;
 };
 
-export type DocumentKind = 'page' | 'meeting' | 'folder';
+export type DocumentKind = SidebarNode['kind'];
 
 /**
  * Where an item shows in the sidebar (D-36; the rule is `@oat/core` `sidebarSection`, shared with the
@@ -27,21 +27,7 @@ export type DocumentKind = 'page' | 'meeting' | 'folder';
  */
 export type Area = SidebarSection;
 
-export type DocumentNode = {
-  id: string;
-  title: string;
-  kind: DocumentKind;
-  visibility: 'private' | 'workspace' | 'link';
-  /** Containing folder (`null` = workspace root). */
-  parentId: string | null;
-  ownerId: string;
-  updatedAt: string;
-  /** Documents only: the sync base version (D-19), for renames from the sidebar. */
-  version?: number;
-  /** Documents in the trash only. */
-  deletedAt?: string | null;
-  access: Access;
-};
+export type DocumentNode = SidebarNode;
 
 /** The signed-in user, as the shell shows them (sidebar account menu). */
 export type ShellUser = {

@@ -34,8 +34,14 @@ function fakeWeb() {
     }),
     sttToken: vi.fn(async (token: string) => {
       if (!sessions.has(token)) throw new ApiError(401, 'ended');
-      return { accessToken: `stt-${token}`, expiresIn: 60, listenUrl: 'ws://localhost:1/listen' };
+      return {
+        accessToken: `stt-${token}`,
+        expiresIn: 60,
+        listenUrl: 'ws://localhost:1/listen',
+        keyterms: [],
+      };
     }),
+    sttTranscribe: vi.fn(),
     syncPush: vi.fn(async (token: string, _body: SyncPushRequest) => {
       if (!sessions.has(token)) throw new ApiError(401, 'ended');
       return { results: [] };
@@ -306,6 +312,7 @@ describe('STT grant (2.5)', () => {
     expect(grant).toEqual({
       accessToken: 'stt-session1.signature',
       expiresIn: 60,
+      keyterms: [],
       listenUrl: 'ws://localhost:1/listen',
     });
   });

@@ -1,5 +1,8 @@
 # Oat — Plan & Task Board
 
+- [ ] Launch scout finding 6: bound the web sidebar and Home payload, load Trash on demand,
+  and measure warm navigation in a large workspace. [task](tasks/bound-shell-payload.md)
+
 - [ ] Run integration and web E2E gates on hosted CI alongside the fast tier.
   [task](tasks/ci-full-test-gates.md)
 
@@ -7,6 +10,8 @@
   [task](tasks/tasks-toolbar-mobile.md)
 
 - [x] Web production startup config and site-wide security headers. [task](tasks/web-prod-config.md)
+
+- [ ] Settings load failure copy and retry. [task](tasks/settings-load-error.md)
 
 - [ ] Launch scout Finding 4: Tasks fetch failures must show an error and retry without carrying
   across results from other queries. [task](tasks/tasks-fetch-error.md)
@@ -94,7 +99,8 @@ with sign-in working (magic link via Mailpit, Google via mock OAuth).
 ## M2 — Capture & live transcript (biggest risk — de-risk early)
 Exit: start recording in the desktop app → live two-source transcript appears → segments persisted.
 - [x] 2.1 `AudioSource` interface + `FileSource` + two-channel WAV fixtures · deps: 1.1
-- [x] 2.2 `packages/stt`: `SttProvider` interface, `FakeSttProvider`, Deepgram streaming adapter (reconnect, buffering) + Deepgram-compatible mock WS in `tools/mocks` · deps: 2.1, 1.10
+- [x] 2.2 `packages/stt`: `SttProvider` interface, `FakeSttProvider`, AI Gateway streaming adapter (reconnect, buffering) + Gateway-compatible mock WS in `tools/mocks` · deps: 2.1, 1.10
+- [ ] [STT Gateway migration](tasks/stt-ai-gateway.md): use AI Gateway for live transcription and archive backfill (D-44); staging smoke passed, PR #63 pending merge.
 - [x] 2.3 🧑 (pending: real-device capture test) `native/oat-audio` Swift sidecar: mic (AVAudioEngine) + system audio (Core Audio process tap), framed PCM over stdout, permission handling; agent verifies `swift build` + `swift test` + a `--synthetic` mode (tone generator, no permissions); real capture is the human step · deps: —
 - [x] 2.4 `SidecarSource` in desktop main; recording state machine (idle/recording/paused/error) · deps: 2.1, 2.3
 - [x] 2.5 Transcript panel UI (live interim + final segments, me/them labels, autoscroll) · deps: 1.8, 2.2
@@ -108,6 +114,7 @@ Exit: create/edit pages and meeting notes on desktop and web; content syncs; Mar
 - [x] 3.1 `packages/editor`: TipTap setup, block set from SPEC §4, slash menu, Markdown shortcuts · deps: 1.3
 - [x] 3.2 JSON ↔ Markdown conversion with round-trip tests · deps: 3.1
 - [x] 3.3 Documents CRUD API + folders + sidebar tree · deps: 1.7, 3.1
+  - Follow-up: [failed-save draft recovery across tabs, conflict review, and web navigation](tasks/3.3-documents.md#follow-up-failed-save-drafts).
 - [x] 3.4 Meeting note view: editor + collapsible transcript panel + meeting header (time, attendees) · deps: 2.5, 3.3
 - [x] 3.5 (incl. from 2.6 review: lost-ack false-conflict fix via sent-content hash; subtree backfill when a client first sees a document it gained access to; from 1.5 re-review: statement/idle timeouts vs xmin stalls, deletes on access loss) Desktop sync per D-19: outbox push w/ version acks, cursor pull, 409 → conflicted copy / full resync, SSE invalidation channel + poll backstop, offline property tests · deps: 2.6, 3.3
 - [x] 3.6 Full-text search: Postgres FTS (web/API) + desktop-local SQLite FTS5 (trigram) over notes and segments · deps: 3.3
@@ -190,7 +197,9 @@ Exit: Notion sync works; a post-meeting pipeline runs durably after each meeting
 
 - [x] Human-requested UI redesign PR 4: calm home and note surfaces · [task](tasks/ui-calm-note-surfaces.md)
 
-- [ ] Human-requested design iteration: rounded floating meeting note dock; Stop stays in the transcript footer, with an in-app microphone picker deferred · [task](tasks/ui-note-dock.md)
+- [ ] Human-requested design iteration: rounded floating meeting note dock; Stop is in the transcript footer while it is open, with an in-app microphone picker deferred · [task](tasks/ui-note-dock.md)
+
+- [x] Polish: Stop stays reachable in the note dock while the transcript is closed · [task](tasks/dock-stop.md)
 
 - [x] Human-requested UI redesign PR 3: calm Account / Workspace settings · [task](tasks/ui-calm-settings.md)
 
@@ -214,5 +223,5 @@ Exit: SPEC §9 met.
 - [x] 9.3 (web; desktop = 9.3b) Design pass: tokens tuned, empty/loading/error states everywhere · deps: M6
 - [x] 9.3b Desktop design pass (+ tickets from 9.3: editor checkbox target size, anchor 'Ask about this note' button, header overflow menu) · deps: 7.5, 2.7
 - [x] 9.4 End-to-end acceptance script against the compose stack: sign up → record fixture meeting (FileSource) → enhance → share → chat → Notion (mock) · deps: M8
-- [ ] 9.6 🧑 Production infra: Neon, Vercel link + preview/prod deploys, real keys (Deepgram, AI Gateway, Google OAuth, Notion, email provider) · deps: 9.4
+- [ ] 9.6 🧑 Production infra: Neon, Vercel link + preview/prod deploys, real keys (AI Gateway, Google OAuth, Notion, email provider) · deps: 9.4
 - [ ] 9.5 🧑 Production deploy + one week of real use + human sign-off · deps: 9.6

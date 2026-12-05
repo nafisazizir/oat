@@ -127,7 +127,7 @@ export function SearchDialog({
     workspaceId,
     limit: PALETTE_LIMIT,
   });
-  const data = search.status === 'done' || search.status === 'loading' ? search.data : undefined;
+  const data = search.status === 'done' ? search.data : undefined;
   const notes = q ? (data?.notes?.items ?? []) : [];
   const transcripts = q ? (data?.transcripts?.items ?? []) : [];
 
@@ -165,17 +165,16 @@ export function SearchDialog({
     : (strong[0]?.items[0]?.value ?? '');
   // Put the cursor on the top item whenever the query or the (fresh) results change. Adjusted while
   // rendering, not in an effect, so the first paint already shows it.
-  const fresh = search.status === 'done' ? search.data : undefined;
   const [selectionFor, setSelectionFor] = useState<{ q: string; data: unknown }>({
     q: '',
     data: undefined,
   });
-  if (selectionFor.q !== q || selectionFor.data !== fresh) {
-    setSelectionFor({ q, data: fresh });
+  if (selectionFor.q !== q || selectionFor.data !== data) {
+    setSelectionFor({ q, data });
     setSelected(firstValue);
   }
 
-  const searching = search.status === 'loading' && !data;
+  const searching = search.status === 'loading';
   const noMatches = search.status === 'done' && notes.length === 0 && transcripts.length === 0;
 
   return (

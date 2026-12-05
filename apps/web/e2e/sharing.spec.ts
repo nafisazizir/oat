@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, Locator, Page, Route } from '@playwright/test';
 
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
 import { apiCreateDocument, apiUpdateDocument } from './docs-helpers';
@@ -259,6 +259,50 @@ test('an unknown or malformed link is a 404 in the public layout', async ({ brow
   await anon.context.close();
 });
 
+async function switchContrast(toggle: Locator) {
+  return toggle.evaluate((element) => {
+    const track = getComputedStyle(element);
+    const thumb = getComputedStyle(element.querySelector('[data-slot="switch-thumb"]')!);
+    const backgrounds = [];
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      backgrounds.unshift(getComputedStyle(parent).backgroundColor);
+    }
+
+    // Use Chromium's sRGB canvas to resolve theme colors and composite translucent layers.
+    const canvas = document.createElement('canvas');
+    canvas.width = 5;
+    canvas.height = 1;
+    const ctx = canvas.getContext('2d')!;
+    const paint = (color: string, x: number, width = 1) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, 0, width, 1);
+    };
+    paint('white', 0, 5);
+    for (const background of backgrounds) paint(background, 0, 5);
+    paint(track.backgroundColor, 1, 3);
+    if (parseFloat(track.borderTopWidth) > 0) paint(track.borderTopColor, 2);
+    paint(thumb.backgroundColor, 3);
+    if (track.outlineStyle !== 'none' && parseFloat(track.outlineWidth) > 0) {
+      paint(track.outlineColor, 4);
+    }
+
+    const luminance = (x: number) => {
+      const [r = 0, g = 0, b = 0] = Array.from(ctx.getImageData(x, 0, 1, 1).data, (value) => {
+        const channel = value / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    return {
+      boundary: contrast(luminance(2), luminance(0)),
+      thumb: contrast(luminance(3), luminance(1)),
+      thumbMatchesBorder: thumb.backgroundColor === track.borderTopColor,
+      outline: contrast(luminance(4), luminance(0)),
+    };
+  });
+}
+
 test('meeting notes: the transcript toggle (off by default) appears for link sharing', async ({
   page,
 }) => {
@@ -270,9 +314,32 @@ test('meeting notes: the transcript toggle (off by default) appears for link sha
   const toggle = dialog.getByTestId('share-transcript');
   await expect(toggle).toBeVisible();
   await expect(toggle).not.toBeChecked();
+
+  const checkContrast = async (state: string) => {
+    await expect(toggle).toBeEnabled();
+    await page.mouse.move(0, 0);
+    for (const theme of ['dark', 'light'] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      const html = page.locator('html');
+      if (theme === 'dark') await expect(html).toHaveClass(/\bdark\b/);
+      else await expect(html).not.toHaveClass(/\bdark\b/);
+      const { boundary, thumb, thumbMatchesBorder } = await switchContrast(toggle);
+      expect(boundary, `${theme} ${state}: track contrast`).toBeGreaterThanOrEqual(3);
+      expect(thumb, `${theme} ${state}: thumb contrast`).toBeGreaterThanOrEqual(3);
+      if (state === 'unchecked') expect(thumbMatchesBorder, `${theme}: off thumb shade`).toBe(true);
+
+      await page.keyboard.press('Tab');
+      await toggle.focus();
+      const { outline } = await switchContrast(toggle);
+      expect(outline, `${theme} ${state}: focus contrast`).toBeGreaterThanOrEqual(3);
+      await toggle.blur();
+    }
+  };
+  await checkContrast('unchecked');
   await toggle.click();
   await expect(toggle).toBeChecked();
   await evidence(page, 'share-dialog-meeting');
+  await checkContrast('checked');
   // Persisted: reopen the dialog.
   await page.keyboard.press('Escape');
   const again = await openShare(page);
@@ -312,5 +379,40 @@ test.describe('optimistic sharing', () => {
     await expect(page.getByText('Sharing is down.')).toBeVisible();
     await expect(dialog.getByRole('radio', { name: /Private/ })).toBeChecked();
     await expect(page.getByTestId('share-summary')).toHaveText('Only you can open this.');
+  });
+
+  test('two overlapping changes that both fail leave the access the server kept', async ({
+    page,
+  }) => {
+    const doc = await apiCreateDocument(page, { title: 'Two failed changes' });
+    await page.goto(`/d/${doc.id}`);
+    await expect(page.getByTestId('document-title')).toHaveValue('Two failed changes');
+
+    const held: Route[] = [];
+    await page.route(`**/api/documents/${doc.id}/share`, (route) =>
+      route.request().method() === 'PATCH' ? held.push(route) : route.fallback(),
+    );
+    const unavailable = {
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'unavailable', message: 'Sharing is down.' } }),
+    };
+
+    let dialog = await openShare(page);
+    await dialog.getByText('Workspace', { exact: true }).click();
+    await expect.poll(() => held.length).toBe(1);
+    // Chosen while the first write is still pending; it waits its turn behind it.
+    await dialog.getByText('Anyone with the link', { exact: true }).click();
+    await held[0]!.fulfill(unavailable);
+    await expect.poll(() => held.length).toBe(2);
+    await held[1]!.fulfill(unavailable);
+
+    await expect(dialog.getByRole('radio', { name: /Private/ })).toBeChecked();
+    await expect(page.getByTestId('share-summary')).toHaveText('Only you can open this.');
+    await evidence(page, 'share-dialog-two-failures');
+
+    await page.keyboard.press('Escape');
+    dialog = await openShare(page);
+    await expect(dialog.getByRole('radio', { name: /Private/ })).toBeChecked();
   });
 });

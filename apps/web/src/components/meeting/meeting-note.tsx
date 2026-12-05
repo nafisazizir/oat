@@ -382,6 +382,7 @@ export function MeetingNote({
             <RecordingControls
               documentId={doc.id}
               eligible={editable && !(info.endedAt && lines.length > 0)}
+              transcriptOpen={open}
               dockContainer={dockContainer}
               transcriptToggle={
                 <TranscriptToggle

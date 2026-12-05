@@ -4,6 +4,7 @@
  * Plain types only: dates are ISO strings, content is TipTap JSON (D-4).
  */
 import type { DocumentKind, DocumentVisibility, FolderVisibility } from '@oat/core';
+import type { SidebarSection } from '@oat/core/sections';
 import type { JSONContent } from '@oat/editor';
 
 /** What the actor may do with an item (computed by `@oat/core` permissions on the server). */
@@ -42,6 +43,31 @@ export type FolderSummary = {
   createdAt: string;
   updatedAt: string;
   access: Access;
+};
+
+export type SidebarNode = {
+  id: string;
+  title: string;
+  kind: DocumentKind | 'folder';
+  visibility: DocumentVisibility;
+  /** Containing folder (`null` = workspace root). */
+  parentId: string | null;
+  ownerId: string;
+  updatedAt: string;
+  /** Documents only: the sync base version (D-19), for renames from the sidebar. */
+  version?: number;
+  /** Documents in the trash only. */
+  deletedAt?: string | null;
+  access: Access;
+};
+
+export type SidebarPage = { nodes: SidebarNode[]; nextOffset: number | null };
+export const SIDEBAR_ID_BATCH_SIZE = 24;
+export type SidebarPageQuery = {
+  workspaceId: string;
+  area: SidebarSection;
+  parentId: string | null;
+  offset: number;
 };
 
 /**
@@ -123,7 +149,7 @@ export type SttTokenResponse = {
   accessToken: string;
   /** Seconds until `accessToken` stops being accepted for new connections. */
   expiresIn: number;
-  /** Deepgram-compatible live websocket URL the token is valid for. */
+  /** AI Gateway live websocket URL the token is valid for. */
   listenUrl: string;
   /**
    * The user's "About me" vocabulary (4.6, D-17): names and terms to boost as STT keyterms. Optional for

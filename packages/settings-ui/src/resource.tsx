@@ -6,8 +6,6 @@ import { Spinner } from '@oat/ui/components/spinner';
 import { IconAlertCircle } from '@tabler/icons-react';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 
-import { errorMessage } from './services';
-
 const Cache = createContext<Map<string, unknown> | null>(null);
 
 /**
@@ -68,30 +66,28 @@ export function useSettingsResource<T>(
   cacheKey?: string,
 ) {
   const cache = useContext(Cache);
-  const [value, setValue] = useState<{ data: T } | { error: string } | null>(() =>
+  const [value, setValue] = useState<{ data: T } | { error: true } | null>(() =>
     cacheKey !== undefined && cache?.has(cacheKey) ? { data: cache.get(cacheKey) as T } : null,
   );
   const active = useRef<AbortController | null>(null);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(() => {
     active.current?.abort();
     const request = new AbortController();
     active.current = request;
-    try {
-      const data = await load(request.signal);
-      if (!request.signal.aborted) {
-        if (cacheKey !== undefined) cache?.set(cacheKey, data);
-        setValue({ data });
-      }
-    } catch (error) {
-      if (!request.signal.aborted) {
-        setValue((previous) =>
-          previous && 'data' in previous
-            ? previous
-            : { error: errorMessage(error, 'Couldn’t load settings.') },
-        );
-        throw error;
-      }
-    }
+    return Promise.resolve()
+      .then(() => load(request.signal))
+      .then((data) => {
+        if (!request.signal.aborted) {
+          if (cacheKey !== undefined) cache?.set(cacheKey, data);
+          setValue({ data });
+        }
+      })
+      .catch((error: unknown) => {
+        if (!request.signal.aborted) {
+          setValue((previous) => (previous && 'data' in previous ? previous : { error: true }));
+          throw error;
+        }
+      });
   }, [load, cache, cacheKey]);
   useEffect(() => {
     void refresh().catch(() => {});
@@ -104,16 +100,16 @@ export function SettingsLoadState({
   error,
   retry,
 }: {
-  error?: string;
+  error?: boolean;
   retry: () => Promise<void>;
 }) {
   return error ? (
-    <Alert variant="destructive">
+    <Alert variant="destructive" className="items-center *:[svg]:translate-y-0">
       <IconAlertCircle />
-      <AlertDescription>
-        {error}
-        <Button size="sm" variant="ghost" onClick={() => void retry().catch(() => {})}>
-          Retry
+      <AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span>Couldn’t load these settings.</span>
+        <Button size="sm" variant="outline" onClick={() => void retry().catch(() => {})}>
+          Try again
         </Button>
       </AlertDescription>
     </Alert>

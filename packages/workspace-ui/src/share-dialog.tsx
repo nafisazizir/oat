@@ -28,6 +28,7 @@ import {
 } from '@oat/ui/components/input-group';
 import { RadioGroup, RadioGroupItem } from '@oat/ui/components/radio-group';
 import { Skeleton } from '@oat/ui/components/skeleton';
+import { Spinner } from '@oat/ui/components/spinner';
 import { Switch } from '@oat/ui/components/switch';
 import { IconCheck, IconCopy, IconInfoCircle, IconRefresh, IconShare } from '@tabler/icons-react';
 import { useWorkspaceHost } from './host';
@@ -76,8 +77,8 @@ export function accessSummary(s: DocumentSharing, isOwner: boolean): string {
  * The document page's "Share" button + dialog (5.3): general access (private / workspace / anyone with
  * the link), copy and reset the link, and — for meetings shared by link — whether link viewers see the
  * transcript (off by default). Access and transcript changes apply optimistically: the dialog shows the new
- * state at once, `PATCH /api/documents/:id/share` confirms it, and a failure puts the previous state back with
- * a toast. Sharing doesn't bump the content version, so the open editor's autosave is unaffected.
+ * state at once, `PATCH /api/documents/:id/share` confirms it, and a failure puts the last server-confirmed state back
+ * with a toast. Sharing doesn't bump the content version, so the open editor's autosave is unaffected.
  */
 export function ShareDialog({ documentId }: { documentId: string }) {
   const host = useWorkspaceHost();
@@ -85,11 +86,17 @@ export function ShareDialog({ documentId }: { documentId: string }) {
   const [open, setOpen] = useState(false);
   const [sharing, setSharing] = useState<DocumentSharing | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [copied, setCopied] = useState(false);
   const ids = { transcript: useId(), link: useId() };
+  const loadAttempt = useRef(0);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const doneButton = useRef<HTMLButtonElement>(null);
   /** Each change gets a number: only the newest one's answer (or rollback) is applied. */
   const latest = useRef(0);
+  /** The settings the server last confirmed: what a failed change rolls back to, never optimistic state. */
+  const confirmed = useRef<DocumentSharing | null>(null);
   /**
    * Writes go out one at a time, in the order the user made them: two overlapping PATCHes could otherwise
    * commit in reverse and leave the server more open than the dialog shows.
@@ -107,47 +114,70 @@ export function ShareDialog({ documentId }: { documentId: string }) {
     [documentId, host.client],
   );
 
+  async function loadSharing(retry = false) {
+    const attempt = ++loadAttempt.current;
+    if (retry) setRetrying(true);
+    try {
+      const next = await host.client.documents.sharing(documentId);
+      if (attempt !== loadAttempt.current) return;
+      if (retryButton.current === document.activeElement) doneButton.current?.focus();
+      confirmed.current = next;
+      setSharing(next);
+      setLoadError(null);
+    } catch (error) {
+      if (attempt !== loadAttempt.current) return;
+      setLoadError(error instanceof Error ? error.message : 'Couldn’t load sharing settings.');
+    } finally {
+      if (attempt === loadAttempt.current) setRetrying(false);
+    }
+  }
+
   /** Fresh settings every time the dialog opens (someone else may have changed them). */
   function onOpenChange(next: boolean) {
     setOpen(next);
-    if (!next || !host.online) return;
+    if (!next) {
+      loadAttempt.current++;
+      return;
+    }
+    if (!host.online) return;
     setLoadError(null);
-    host.client.documents
-      .sharing(documentId)
-      .then(setSharing, (error: unknown) =>
-        setLoadError(error instanceof Error ? error.message : 'Couldn’t load sharing settings.'),
-      );
+    setRetrying(false);
+    void loadSharing();
   }
+
+  /** Writes settle in order: record each answer, and show it only if no newer change is pending. */
+  const settle = useCallback((seq: number, next?: DocumentSharing) => {
+    if (next) confirmed.current = next;
+    if (seq === latest.current) setSharing(confirmed.current);
+  }, []);
 
   /** Optimistic change: show `optimistic` now, confirm with the server, roll back on failure. */
   const change = useCallback(
     async (input: UpdateSharingInput, optimistic: Partial<DocumentSharing>) => {
-      const previous = sharing;
-      if (!previous) return;
+      if (!sharing) return;
       const seq = ++latest.current;
-      setSharing({ ...previous, ...optimistic });
+      setSharing({ ...sharing, ...optimistic });
       try {
-        const next = await send(input);
-        if (seq === latest.current) setSharing(next);
+        settle(seq, await send(input));
         host.refresh();
       } catch (error) {
-        if (seq === latest.current) setSharing(previous);
+        settle(seq);
         toast.error(
           error instanceof OatApiError ? error.message : 'Couldn’t update sharing. Try again.',
         );
       }
     },
-    [host, send, sharing],
+    [host, send, settle, sharing],
   );
 
   async function rotate() {
     setRotating(true);
     const seq = ++latest.current;
     try {
-      const next = await send({ rotateLink: true });
-      if (seq === latest.current) setSharing(next);
+      settle(seq, await send({ rotateLink: true }));
       toast.success('New link created. The old link no longer works.');
     } catch (error) {
+      settle(seq);
       toast.error(
         error instanceof OatApiError ? error.message : 'Couldn’t reset the link. Try again.',
       );
@@ -185,16 +215,34 @@ export function ShareDialog({ documentId }: { documentId: string }) {
         <DialogHeader>
           <DialogTitle>Share</DialogTitle>
           <DialogDescription data-testid="share-summary">
-            {sharing ? accessSummary(sharing, isOwner) : 'Choose who can open this.'}
+            {sharing && !loadError ? accessSummary(sharing, isOwner) : 'Choose who can open this.'}
           </DialogDescription>
         </DialogHeader>
 
         {!host.online ? (
           <OfflineState />
         ) : loadError ? (
-          <p role="alert" className="text-copy-14 text-red-900">
-            {loadError}
-          </p>
+          <div className="flex items-center justify-between gap-3">
+            <p role="alert" className="text-copy-14 text-red-900">
+              {loadError}
+            </p>
+            <Button
+              ref={retryButton}
+              variant="secondary"
+              size="sm"
+              className="min-w-28"
+              disabled={retrying}
+              focusableWhenDisabled
+              onClick={() => void loadSharing(true)}
+            >
+              {retrying ? (
+                <Spinner data-icon="inline-start" aria-hidden />
+              ) : (
+                <IconRefresh data-icon="inline-start" />
+              )}
+              {retrying ? 'Retrying…' : 'Retry'}
+            </Button>
+          </div>
         ) : !sharing ? (
           <div
             className="flex flex-col gap-3"
@@ -331,7 +379,9 @@ export function ShareDialog({ documentId }: { documentId: string }) {
         )}
 
         <DialogFooter>
-          <Button onClick={() => setOpen(false)}>Done</Button>
+          <Button ref={doneButton} onClick={() => onOpenChange(false)}>
+            Done
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

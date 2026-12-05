@@ -3,7 +3,7 @@ import type { Hono } from 'hono';
 import type { WebSocket } from 'ws';
 
 /**
- * A websocket endpoint of a provider, e.g. a Deepgram-style streaming STT socket. `path` is relative to the
+ * A websocket endpoint of a provider, e.g. a streaming STT socket. `path` is relative to the
  * provider prefix and matched exactly against the URL pathname (`/listen` → `/<provider>/listen`).
  * Websockets only work on a real server (`startMocks()` / the container), not via `app.request()`.
  */

@@ -52,7 +52,8 @@ export default defineConfig({
           // Own build folder, never the web or desktop e2e's (see apps/web/next.config.ts).
           OAT_NEXT_DIST_DIR: '.next-acceptance',
           AI_GATEWAY_API_KEY: '',
-          DEEPGRAM_API_KEY: '',
+          VERCEL_OIDC_TOKEN: '',
+          VERCEL: '',
           OAUTH_GOOGLE_ISSUER: 'http://localhost:18089/google',
           OAUTH_GOOGLE_CLIENT_ID: 'oat-dev',
           OAUTH_GOOGLE_CLIENT_SECRET: 'oat-dev-secret',

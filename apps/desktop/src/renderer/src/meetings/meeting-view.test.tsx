@@ -152,8 +152,8 @@ describe('calm meeting surface', () => {
       meetingId: 'meeting',
     });
     view.rerender(<MeetingView {...props} snapshot={{ ...snapshot, status: 'starting' }} />);
-    expect(group.querySelectorAll(':scope > [data-slot]')).toHaveLength(2);
-    expect(screen.queryByRole('button', { name: 'Stop recording' })).toBeNull();
+    expect(group.querySelectorAll(':scope > [data-slot]')).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'Stop recording' }).parentElement).toBe(group);
     expect(screen.queryByTestId('recording-elapsed')).toBeNull();
     await userEvent.click(screen.getByTestId('transcript-toggle'));
     expect(screen.getByTestId('note-dock-row').hidden).toBe(true);
