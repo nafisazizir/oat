@@ -5,10 +5,9 @@
  * - Audio: the Swift sidecar (`SidecarSource`, restarted on crash) or, in dev builds only, a WAV fixture
  *   replayed in real time (`FileSource`, `OAT_AUDIO_SOURCE=file:<name>`; the e2e default). `synthetic`
  *   runs the sidecar's tone generator (no devices, no prompts).
- * - STT: `DeepgramProvider` per source with short-lived tokens from our API (D-17). The websocket URL is
- *   the one the API names for its token (mock in dev, Deepgram in prod); `OAT_STT_URL` overrides it in
- *   dev builds. If the API can't be reached at start, the provider uses the default URL and keeps asking
- *   for a token on every reconnect, so transcription catches up once it is back (replay buffer).
+ * - STT: AI Gateway per source with single-use tokens from our API (D-17). `OAT_STT_URL` overrides it in
+ *   dev builds against a local mock. The provider asks for a fresh token on every reconnect and replays
+ *   buffered audio when the API is back.
  * - Fixture replays against a local mock add the mock's `mock_fixture` parameters so the transcript is
  *   the fixture's ground truth (dev/e2e only: never packaged, never a remote endpoint).
  */
@@ -16,19 +15,23 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { type AudioSource, FileSource, locateSidecarBinary, SidecarSource } from '@oat/audio/node';
-import { DeepgramProvider, resolveDeepgramEndpoints, type SttProvider } from '@oat/stt';
+import {
+  SttBatchError,
+  type SttBatchRequest,
+  type SttBatchResult,
+  type SttProvider,
+} from '@oat/stt';
+import { LIVE_TRANSCRIPTION_MODEL, type SttGrant } from '@oat/stt/gateway-live';
+import { GatewaySttProvider } from '@oat/stt/gateway-provider';
 
 import type { AudioInputConfig } from './config.ts';
 import type { Logger } from './ipc.ts';
 import { type InputSpec, type SttContext } from './recording-service.ts';
 import { sidecarLocateOptions } from './sidecar.ts';
-import type { SttCredentials } from './stt-credentials.ts';
+import { checkListenUrl } from './stt-credentials.ts';
 
-export const DEEPGRAM_LISTEN_URL = 'wss://api.deepgram.com/v1/listen';
 const FIXTURE_FILE = /^([a-z0-9][a-z0-9-]{0,63})\.wav$/;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
-/** How long a start waits for the API to name the STT endpoint before using the default. */
-const LISTEN_URL_TIMEOUT_MS = 4_000;
 
 export interface RecordingSetupOptions {
   isPackaged: boolean;
@@ -39,7 +42,8 @@ export interface RecordingSetupOptions {
   repoRoot: string | undefined;
   resourcesPath: string | undefined;
   env: NodeJS.ProcessEnv;
-  credentials: SttCredentials;
+  fetchSttGrant(): Promise<SttGrant>;
+  transcribe(request: SttBatchRequest, fixture?: string): Promise<SttBatchResult>;
   log: Logger;
 }
 
@@ -104,63 +108,42 @@ export function createRecordingSetup(o: RecordingSetupOptions) {
     });
   }
 
-  async function listenUrl(): Promise<string> {
-    if (o.sttUrl && !o.isPackaged) return o.sttUrl;
-    try {
-      return await withTimeout(o.credentials.listenUrl(), LISTEN_URL_TIMEOUT_MS);
-    } catch (error) {
-      o.log.warn(`recording: STT endpoint unknown (${String(error)}); using the default`);
-      return o.isPackaged ? DEEPGRAM_LISTEN_URL : resolveDeepgramEndpoints(o.env).listenUrl;
-    }
-  }
-
   async function createStt({ spec }: SttContext): Promise<SttProvider> {
-    const url = await listenUrl();
     const fixture = spec.input === 'file' ? spec.fixture : undefined;
-    const mockFixture = fixture && !o.isPackaged && LOOPBACK.has(new URL(url).hostname);
-    return new DeepgramProvider({
-      url,
-      getToken: o.credentials.getToken,
-      // A stop waits at most this long for the last finals.
+    return new GatewaySttProvider({
+      getToken: async () => {
+        const grant = await o.fetchSttGrant();
+        const listenUrl = checkListenUrl(grant.listenUrl);
+        const override =
+          !o.isPackaged && o.sttUrl && LOOPBACK.has(new URL(listenUrl).hostname)
+            ? new URL(checkListenUrl(o.sttUrl))
+            : undefined;
+        const selected =
+          override && LOOPBACK.has(override.hostname) ? override : new URL(listenUrl);
+        if (!o.isPackaged && LOOPBACK.has(selected.hostname)) {
+          selected.searchParams.set('ai-model-id', LIVE_TRANSCRIPTION_MODEL);
+          if (fixture) selected.searchParams.set('mock_fixture', fixture);
+        }
+        return { ...grant, listenUrl: selected.toString() };
+      },
       finishTimeoutMs: 8_000,
-      ...(mockFixture
+      ...(fixture && !o.isPackaged
         ? {
-            extraQuery: ({ source, offsetMs }) => ({
-              mock_fixture: fixture,
+            extraQuery: (source, offsetMs) => ({
               mock_channel: source,
-              mock_offset_ms: Math.round(offsetMs ?? 0),
+              mock_offset_ms: String(Math.round(offsetMs ?? 0)),
             }),
           }
         : {}),
     });
   }
 
-  /**
-   * The provider for back-filling gaps from the archive (2.7): its batch API on the same deployment as live
-   * transcription. A dev fixture replay against a local mock asks for the configured fixture's ground truth
-   * (`OAT_AUDIO_SOURCE=file:<name>`; batch requests carry the meeting-clock time of their first sample,
-   * which is the fixture's time for a one-part replay).
-   */
+  /** Back-fills archived audio through the authenticated API, never with a live Gateway grant. */
   async function createBatchStt(stillOwner: () => boolean = () => true): Promise<SttProvider> {
-    const url = await listenUrl();
-    const fixture = o.audio.input === 'file' ? o.audio.fixture : null;
-    const mockFixture = fixture && !o.isPackaged && LOOPBACK.has(new URL(url).hostname);
-    return new DeepgramProvider({
-      url,
-      // Bound to the account the job belongs to: after a switch no token is fetched for its audio.
-      getToken: (options) => {
-        if (!stillOwner()) return Promise.reject(new Error('the signed-in account changed'));
-        return o.credentials.getToken(options);
-      },
-      ...(mockFixture
-        ? {
-            extraQuery: ({ source, offsetMs }) => ({
-              mock_fixture: fixture,
-              mock_channel: source,
-              mock_offset_ms: Math.round(offsetMs ?? 0),
-            }),
-          }
-        : {}),
+    const fixture = !o.isPackaged && o.audio.input === 'file' ? o.audio.fixture : undefined;
+    return new GatewaySttProvider({ getToken: o.fetchSttGrant }, async (request) => {
+      if (!stillOwner()) throw new SttBatchError('auth', 'The signed-in account changed.', false);
+      return o.transcribe(request, fixture ?? undefined);
     });
   }
 
@@ -176,14 +159,4 @@ export class InputError extends Error {
   ) {
     super(message);
   }
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms);
-    promise.then(
-      (v) => (clearTimeout(timer), resolve(v)),
-      (e: unknown) => (clearTimeout(timer), reject(e instanceof Error ? e : new Error(String(e)))),
-    );
-  });
 }

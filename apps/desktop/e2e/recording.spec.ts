@@ -1,7 +1,7 @@
 /**
  * Task 2.5 e2e: the built app records the `standup-short` fixture (FileSource, realtime, via
- * `OAT_AUDIO_SOURCE`) through the real pipeline — RecordingController → DeepgramProvider ×2 against the
- * Deepgram-compatible mock (token from the web app's `POST /api/stt/token`) + the Opus archive — and
+ * `OAT_AUDIO_SOURCE`) through the real pipeline — RecordingController → GatewaySttProvider ×2 against the
+ * AI Gateway mock (token from the web app's `POST /api/stt/token`) + the Opus archive — and
  * shows the live transcript. No microphone, no real capture, no external service.
  *
  * Task 2.6: the finals are persisted in the app's SQLite database and synced (outbox → `POST
@@ -397,7 +397,7 @@ test('transcription down: the error is shown and recording + archive carry on', 
   // Same signed-in profile; transcription pointed at a closed port (nothing listens on 9).
   const electronApp = await launch({
     OAT_AUDIO_SOURCE: `file:${FIXTURE}`,
-    OAT_STT_URL: 'ws://127.0.0.1:9/v1/listen',
+    OAT_STT_URL: 'ws://127.0.0.1:9/stt/transcription-model',
   });
   await expect(page.getByTestId('signed-in-email')).toBeVisible();
 

@@ -1,7 +1,7 @@
 /**
  * Task 2.7 e2e: a recording never silently loses anything.
  *
- * 1. Transcription goes down mid-recording (the in-process Deepgram mock's `/_mock/outage` switch) and stays
+ * 1. Transcription goes down mid-recording (the in-process AI Gateway mock's `/_mock/outage` switch) and stays
  *    down past the end of the `standup-short` fixture (FileSource, never real capture): the panel says the
  *    rest is missing; once transcription is back the gap is transcribed from the saved audio (the mock's
  *    pre-recorded API) and the stored transcript is the fixture's ground truth, without duplicates.
@@ -9,18 +9,17 @@
  *    the meeting is closed, the note says "Oat quit unexpectedly — recording saved up to …", every final
  *    saved before the kill is there and nothing is duplicated (the tail is back-filled).
  *
- * The STT endpoint is an in-process `@oat/mocks` instance (this checkout's code: the pre-recorded endpoint
- * and the outage switch aren't in the shared container until it is rebuilt), reached via `OAT_STT_URL`; it
- * accepts the bearer tokens the web app grants from the container mock (`acceptAnyBearer`). Loopback only.
+ * Live and batch use the same in-process Gateway mock as the web app. Loopback only.
  */
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { type RunningMocks, startMocks, sttProvider } from '@oat/mocks';
 import { uniqueAddress } from '@oat/testkit';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+
+import { mocksUrlFile } from '../../web/e2e/paths';
 
 import { evidence, launchApp, openTranscript, scaled, signInDesktop } from './helpers';
 
@@ -52,7 +51,7 @@ interface Stored {
   backfilled?: boolean;
 }
 
-let mocks: RunningMocks;
+let mocksUrl: string;
 let webUrl: string;
 const dirs: string[] = [];
 let app: ElectronApplication | undefined;
@@ -60,7 +59,7 @@ let page: Page;
 
 test.beforeAll(async ({ baseURL }) => {
   webUrl = baseURL!;
-  mocks = await startMocks({ providers: [() => sttProvider({ acceptAnyBearer: true })] });
+  mocksUrl = readFileSync(mocksUrlFile(new URL(webUrl).port), 'utf8').trim();
   // `next dev` compiles a route on its first request: do it now, not while recording.
   await fetch(`${webUrl}/api/stt/token`, { method: 'POST', headers: { origin: webUrl } });
   await fetch(`${webUrl}/api/sync/pull`);
@@ -68,12 +67,12 @@ test.beforeAll(async ({ baseURL }) => {
 
 test.afterAll(async () => {
   await app?.close().catch(() => {});
-  await mocks?.close();
+  if (mocksUrl) await outage(false);
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
 const outage = (down: boolean) =>
-  fetch(`${mocks.url}/stt/_mock/outage`, {
+  fetch(`${mocksUrl}/stt/_mock/outage`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ down }),
@@ -82,7 +81,6 @@ const outage = (down: boolean) =>
 async function launch(userDataDir: string) {
   ({ app, page } = await launchApp(userDataDir, webUrl, {
     OAT_AUDIO_SOURCE: `file:${FIXTURE}`,
-    OAT_STT_URL: `${mocks.url.replace('http', 'ws')}/stt/v1/listen`,
   }));
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1280, 820));
   return app;
@@ -202,10 +200,16 @@ test('STT down past the end of the recording → filled in from the saved audio 
   );
   await evidence(page, 'backfill-filled', '2.7');
   // The batch requests went to the pre-recorded API, after the outage.
-  const batches = mocks.log
-    .list({ provider: 'stt' })
-    .filter((r) => r.method === 'POST' && r.path === '/stt/v1/listen');
-  expect(batches.some((r) => r.status === 200)).toBe(true);
+  const { requests: batches } = (await (
+    await fetch(`${mocksUrl}/_requests?provider=stt`)
+  ).json()) as {
+    requests: { method: string; path: string; status: number }[];
+  };
+  expect(
+    batches.some(
+      (r) => r.method === 'POST' && r.path === '/stt/transcription-model' && r.status === 200,
+    ),
+  ).toBe(true);
   await app!.close();
   app = undefined;
 });

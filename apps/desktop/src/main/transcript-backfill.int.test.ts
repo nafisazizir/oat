@@ -1,8 +1,8 @@
 /**
  * Task 2.7 integration: STT down for 3 minutes in the middle of a recording, with the real pieces —
  * FileSource (fast: a 4½-minute replay of the standup fixture at 20× real time) → RecordingService →
- * RecordingArchive (Opus) + DeepgramProvider (live, default 120 s replay buffer) against the in-process
- * Deepgram mock, whose `/_mock/outage` switch takes it down and back. The 60 s that fell out of the replay
+ * RecordingArchive (Opus) + GatewaySttProvider (live, default 120 s replay buffer) against the in-process
+ * Gateway mock, whose `/_mock/outage` switch takes it down and back. The 60 s that fell out of the replay
  * buffer are reported when the stream reconnects, queued, and back-filled through the mock's pre-recorded
  * API from the archive. Nothing is lost, nothing is duplicated. Loopback only (D-11), no Electron.
  */
@@ -14,12 +14,10 @@ import { fileURLToPath } from 'node:url';
 import { decodeWav, encodeWav, FileSource } from '@oat/audio/node';
 import { AudioIndex, LocalStore } from '@oat/local-store';
 import { startMocks, type RunningMocks } from '@oat/mocks';
-import {
-  DeepgramProvider,
-  grantTokenSource,
-  parseGroundTruth,
-  resolveDeepgramEndpoints,
-} from '@oat/stt';
+import { parseGroundTruth } from '@oat/stt';
+import { BATCH_TRANSCRIPTION_MODEL, mapGatewayBatch } from '@oat/stt/gateway-batch';
+import { LIVE_TRANSCRIPTION_MODEL } from '@oat/stt/gateway-live';
+import { GatewaySttProvider } from '@oat/stt/gateway-provider';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { Logger } from './ipc.ts';
@@ -68,16 +66,46 @@ const outage = (down: boolean) =>
   });
 
 function provider() {
-  const endpoints = resolveDeepgramEndpoints({ MOCKS_URL: mocks.url });
-  return new DeepgramProvider({
-    url: endpoints.listenUrl,
-    getToken: grantTokenSource({ grantUrl: endpoints.grantUrl }),
-    reconnect: { initialDelayMs: 50, maxDelayMs: 200 },
-    finishTimeoutMs: 8000,
-  });
+  return new GatewaySttProvider(
+    {
+      getToken: async () => {
+        const response = await fetch(`${mocks.url}/v1/realtime/client-secrets`, {
+          method: 'POST',
+          headers: { authorization: 'Bearer test', 'content-type': 'application/json' },
+          body: JSON.stringify({ model: LIVE_TRANSCRIPTION_MODEL, routeKind: 'transcription' }),
+        });
+        if (!response.ok) throw new Error('Mock grant failed');
+        const { token } = (await response.json()) as { token: string };
+        return {
+          listenUrl: `${mocks.url.replace(/^http/, 'ws')}/stt/transcription-model?ai-model-id=${LIVE_TRANSCRIPTION_MODEL}`,
+          accessToken: token,
+          expiresIn: 60,
+          keyterms: [],
+        };
+      },
+      reconnect: { initialDelayMs: 50, maxDelayMs: 200 },
+      finishTimeoutMs: 8000,
+    },
+    async ({ pcm, sampleRate, source, offsetMs, signal }) => {
+      const audio = Buffer.from(encodeWav({ sampleRate, channels: [pcm] })).toString('base64');
+      const response = await fetch(`${mocks.url}/stt/transcription-model`, {
+        method: 'POST',
+        headers: { 'ai-model-id': BATCH_TRANSCRIPTION_MODEL, 'content-type': 'application/json' },
+        body: JSON.stringify({ audio, mediaType: 'audio/wav' }),
+        signal,
+      });
+      if (!response.ok) throw new Error('Mock batch failed');
+      return mapGatewayBatch(
+        await response.json(),
+        source,
+        offsetMs ?? 0,
+        (pcm.length * 1000) / sampleRate,
+      );
+    },
+  );
 }
 
-describe('STT down for 3 minutes (fast FileSource ↔ Deepgram mock)', () => {
+describe('STT down for 3 minutes (fast FileSource ↔ Gateway mock)', () => {
   it('the lost stretch is reported on reconnect and back-filled from the archive', async () => {
     const log: Logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
     const store = new LocalStore({ path: ':memory:' });
@@ -214,7 +242,7 @@ describe('STT down for 3 minutes (fast FileSource ↔ Deepgram mock)', () => {
     // The back-fill went through the pre-recorded API, never past the gaps.
     const batches = mocks.log
       .list({ provider: 'stt' })
-      .filter((r) => r.method === 'POST' && r.path === '/stt/v1/listen');
+      .filter((r) => r.method === 'POST' && r.path === '/stt/transcription-model');
     expect(batches.length).toBeGreaterThanOrEqual(2);
     expect(batches.every((r) => r.status === 200)).toBe(true);
     backfill.stop();

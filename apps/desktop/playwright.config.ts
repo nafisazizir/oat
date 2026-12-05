@@ -60,7 +60,8 @@ export default defineConfig({
           // 7.5: the post-meeting pipeline takes a few seconds, so the header can be seen following it.
           OAT_E2E_AGENTS_AI_DELAY_MS: '100',
           AI_GATEWAY_API_KEY: '',
-          DEEPGRAM_API_KEY: '',
+          VERCEL_OIDC_TOKEN: '',
+          VERCEL: '',
           OAUTH_GOOGLE_ISSUER: 'http://localhost:18089/google',
           OAUTH_GOOGLE_CLIENT_ID: 'oat-dev',
           OAUTH_GOOGLE_CLIENT_SECRET: 'oat-dev-secret',

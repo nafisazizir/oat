@@ -1,13 +1,12 @@
 import { fileURLToPath } from 'node:url';
 
 import { FileSource } from '@oat/audio';
-import { DeepgramProvider } from '@oat/stt';
+import { GatewaySttProvider } from '@oat/stt/gateway-provider';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AudioInputConfig } from './config.ts';
 import type { Logger } from './ipc.ts';
-import { createRecordingSetup, DEEPGRAM_LISTEN_URL, InputError } from './recording-setup.ts';
-import { SttCredentials } from './stt-credentials.ts';
+import { createRecordingSetup, InputError } from './recording-setup.ts';
 
 const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
 const log: Logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
@@ -16,16 +15,13 @@ function setup({
   isPackaged = false,
   audio = { input: 'file', fixture: 'standup-short', synthetic: false, allowFixtures: true },
   sttUrl,
-  listenUrl = async () => 'ws://localhost:14010/stt/v1/listen',
+  listenUrl = async () => 'ws://localhost:14010/stt/transcription-model',
 }: {
   isPackaged?: boolean;
   audio?: AudioInputConfig;
   sttUrl?: string;
   listenUrl?: () => Promise<string>;
 } = {}) {
-  const credentials = new SttCredentials({
-    fetchGrant: async () => ({ accessToken: 't', expiresIn: 60, listenUrl: await listenUrl() }),
-  });
   return createRecordingSetup({
     isPackaged,
     audio,
@@ -33,7 +29,13 @@ function setup({
     repoRoot: isPackaged ? undefined : REPO,
     resourcesPath: undefined,
     env: {},
-    credentials,
+    fetchSttGrant: async () => ({
+      accessToken: 't',
+      expiresIn: 60,
+      keyterms: [],
+      listenUrl: await listenUrl(),
+    }),
+    transcribe: vi.fn(),
     log,
   });
 }
@@ -70,17 +72,20 @@ describe('createRecordingSetup', () => {
       meetingId: 'm',
       spec: { input: 'file', fixture: 'standup-short' },
     });
-    expect(provider).toBeInstanceOf(DeepgramProvider);
+    expect(provider).toBeInstanceOf(GatewaySttProvider);
   });
 
-  it('STT: falls back to the default endpoint when the API is unreachable', async () => {
+  it('STT: keeps capture available when the Gateway grant cannot be minted', async () => {
     const s = setup({
       isPackaged: true,
       audio: { input: 'sidecar', fixture: null, synthetic: false, allowFixtures: false },
       listenUrl: () => Promise.reject(new Error('offline')),
     });
-    await s.createStt({ meetingId: 'm', spec: { input: 'sidecar' } });
-    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('using the default'));
-    expect(DEEPGRAM_LISTEN_URL).toBe('wss://api.deepgram.com/v1/listen');
+    const provider = await s.createStt({ meetingId: 'm', spec: { input: 'sidecar' } });
+    const stream = provider.openStream({ source: 'mic', sampleRate: 16_000 });
+    const report = vi.fn();
+    stream.on('error', report);
+    await vi.waitFor(() => expect(report).toHaveBeenCalled());
+    stream.close();
   });
 });
