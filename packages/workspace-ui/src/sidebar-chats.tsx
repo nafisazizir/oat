@@ -90,7 +90,7 @@ export function ChatsSection() {
         }}
         aria-label="New chat"
         title="New chat"
-        className="opacity-0 group-hover/tree-section:opacity-100 group-focus-within/tree-section:opacity-100"
+        className="opacity-0 group-hover/tree-section:opacity-100 group-focus-within/tree-section:opacity-100 [@media(hover:none)]:opacity-100"
       >
         <IconPlus />
       </SidebarGroupAction>
