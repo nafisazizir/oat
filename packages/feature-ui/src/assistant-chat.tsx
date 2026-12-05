@@ -26,6 +26,7 @@ import {
   IconMessage,
   IconMaximize,
   IconPlus,
+  IconRefresh,
   IconX,
 } from '@tabler/icons-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -157,18 +158,13 @@ export function AssistantChat({
                 loadedMore: true,
               };
             });
-            setThreadError(null);
+            if (!cursor) setThreadError(null);
           },
           (error) => {
             if (signal.aborted) return;
             if (cursor) {
               notify.error('Couldn’t load more conversations.');
             } else {
-              setHistory((current) =>
-                current?.workspaceId === workspaceId && current.documentId === documentId
-                  ? current
-                  : { ...scope, threads: [], nextCursor: null },
-              );
               setThreadError(describeChatError(error).message);
             }
           },
@@ -273,12 +269,23 @@ export function AssistantChat({
   };
 
   const activeThreadId = active.state === 'ready' ? active.threadId : active.key;
+  const retryThreads = () => void loadThreads();
+  const threadMenu = (
+    <ThreadMenu
+      threads={threads}
+      error={threadError}
+      activeId={activeThreadId}
+      onPick={pickThread}
+      onRetry={retryThreads}
+      {...pagination}
+    />
+  );
   const listError = threadError ? (
     <Alert role="alert" className="mx-3 my-2">
       <IconAlertCircle />
       <AlertDescription>{threadError}</AlertDescription>
       <AlertAction>
-        <Button size="sm" variant="ghost" onClick={() => void loadThreads()}>
+        <Button size="sm" variant="ghost" onClick={retryThreads}>
           Retry
         </Button>
       </AlertAction>
@@ -373,12 +380,7 @@ export function AssistantChat({
       <div className="flex min-h-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-1 border-b border-gray-alpha-400 ps-4 pe-2">
           <h2 className="flex-1 truncate text-heading-14">Assistant</h2>
-          <ThreadMenu
-            threads={threads}
-            activeId={activeThreadId}
-            onPick={pickThread}
-            {...pagination}
-          />
+          {threadMenu}
           {layout === 'dock' && (
             <Button
               variant="ghost"
@@ -446,21 +448,18 @@ export function AssistantChat({
           New chat
         </Button>
         {listError}
-        <ThreadList
-          threads={threads}
-          activeId={activeThreadId}
-          onPick={pickThread}
-          {...pagination}
-        />
-      </nav>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center gap-2 border-b border-gray-alpha-400 px-4 py-2 md:hidden">
-          <ThreadMenu
+        {(!threadError || (threads && threads.length > 0)) && (
+          <ThreadList
             threads={threads}
             activeId={activeThreadId}
             onPick={pickThread}
             {...pagination}
           />
+        )}
+      </nav>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex items-center gap-2 border-b border-gray-alpha-400 px-4 py-2 md:hidden">
+          {threadMenu}
           <Button variant="ghost" size="sm" onClick={newChat}>
             <IconPlus data-icon="inline-start" />
             New chat
@@ -543,14 +542,18 @@ function ThreadList({
 
 function ThreadMenu({
   threads,
+  error,
   activeId,
   onPick,
+  onRetry,
   loadingMore,
   loadMore,
 }: {
   threads: ChatThreadSummary[] | null;
+  error: string | null;
   activeId: string | null;
   onPick: (id: string) => void;
+  onRetry: () => void;
 } & ThreadPagination) {
   return (
     <DropdownMenu size="sm">
@@ -570,25 +573,36 @@ function ThreadMenu({
         <DropdownMenuGroup>
           <DropdownMenuLabel>Previous chats</DropdownMenuLabel>
           <DropdownMenuSeparator />
-          {threads === null ? (
-            <DropdownMenuItem disabled>Loading…</DropdownMenuItem>
-          ) : threads.length === 0 ? (
-            <DropdownMenuItem disabled>No conversations yet</DropdownMenuItem>
-          ) : (
-            threads.map((thread) => (
-              <DropdownMenuItem
-                key={thread.id}
-                onClick={() => onPick(thread.id)}
-                className={cn(thread.id === activeId && 'bg-gray-alpha-200')}
-              >
-                <IconMessage />
-                <span className="flex-1 truncate">{thread.title || 'Untitled conversation'}</span>
-                <span className="text-copy-13 text-gray-900 tabular-nums">
-                  {formatDay(thread.updatedAt)}
-                </span>
+          {error && (
+            <>
+              <div role="alert" className="flex items-start gap-2 px-2 py-1.5 text-copy-13">
+                <IconAlertCircle aria-hidden className="size-4 shrink-0" />
+                {error}
+              </div>
+              <DropdownMenuItem closeOnClick={false} onClick={onRetry}>
+                <IconRefresh />
+                Retry
               </DropdownMenuItem>
-            ))
+            </>
           )}
+          {!error && (threads === null || threads.length === 0) && (
+            <DropdownMenuItem disabled>
+              {threads === null ? 'Loading…' : 'No conversations yet'}
+            </DropdownMenuItem>
+          )}
+          {threads?.map((thread) => (
+            <DropdownMenuItem
+              key={thread.id}
+              onClick={() => onPick(thread.id)}
+              className={cn(thread.id === activeId && 'bg-gray-alpha-200')}
+            >
+              <IconMessage />
+              <span className="flex-1 truncate">{thread.title || 'Untitled conversation'}</span>
+              <span className="text-copy-13 text-gray-900 tabular-nums">
+                {formatDay(thread.updatedAt)}
+              </span>
+            </DropdownMenuItem>
+          ))}
           {loadMore && (
             <DropdownMenuItem closeOnClick={false} disabled={loadingMore} onClick={loadMore}>
               {loadingMore && <Spinner />}
