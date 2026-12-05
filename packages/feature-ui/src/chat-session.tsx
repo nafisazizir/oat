@@ -2,7 +2,7 @@
 
 import { useChat } from '@ai-sdk/react';
 import { toFetch, type OatTransport } from '@oat/client';
-import { Alert, AlertDescription } from '@oat/ui/components/alert';
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '@oat/ui/components/alert';
 import { cn } from '@oat/ui/lib/utils';
 import { Button } from '@oat/ui/components/button';
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from '@oat/ui/components/input-group';
@@ -62,6 +62,7 @@ function createTransport(
   thread: ThreadHolder,
   transport: OatTransport,
   beforeSend: () => Promise<void>,
+  onSendRejected: () => void,
 ) {
   const fetch = toFetch(transport);
   return new DefaultChatTransport<ChatUIMessage>({
@@ -76,11 +77,19 @@ function createTransport(
     }),
     fetch: async (input, init) => {
       init?.signal?.throwIfAborted();
-      await beforeSend();
+      try {
+        await beforeSend();
+      } catch (error) {
+        if (!init?.signal?.aborted) onSendRejected();
+        throw error;
+      }
       init?.signal?.throwIfAborted();
       const res = await fetch(input, init);
       const id = res.headers.get('x-oat-thread-id');
       if (id && !thread.current) thread.current = id;
+      // A rate limit or service rejection precedes the turn. A disconnect or generic server
+      // error can happen after persistence, so don't offer to replay those or stream errors.
+      if (!id && (res.status === 429 || res.status === 503)) onSendRejected();
       return res;
     },
   });
@@ -137,14 +146,22 @@ export function ChatSession({
     onSaved.current = onThreadSaved;
   });
   const [announcement, setAnnouncement] = useState('');
+  const [sendRejected, setSendRejected] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
   const refreshRef = useRef<(expectMessageId?: string) => Promise<void>>(async () => {});
   const finishedMessage = useRef<string | null>(null);
 
   const transport = useMemo(
     () =>
-      createTransport(scope, thread, hostTransport, async () => {
-        await integration.beforeSend?.(scope);
-      }),
+      createTransport(
+        scope,
+        thread,
+        hostTransport,
+        async () => {
+          await integration.beforeSend?.(scope);
+        },
+        () => setSendRejected(true),
+      ),
     [scope, thread, hostTransport, integration],
   );
 
@@ -167,9 +184,9 @@ export function ChatSession({
       void stop();
     };
   }, [stop]);
-  const statusRef = useRef(status);
+  const statusRef = useRef({ status, sendRejected });
   useEffect(() => {
-    statusRef.current = status;
+    statusRef.current = { status, sendRejected };
   });
 
   const refresh = useCallback(
@@ -181,8 +198,9 @@ export function ChatSession({
         const detail = await client.chat.thread(id, { signal }).catch(() => null);
         if (signal.aborted) return;
         if (detail && (!expectMessageId || detail.messages.some((m) => m.id === expectMessageId))) {
-          // Don't clobber a turn that started meanwhile.
-          if (statusRef.current === 'ready' || statusRef.current === 'error') {
+          const current = statusRef.current;
+          // Keep turns that are in progress or still waiting to be retried.
+          if (!current.sendRejected && (current.status === 'ready' || current.status === 'error')) {
             setMessages(detail.messages);
             setSavedIds(new Set(detail.messages.map((m) => m.id)));
           }
@@ -209,15 +227,22 @@ export function ChatSession({
     finishedMessage.current = null;
     void refreshRef.current(id);
   });
+  const last = messages.at(-1);
+  const rejected = error && sendRejected && last?.role === 'user' ? last : undefined;
+  const rejectedQuestion = rejected?.parts.find((part) => part.type === 'text')?.text;
   const ask = useCallback(
     (text: string) => {
       const question = text.trim();
       if (!question || busy) return;
       clearError();
+      setSendRejected(false);
       setAnnouncement('The assistant is answering…');
-      void sendMessage({ text: question.slice(0, MAX_QUESTION_CHARS) });
+      void sendMessage({
+        text: question.slice(0, MAX_QUESTION_CHARS),
+        ...(rejected ? { messageId: rejected.id } : {}),
+      });
     },
-    [busy, clearError, sendMessage],
+    [busy, clearError, sendMessage, rejected],
   );
 
   const api: ChatSessionApi = useMemo(
@@ -233,7 +258,18 @@ export function ChatSession({
   );
 
   const failure = error ? describeChatError(error) : null;
-  const last = messages.at(-1);
+  const composer = {
+    busy,
+    placeholder,
+    autoFocus,
+    value: draft ?? rejectedQuestion ?? '',
+    onChange: setDraft,
+    onSend: (text: string) => {
+      setDraft(null);
+      ask(text);
+    },
+    onStop: () => void stop(),
+  };
 
   return (
     <ChatSessionContext.Provider value={api}>
@@ -275,20 +311,27 @@ export function ChatSession({
                 data-kind={failure.kind}
               >
                 <IconAlertCircle />
+                {rejectedQuestion && <AlertTitle>Couldn’t send your question.</AlertTitle>}
                 <AlertDescription>{failure.message}</AlertDescription>
+                {rejectedQuestion && (
+                  <AlertAction>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        if (draft === rejectedQuestion) setDraft(null);
+                        ask(rejectedQuestion);
+                      }}
+                    >
+                      Retry
+                    </Button>
+                  </AlertAction>
+                )}
               </Alert>
             )}
           </MessageList>
         )}
-        {layout !== 'dock' && (
-          <Composer
-            busy={busy}
-            placeholder={placeholder}
-            autoFocus={autoFocus}
-            onSend={ask}
-            onStop={() => void stop()}
-          />
-        )}
+        {layout !== 'dock' && <Composer {...composer} />}
         {(layout === 'dock' || messages.length === 0) && (
           <div
             className={cn(
@@ -319,14 +362,7 @@ export function ChatSession({
         {layout === 'dock' && (
           <div className="flex shrink-0 items-end gap-2 px-2 pb-2">
             <DockControlsOutlet panel="assistant" />
-            <Composer
-              compact
-              busy={busy}
-              placeholder={placeholder}
-              autoFocus={autoFocus}
-              onSend={ask}
-              onStop={() => void stop()}
-            />
+            <Composer {...composer} compact />
           </div>
         )}
       </div>
@@ -429,6 +465,8 @@ function Composer({
   compact,
   placeholder,
   autoFocus,
+  value,
+  onChange,
   onSend,
   onStop,
 }: {
@@ -436,14 +474,14 @@ function Composer({
   compact?: boolean;
   placeholder: string;
   autoFocus?: boolean;
+  value: string;
+  onChange: (value: string) => void;
   onSend: (text: string) => void;
   onStop: () => void;
 }) {
-  const [value, setValue] = useState('');
   const send = () => {
     if (busy || !value.trim()) return;
     onSend(value);
-    setValue('');
   };
   return (
     <form
@@ -466,7 +504,7 @@ function Composer({
           maxLength={MAX_QUESTION_CHARS}
           placeholder={placeholder}
           autoFocus={autoFocus}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
@@ -493,7 +531,7 @@ function Composer({
                 aria-label="Clear message"
                 title="Clear message"
                 disabled={!value}
-                onClick={() => setValue('')}
+                onClick={() => onChange('')}
               >
                 <IconX />
               </Button>

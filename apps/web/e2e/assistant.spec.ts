@@ -135,6 +135,38 @@ function lastAnswer(page: Page) {
   return page.locator('[data-testid="chat-message"][data-role="assistant"]').last();
 }
 
+test.describe('send recovery', () => {
+  test.use({ allowConsoleErrors: true, colorScheme: 'light' });
+
+  test('a rejected Assistant send can be retried without a duplicate question', async ({
+    page,
+  }) => {
+    const question = 'Please summarize our rollout dependencies and the next checkpoints.';
+    await page.route(
+      '**/api/chat',
+      (route) =>
+        route.fulfill({ status: 503, json: { error: { message: 'Service unavailable' } } }),
+      { times: 1 },
+    );
+    await page.goto('/assistant');
+    await ask(page, question);
+    const error = page.getByTestId('chat-error');
+    await expect(error).toContainText('Service unavailable');
+    await expect(page.getByText('No conversations yet.')).toBeVisible();
+    await evidence(page, 'assistant-send-rejected');
+
+    const input = page.getByTestId('chat-input');
+    await expect(input).toHaveValue(question);
+    await error.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(error).toBeHidden();
+    await expect(input).toHaveValue('');
+    await expect(lastAnswer(page)).toBeVisible();
+    await expect(page.getByTestId('thread-list')).toContainText(question);
+    await expect(page.locator('[data-testid="chat-message"][data-role="user"]')).toHaveCount(1);
+    await evidence(page, 'assistant-send-retried');
+  });
+});
+
 test('document shortcuts preserve editor links and ignore shifted app shortcuts', async ({
   page,
 }) => {
