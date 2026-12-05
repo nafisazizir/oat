@@ -88,7 +88,9 @@ test('the signed-in shell lets keyboard users skip workspace navigation', async 
   await expect(skip).toBeInViewport();
 
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('main')).toBeFocused();
+  const main = page.getByRole('main');
+  await expect(main).toBeFocused();
+  await expect(main).toHaveCSS('outline-style', 'none');
 });
 
 for (const theme of ['light', 'dark'] as const) {
