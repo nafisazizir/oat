@@ -4,7 +4,7 @@ import { BrowserRecording } from './browser-recording';
 import { meetingApi } from './meeting';
 import { BrowserAudioArchive } from './audio-store';
 import { IN_PROGRESS_MAX_MS } from '@oat/meeting-ui/format';
-import { GatewaySttStream, type SttSegment } from '@oat/stt/browser';
+import { GatewaySttStream, type SttError, type SttSegment } from '@oat/stt/browser';
 
 function recordingLocks(occupied = false) {
   const held = new Set<string>();
@@ -64,6 +64,7 @@ describe('browser capture failures', () => {
     'stale meeting',
     'new meeting',
     'failed signout',
+    'replay overflow',
   ])('stops tracks and sockets and finalizes the archive on %s', async (reason) => {
     vi.stubGlobal('window', new EventTarget());
     const persisted = new Map<string, string>();
@@ -174,6 +175,28 @@ describe('browser capture failures', () => {
     const recording = new BrowserRecording();
     await recording.start('document', false, 'alice');
     expect(recording.snapshot().status).toBe('recording');
+    if (reason === 'replay overflow') {
+      const error = listeners.mock.calls.find(([event]) => event === 'error')?.[1] as (
+        error: SttError,
+      ) => void;
+      error({
+        code: 'replay_overflow',
+        message: 'Some audio is no longer available for live replay.',
+        fatal: false,
+        lostFromMs: 0,
+        lostToMs: 1000,
+      });
+      const stream = listeners.mock.instances[0] as GatewaySttStream;
+      const connected = listeners.mock.calls.find(([event]) => event === 'status')?.[1] as (
+        status: 'open',
+      ) => void;
+      vi.spyOn(stream, 'status', 'get').mockReturnValue('open');
+      connected('open');
+      expect(recording.snapshot()).toMatchObject({
+        error: null,
+        transcriptNotice: expect.stringContaining('transcript'),
+      });
+    }
     expect(archiveStart).toHaveBeenCalledWith(
       reason === 'stale meeting' ? 12000 : 0,
       expect.any(Array),

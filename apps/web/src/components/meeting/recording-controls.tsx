@@ -230,6 +230,11 @@ export function RecordingFeedback({ documentId }: { documentId: string }) {
           {state.audioNotice}
         </p>
       )}
+      {state.transcriptNotice && (
+        <p role="status" className="text-copy-13 text-amber-900">
+          {state.transcriptNotice}
+        </p>
+      )}
       {(state.syncError || state.syncDelayed) && (
         <SyncWarning
           message={

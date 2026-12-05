@@ -26,6 +26,7 @@ export interface RecordingState {
   pendingSince: number | null;
   meetingId: string | null;
   audioNotice: string | null;
+  transcriptNotice: string | null;
   changing: boolean;
   syncDelayed: boolean;
 }
@@ -42,6 +43,7 @@ const initial: RecordingState = {
   pendingSince: null,
   meetingId: null,
   audioNotice: null,
+  transcriptNotice: null,
   changing: false,
   syncDelayed: false,
 };
@@ -257,7 +259,16 @@ export class BrowserRecording {
           getToken: () => recordingPost('/api/stt/token'),
         });
         this.#streams.push(stream);
-        stream.on('error', (error) => this.#set({ error: error.message }));
+        stream.on('error', (error) => {
+          if (error.code === 'replay_overflow') {
+            this.#set({
+              transcriptNotice:
+                'Some audio could not be replayed. The transcript may be incomplete.',
+            });
+          } else {
+            this.#set({ error: error.message });
+          }
+        });
         stream.on('status', (status) => {
           if (status === 'open' && this.#streams.every((s) => s.status === 'open'))
             this.#set({ error: null });
