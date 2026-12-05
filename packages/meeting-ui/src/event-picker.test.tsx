@@ -9,6 +9,7 @@ import { MeetingTime } from './meeting-time.tsx';
 afterEach(cleanup);
 
 const STARTED = '2026-11-16T19:02:00.000Z';
+const eventTrigger = () => screen.getByRole('button', { name: /Calendar event$/ });
 const events = [
   {
     id: 'google:cal/review',
@@ -51,8 +52,10 @@ describe('MeetingTime with an event picker', () => {
   it('lists the events around the note and links the one picked', async () => {
     const load = vi.fn(async () => choices());
     const { onLink, user } = setup(load);
-    const pill = screen.getByRole('button', { name: 'Calendar event' });
+    const pill = eventTrigger();
     expect(pill.getAttribute('data-testid')).toBe('meeting-time');
+    const visibleTime = pill.querySelector('time')!.textContent;
+    expect(screen.getByRole('button', { name: `${visibleTime}, Calendar event` })).toBe(pill);
     await user.click(pill);
     const options = await screen.findAllByTestId('event-option');
     expect(load).toHaveBeenCalledTimes(1);
@@ -72,7 +75,7 @@ describe('MeetingTime with an event picker', () => {
     const { onLink, onUnlink, user } = setup(async () =>
       choices({ linked: true, linkedEventId: events[0]!.id }),
     );
-    await user.click(screen.getByRole('button', { name: 'Calendar event' }));
+    await user.click(eventTrigger());
     const linked = (await screen.findAllByTestId('event-option'))[0]!;
     expect(linked.getAttribute('data-linked')).toBe('true');
     // Picking the linked one again does nothing.
@@ -85,7 +88,7 @@ describe('MeetingTime with an event picker', () => {
 
   it('offers to unlink an event that is no longer among the choices', async () => {
     const { user } = setup(async () => choices({ linked: true, events: [] }));
-    await user.click(screen.getByRole('button', { name: 'Calendar event' }));
+    await user.click(eventTrigger());
     expect((await screen.findByTestId('event-picker-hint')).textContent).toBe(
       'No calendar events around this time.',
     );
@@ -98,7 +101,7 @@ describe('MeetingTime with an event picker', () => {
     [choices({ state: 'error', events: [] }), 'Couldn’t read your calendar'],
   ])('explains why there is nothing to pick', async (result, text) => {
     const { user } = setup(async () => result);
-    await user.click(screen.getByRole('button', { name: 'Calendar event' }));
+    await user.click(eventTrigger());
     expect((await screen.findByTestId('event-picker-hint')).textContent).toContain(text);
     expect(screen.queryByTestId('event-option')).toBeNull();
   });
@@ -108,7 +111,7 @@ describe('MeetingTime with an event picker', () => {
       throw new Error('That event isn’t in your calendar anymore.');
     });
     const { user } = setup(async () => choices(), { onLink });
-    await user.click(screen.getByRole('button', { name: 'Calendar event' }));
+    await user.click(eventTrigger());
     await user.click((await screen.findAllByTestId('event-option'))[0]!);
     expect((await screen.findByRole('alert')).textContent).toBe(
       'That event isn’t in your calendar anymore.',
@@ -119,7 +122,7 @@ describe('MeetingTime with an event picker', () => {
     const failing = setup(async () => {
       throw new Error('You can’t edit this note.');
     });
-    await failing.user.click(screen.getByRole('button', { name: 'Calendar event' }));
+    await failing.user.click(eventTrigger());
     expect((await screen.findByRole('alert')).textContent).toBe('You can’t edit this note.');
   });
 });

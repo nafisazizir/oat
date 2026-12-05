@@ -3,6 +3,9 @@
 - [ ] Launch scout: Browser shortcut hints match the user's platform.
   [task](tasks/platform-shortcut-hints.md)
 
+- [ ] Run integration and web E2E gates on hosted CI alongside the fast tier.
+  [task](tasks/ci-full-test-gates.md)
+
 - [ ] Launch scout: My Tasks toolbar fits 320px and 390px phone widths without changing desktop.
   [task](tasks/tasks-toolbar-mobile.md)
 
