@@ -12,6 +12,7 @@ import { BlockFocus, OatEditor } from '@oat/editor/react';
 import { NotionExportButton, useDocumentEnhancement } from '@oat/feature-ui/document';
 import { MoreActions } from '@oat/workspace-ui/page-editor';
 import { useWorkspaceHost } from '@oat/workspace-ui/host';
+import { registerBeforeWorkspaceLeave } from '@oat/workspace-ui/switch-workspace';
 import { useShellData } from '@oat/workspace-ui/shell-data';
 import {
   DocumentAssistant,
@@ -50,6 +51,7 @@ import { Skeleton } from '@oat/ui/components/skeleton';
 import { Spinner } from '@oat/ui/components/spinner';
 import { IconAlertCircle, IconNotes } from '@tabler/icons-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
 import { createPortal } from 'react-dom';
 
@@ -414,8 +416,23 @@ function NoteBody({
   // `registerFlush` (pagehide / notes:flush).
   useEffect(() => {
     const unregister = registerFlush(() => autosave.flush());
+    const unregisterLeave = registerBeforeWorkspaceLeave(async () => {
+      if (!autosave.dirty) return true;
+      for (let attempt = 0; attempt < 5 && autosave.dirty; attempt++) {
+        await autosave.flush();
+        if (autosave.state === 'error') break;
+      }
+      if (autosave.dirty) {
+        toast.error(
+          'Your latest edits aren’t saved yet. Save or reload before switching workspaces.',
+        );
+        return false;
+      }
+      return true;
+    });
     return () => {
       unregister();
+      unregisterLeave();
       void autosave.flush();
       autosave.dispose();
     };

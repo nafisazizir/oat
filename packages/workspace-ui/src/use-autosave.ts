@@ -3,12 +3,14 @@
 import type { JSONContent } from '@oat/editor';
 import { OatApiError } from '@oat/client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
 import {
   announceDocumentChange,
   DOCUMENT_CHANGED_EVENT,
   type DocumentChangedDetail,
 } from './document-events';
+import { registerBeforeWorkspaceLeave } from './switch-workspace';
 import type {
   ApiErrorBody,
   DocumentDetail,
@@ -137,7 +139,7 @@ export function useAutosave({
   const serverDocument = useRef(initial);
   const recovery = useRef<Recovery>({ entries: [], sources: {}, conflict: {} });
   const pending = useRef<Patch | null>(null);
-  const inFlight = useRef<Patch | null>(null);
+  const inFlight = useRef<{ patch: Patch; run: Promise<void> } | null>(null);
   const draftKey = useRef<string | null>(null);
   const ownPatch = useRef<Patch | null>(null);
   const editedAt = useRef(0);
@@ -278,82 +280,87 @@ export function useAutosave({
         setError(null);
         return;
       }
-      inFlight.current = patch;
       setState('saving');
       const sentBase = base.current;
       const body = { baseVersion: versionRef.current, ...patch };
       const keepalive = options.keepalive && JSON.stringify(body).length < KEEPALIVE_LIMIT;
       /** Send what's pending right away (edits typed meanwhile, or a rebased patch). */
       let sendNext = false;
-      try {
-        const doc = save
-          ? await save(id, body, keepalive ? { keepalive: true } : {})
-          : await client.documents.update(id, body);
-        const queued = (pending as { current: Patch | null }).current;
-        adoptServer(doc, { ...patch, ...queued, ...recovery.current.conflict });
-        rebases.current = 0;
-        if (ownPatch.current) {
-          if (queued?.title === undefined) delete ownPatch.current.title;
-          if (queued?.contentJson === undefined) delete ownPatch.current.contentJson;
-        }
-        persist();
-        setError(null);
-        // Keeps the sidebar's copy of the version current (renames from there send it).
-        announceDocumentChange(doc);
-        callbacks.current.onSaved?.(doc, patch);
-        if (pending.current) sendNext = true;
-        else finishRecovery(doc, 'saved');
-      } catch (err) {
-        const server = staleDocument(err);
-        const retryBase = { ...sentBase };
-        const queued = (pending as { current: Patch | null }).current;
-        if (server) {
-          for (const field of draftFields) {
-            const entry = recovery.current.sources[field];
-            if (patch[field] === undefined || !entry || ownPatch.current?.[field] !== undefined)
-              continue;
-            const result = classifyField(field, entry.draft, server, server.version);
-            if (result === 'retry') {
-              Object.assign(retryBase, { [field]: entry.draft.base[field] });
-            } else {
-              if (result === 'conflict')
-                Object.assign(recovery.current.conflict, { [field]: patch[field] });
-              delete patch[field];
-              if (result === 'saved') delete recovery.current.sources[field];
+      const run = (async () => {
+        try {
+          const doc = save
+            ? await save(id, body, keepalive ? { keepalive: true } : {})
+            : await client.documents.update(id, body);
+          const queued = (pending as { current: Patch | null }).current;
+          adoptServer(doc, { ...patch, ...queued, ...recovery.current.conflict });
+          rebases.current = 0;
+          if (ownPatch.current) {
+            if (queued?.title === undefined) delete ownPatch.current.title;
+            if (queued?.contentJson === undefined) delete ownPatch.current.contentJson;
+          }
+          persist();
+          setError(null);
+          // Keeps the sidebar's copy of the version current (renames from there send it).
+          announceDocumentChange(doc);
+          callbacks.current.onSaved?.(doc, patch);
+          if (pending.current) sendNext = true;
+          else finishRecovery(doc, 'saved');
+        } catch (err) {
+          const server = staleDocument(err);
+          const retryBase = { ...sentBase };
+          const queued = (pending as { current: Patch | null }).current;
+          if (server) {
+            for (const field of draftFields) {
+              const entry = recovery.current.sources[field];
+              if (patch[field] === undefined || !entry || ownPatch.current?.[field] !== undefined)
+                continue;
+              const result = classifyField(field, entry.draft, server, server.version);
+              if (result === 'retry') {
+                Object.assign(retryBase, { [field]: entry.draft.base[field] });
+              } else {
+                if (result === 'conflict')
+                  Object.assign(recovery.current.conflict, { [field]: patch[field] });
+                delete patch[field];
+                if (result === 'saved') delete recovery.current.sources[field];
+              }
+            }
+            prepareRecoveredConflict(recovery.current.conflict);
+          }
+          if (patch.title === undefined && patch.contentJson === undefined && !queued) {
+            if (server) adoptServer(server, recovery.current.conflict);
+            finishRecovery(server ?? serverDocument.current, 'idle');
+            setError(null);
+          } else if (
+            server &&
+            rebases.current < MAX_REBASES &&
+            canRebase({ ...patch, ...queued }, retryBase, server)
+          ) {
+            keepUnsaved(pending, patch);
+            rebases.current += 1;
+            adoptServer(server, { ...patch, ...queued, ...recovery.current.conflict });
+            persist();
+            sendNext = true;
+          } else if (isApiError(err, 'stale_version')) {
+            const unsaved = keepUnsaved(pending, { ...patch, ...recovery.current.conflict });
+            stopped.current = true;
+            setConflict({ local: { ...sentBase, ...unsaved }, remote: server ?? null });
+            setError(null);
+            setState('conflict');
+          } else {
+            keepUnsaved(pending, patch);
+            // Keep the edits and retry transient failures while the editor is open.
+            setState('error');
+            setError(err instanceof Error ? err.message : 'Couldn’t save.');
+            const transient = isApiError(err) && (err.status === 0 || err.status >= 500);
+            if (transient && !unmounted.current) {
+              timer.current = setTimeout(() => void again.current(), RETRY_MS);
             }
           }
-          prepareRecoveredConflict(recovery.current.conflict);
         }
-        if (patch.title === undefined && patch.contentJson === undefined && !queued) {
-          if (server) adoptServer(server, recovery.current.conflict);
-          finishRecovery(server ?? serverDocument.current, 'idle');
-          setError(null);
-        } else if (
-          server &&
-          rebases.current < MAX_REBASES &&
-          canRebase({ ...patch, ...queued }, retryBase, server)
-        ) {
-          keepUnsaved(pending, patch);
-          rebases.current += 1;
-          adoptServer(server, { ...patch, ...queued, ...recovery.current.conflict });
-          persist();
-          sendNext = true;
-        } else if (isApiError(err, 'stale_version')) {
-          const unsaved = keepUnsaved(pending, { ...patch, ...recovery.current.conflict });
-          stopped.current = true;
-          setConflict({ local: { ...sentBase, ...unsaved }, remote: server ?? null });
-          setError(null);
-          setState('conflict');
-        } else {
-          keepUnsaved(pending, patch);
-          // Keep the edits and retry transient failures while the editor is open.
-          setState('error');
-          setError(err instanceof Error ? err.message : 'Couldn’t save.');
-          const transient = isApiError(err) && (err.status === 0 || err.status >= 500);
-          if (transient && !unmounted.current) {
-            timer.current = setTimeout(() => void again.current(), RETRY_MS);
-          }
-        }
+      })();
+      inFlight.current = { patch, run };
+      try {
+        await run;
       } finally {
         inFlight.current = null;
       }
@@ -449,7 +456,7 @@ export function useAutosave({
       if (stopped.current || detail.id !== id || detail.version <= versionRef.current) return;
       versionRef.current = detail.version;
       base.current = { ...base.current, title: detail.title };
-      if (pending.current?.title === undefined && inFlight.current?.title === undefined) {
+      if (pending.current?.title === undefined && inFlight.current?.patch.title === undefined) {
         callbacks.current.onExternalChange?.(detail);
       }
     };
@@ -485,22 +492,22 @@ export function useAutosave({
    * enhancing). `false` if edits are still unsaved after a few attempts or saving stopped (conflict).
    */
   const settle = useCallback(async (): Promise<boolean> => {
-    for (let attempt = 0; attempt < 30; attempt++) {
+    for (let attempt = 0; attempt < 10; attempt++) {
       if (stopped.current) return false;
       if (!pending.current && !inFlight.current) return true;
-      if (!inFlight.current) {
+      if (inFlight.current) {
+        await inFlight.current.run;
+      } else {
         await flush();
         if (pending.current && !inFlight.current) return false; // the save failed; edits kept
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 100));
       }
     }
     return false;
   }, [flush]);
 
-  useEffect(
-    () =>
-      registerNavigationGuard?.(async () => {
+  useEffect(() => {
+    if (registerNavigationGuard) {
+      const confirm = async () => {
         if (!pending.current && !inFlight.current) return true;
         let timeout: ReturnType<typeof setTimeout> | undefined;
         try {
@@ -514,9 +521,25 @@ export function useAutosave({
         } finally {
           clearTimeout(timeout);
         }
-      }),
-    [registerNavigationGuard, settle],
-  );
+      };
+      const unregisterNavigation = registerNavigationGuard(confirm);
+      const unregisterWorkspace = registerBeforeWorkspaceLeave(confirm);
+      return () => {
+        unregisterNavigation();
+        unregisterWorkspace();
+      };
+    }
+    return registerBeforeWorkspaceLeave(async () => {
+      if (!pending.current && !inFlight.current) return true;
+      const ok = await settle();
+      if (!ok) {
+        toast.error(
+          'Your latest edits aren’t saved yet. Save or reload before switching workspaces.',
+        );
+      }
+      return ok;
+    });
+  }, [registerNavigationGuard, settle]);
 
   /** Takes over a version the server wrote itself (e.g. the enhanced body), as the base for later saves. */
   const adopt = useCallback((doc: { version: number; contentJson: JSONContent }) => {

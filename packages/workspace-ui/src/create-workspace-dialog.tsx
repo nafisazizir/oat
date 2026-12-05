@@ -16,6 +16,7 @@ import { useState, useTransition } from 'react';
 import { toast } from 'sonner';
 
 import { useWorkspaceHost } from './host';
+import { prepareWorkspaceLeave } from './switch-workspace';
 
 /** Minimal "new workspace" dialog: a name, then switch to it. */
 export function CreateWorkspaceDialog({
@@ -44,12 +45,15 @@ export function CreateWorkspaceDialog({
             event.preventDefault();
             const name = String(new FormData(event.currentTarget).get('name') ?? '');
             startTransition(async () => {
+              if (!(await prepareWorkspaceLeave())) return;
               try {
                 await host.client.workspaces.create({ name });
               } catch (error) {
                 setError(error instanceof Error ? error.message : 'Couldn’t create the workspace.');
                 return;
               }
+              if (host.confirmNavigation) host.navigate({ view: 'home' }, { confirmed: true });
+              else host.navigate({ view: 'home' });
               host.refresh();
               setError(null);
               onOpenChange(false);
