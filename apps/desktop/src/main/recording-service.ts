@@ -7,7 +7,7 @@
  *        │ frames + events
  *        ▼
  *   RecordingController ──► RecordingArchive  → <userData>/audio/<meeting>/{mic,system}[.n].opus (D-10/24)
- *        │              └─► SttPipe → SttStream per source (DeepgramProvider; mock in dev)  (D-17)
+ *        │              └─► SttPipe → SttStream per source (GatewaySttProvider; mock in dev)  (D-17)
  *        │                              │ segments (recording clock)
  *        ▼                              ▼
  *   RecordingSnapshot (throttled)   TranscriptBuffer (meeting clock, batched)  → windows

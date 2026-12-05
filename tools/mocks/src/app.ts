@@ -42,8 +42,12 @@ function redactHeaders(headers: Headers): Record<string, string> {
     } else if (key === 'x-api-key' || key === 'api-key' || key === 'cookie') {
       out[key] = '[redacted]';
     } else if (key === 'sec-websocket-protocol' && /^\s*(token|bearer)\s*,/i.test(value)) {
-      // Deepgram-style subprotocol auth (`token, <key>` / `bearer, <jwt>`) carries a credential.
       out[key] = `${value.split(',')[0]!.trim()}, [redacted]`;
+    } else if (key === 'sec-websocket-protocol') {
+      out[key] = value
+        .split(',')
+        .map((part) => (part.trim().startsWith('ai-gateway-auth.') ? '[redacted]' : part.trim()))
+        .join(', ');
     } else {
       out[key] = value;
     }
@@ -85,7 +89,9 @@ export function createApp(options: CreateAppOptions = {}): MocksApp {
     // bodies as a size only.
     const bytes = hasBody ? new Uint8Array(await c.req.arrayBuffer()) : new Uint8Array(0);
     const type = c.req.header('content-type') ?? '';
-    const binary = /^(audio|video|image)\/|octet-stream/i.test(type);
+    const binary =
+      /^(audio|video|image)\/|octet-stream/i.test(type) ||
+      c.req.path === '/stt/transcription-model';
     const text = binary
       ? bytes.length
         ? `<${bytes.length} bytes ${type}>`
@@ -96,7 +102,10 @@ export function createApp(options: CreateAppOptions = {}): MocksApp {
       at: new Date().toISOString(),
       method: c.req.method,
       path,
-      provider: path.split('/')[1] ?? '',
+      provider:
+        path === '/v1/realtime/client-secrets' && byName.has('stt')
+          ? 'stt'
+          : (path.split('/')[1] ?? ''),
       query: c.req.query(),
       headers: redactHeaders(c.req.raw.headers),
       body: hasBody && text !== '' ? text.slice(0, MAX_BODY_CHARS) : null,
@@ -144,6 +153,15 @@ export function createApp(options: CreateAppOptions = {}): MocksApp {
   });
 
   for (const p of providers) app.route(`/${p.name}`, p.app);
+  const stt = byName.get('stt');
+  if (stt)
+    app.post('/v1/realtime/client-secrets', async (c) =>
+      stt.app.request('/client-secrets', {
+        method: 'POST',
+        headers: c.req.raw.headers,
+        body: await c.req.arrayBuffer(),
+      }),
+    );
 
   app.notFound((c) => c.json({ error: 'not_found', method: c.req.method, path: c.req.path }, 404));
   app.onError((err, c) => {

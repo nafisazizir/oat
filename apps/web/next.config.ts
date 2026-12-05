@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { resolveDeepgramEndpoints } from '@oat/stt/deepgram-config';
 import type { NextConfig } from 'next';
 import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
 
@@ -41,12 +40,20 @@ function originOf(value: string | undefined, protocols: string[]): string | unde
 
 function securityHeaders(dev: boolean) {
   const localMocks = dev || process.env.OAT_LOCAL_MOCKS === '1';
-  const { listenUrl } = resolveDeepgramEndpoints(process.env);
   const stt = new Set([
-    'wss://api.deepgram.com',
-    ...(!localMocks && !process.env.DEEPGRAM_BASE_URL
-      ? []
-      : [originOf(listenUrl, localMocks ? ['ws:', 'wss:'] : ['wss:'])]),
+    'wss://ai-gateway.vercel.sh',
+    originOf(
+      process.env.AI_GATEWAY_BASE_URL?.trim().replace(/^http/, 'ws'),
+      localMocks ? ['ws:', 'wss:'] : ['wss:'],
+    ),
+    ...(localMocks
+      ? [
+          originOf((process.env.MOCKS_URL || 'http://localhost:14010').replace(/^http/, 'ws'), [
+            'ws:',
+            'wss:',
+          ]),
+        ]
+      : []),
   ]);
   const formTargets = new Set([
     'https://accounts.google.com',

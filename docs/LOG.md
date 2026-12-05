@@ -495,9 +495,15 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Hosted integration and web E2E gates](tasks/ci-full-test-gates.md) · Kept the fast jobs
   and added migration/integration and two web Playwright shards, each backed by the test Compose stack.
   Hosted verification is tracked in the task file.
+- 2026-12-05 · [Settings load failure copy](tasks/settings-load-error.md) · Reproduced raw 503
+  copy in Settings Profile. The shared alert now explains the failed load in plain language;
+  Chromium verified that Try again loads the form once the request recovers.
 - 2026-12-05 · [Dock Stop](tasks/dock-stop.md) · A recording note with the transcript closed showed
   only the waveform and Pause, so Stop was absent from the page. Web and desktop now show Stop in the
   dock group while the transcript is closed; the open transcript still keeps Stop in its footer.
+- 2026-12-05 · [STT Gateway migration](tasks/stt-ai-gateway.md) · D-44: live transcription and archive backfill moved to AI Gateway; verification tracked in the task file.
+- 2026-12-05 · [STT Gateway review](tasks/stt-ai-gateway.md) · Kept replay-loss warnings visible, preserved timed finals after untimed ones, and added per-account STT request limits.
+- 2026-12-05 · [STT Gateway staging smoke](tasks/stt-ai-gateway.md) · Verified batch with OIDC and realtime with a scoped key; production startup now requires the key for realtime grants.
 - 2026-12-05 · [Browser shortcut hints](tasks/platform-shortcut-hints.md) · The web label regressions
   went from two failures to three passing platform cases. Signed-in Linux Chromium runs captured the
   before and after sidebar and verified Ctrl+K and Ctrl+, still open the intended views.

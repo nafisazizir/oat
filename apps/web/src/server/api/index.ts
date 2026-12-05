@@ -14,6 +14,7 @@ import { createMeetingApi } from '../meeting';
 import type { NotionDeps } from '../notion';
 import { createProfileApi, profileKeyterms } from '../profile';
 import { createSttTokenRoute } from '../stt-token';
+import { createSttTranscribeRoute } from '../stt-transcribe';
 import { createApi } from './handlers';
 import { createNotionApi } from './notion';
 import type { ApiDeps } from './route';
@@ -71,7 +72,15 @@ export const sttToken = createSttTokenRoute({
   getSession: apiDeps.getSession,
   allowedOrigins: apiDeps.allowedOrigins,
   env: () => process.env,
+  rateLimiter: apiRateLimiter,
   keyterms: (userId) => profileKeyterms(getDb(), userId),
+});
+
+export const sttTranscribe = createSttTranscribeRoute({
+  getSession: apiDeps.getSession,
+  allowedOrigins: apiDeps.allowedOrigins,
+  env: () => process.env,
+  rateLimiter: apiRateLimiter,
 });
 
 /** "About me" (4.6). */
