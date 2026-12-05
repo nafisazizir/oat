@@ -2,6 +2,9 @@
 
 - [x] Web production startup config and site-wide security headers. [task](tasks/web-prod-config.md)
 
+- [ ] Launch scout Finding 4: Tasks fetch failures must show an error and retry without carrying
+  across results from other queries. [task](tasks/tasks-fetch-error.md)
+
 - [ ] Human-requested compact Enhanced dropdown rows on web and desktop. Web focused E2E is green
   after fixing the history-restore toast; native desktop verification still needs a Mac.
   [task](tasks/enhanced-menu-sm.md)
