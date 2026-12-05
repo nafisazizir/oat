@@ -106,6 +106,8 @@ export type ApiErrorBody = {
   document?: DocumentDetail;
   /** Seconds to wait, on a 429. */
   retryAfter?: number;
+  /** Failing input field path, on a 400 validation error. */
+  field?: string;
 };
 
 export type ApiErrorCode =
