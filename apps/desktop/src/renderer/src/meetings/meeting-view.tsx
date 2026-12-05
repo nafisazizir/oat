@@ -51,6 +51,7 @@ import { Skeleton } from '@oat/ui/components/skeleton';
 import { Spinner } from '@oat/ui/components/spinner';
 import { IconAlertCircle, IconNotes } from '@tabler/icons-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
 import { createPortal } from 'react-dom';
 
@@ -416,7 +417,17 @@ function NoteBody({
   useEffect(() => {
     const unregister = registerFlush(() => autosave.flush());
     const unregisterLeave = registerBeforeWorkspaceLeave(async () => {
-      await autosave.flush();
+      if (!autosave.dirty) return true;
+      for (let attempt = 0; attempt < 5 && autosave.dirty; attempt++) {
+        await autosave.flush();
+        if (autosave.state === 'error') break;
+      }
+      if (autosave.dirty) {
+        toast.error(
+          'Your latest edits aren’t saved yet. Save or reload before switching workspaces.',
+        );
+        return false;
+      }
       return true;
     });
     return () => {
