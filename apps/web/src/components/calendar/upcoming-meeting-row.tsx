@@ -167,7 +167,7 @@ export function UpcomingMeetingDays({
   const isClient = useHydrated();
   const router = useRouter();
   const nowMs = useUpcomingClock(meetings, isClient);
-  const refreshedEndedIds = useRef<Set<string>>(new Set());
+  const refreshedEndedKeys = useRef<Set<string>>(new Set());
 
   const activeMeetings = isClient
     ? meetings.filter((meeting) => isMeetingActive(meeting, nowMs))
@@ -175,12 +175,12 @@ export function UpcomingMeetingDays({
 
   useEffect(() => {
     if (!isClient) return;
-    const endedIds = meetings
+    const endedKeys = meetings
       .filter((meeting) => !isMeetingActive(meeting, nowMs))
-      .map((meeting) => meeting.id);
-    const unseen = endedIds.filter((id) => !refreshedEndedIds.current.has(id));
+      .map((meeting) => `${meeting.id}:${meeting.end}`);
+    const unseen = endedKeys.filter((key) => !refreshedEndedKeys.current.has(key));
     if (unseen.length === 0) return;
-    for (const id of unseen) refreshedEndedIds.current.add(id);
+    for (const key of unseen) refreshedEndedKeys.current.add(key);
     router.refresh();
   }, [isClient, meetings, nowMs, router]);
 
