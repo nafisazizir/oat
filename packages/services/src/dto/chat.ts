@@ -90,5 +90,5 @@ export type ChatSendInput = {
   messages: (Pick<ChatUIMessage, 'role' | 'parts'> & { id?: string })[];
   timeZone?: string;
 };
-export type ChatThreadList = { threads: ChatThreadSummary[] };
-export type ChatThreadsQuery = { workspaceId: string; documentId?: string };
+export type ChatThreadList = { threads: ChatThreadSummary[]; nextCursor: string | null };
+export type ChatThreadsQuery = { workspaceId: string; documentId?: string; cursor?: string };

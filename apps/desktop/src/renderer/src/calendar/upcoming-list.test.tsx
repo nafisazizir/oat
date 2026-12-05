@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { CalendarSnapshot } from '@oat/core/bridge';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { UpcomingList } from './upcoming-list';
 
@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({ navigate: vi.fn(), call: vi.fn() }));
 vi.mock('@oat/workspace-ui', () => ({ useWorkspaceHost: () => ({ navigate: mocks.navigate }) }));
 vi.mock('../bridge.ts', () => ({ call: mocks.call, BridgeCallError: class extends Error {} }));
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   vi.clearAllMocks();
 });
@@ -99,4 +100,51 @@ it('lists meetings under their day, each with its time range', () => {
   expect(screen.getAllByTestId('coming-up-day')).toHaveLength(1);
   expect(screen.getByTestId('upcoming-event').textContent).toMatch(/Design review\d+:00 – \d+:30/);
   expect(screen.queryByTestId('upcoming-empty')).toBeNull();
+});
+
+it('advances a meeting from upcoming to Now to ended as the clock moves', () => {
+  vi.useFakeTimers();
+  const t0 = new Date('2026-12-07T09:59:50.000Z');
+  vi.setSystemTime(t0);
+  const start = new Date(t0.getTime() + 10_000);
+  const end = new Date(t0.getTime() + 25_000);
+
+  render(
+    <UpcomingList
+      snapshot={{
+        ...snapshot,
+        eventkit: 'full_access',
+        events: [
+          {
+            id: 'e-live',
+            source: 'eventkit',
+            title: 'Standup',
+            start: start.toISOString(),
+            end: end.toISOString(),
+            calendarTitle: 'Work',
+            calendarColor: null,
+            others: 2,
+            conferenceUrl: null,
+            conferenceProvider: null,
+            documentId: null,
+          },
+        ],
+      }}
+      onOpen={vi.fn()}
+    />,
+  );
+
+  expect(screen.getByTestId('upcoming-event-title').textContent).toBe('Standup');
+  expect(screen.queryByText('Now')).toBeNull();
+
+  act(() => {
+    vi.advanceTimersByTime(10_000);
+  });
+  expect(screen.getByText('Now')).toBeDefined();
+
+  act(() => {
+    vi.advanceTimersByTime(15_000);
+  });
+  expect(screen.queryByTestId('upcoming-event')).toBeNull();
+  expect(screen.getByTestId('upcoming-empty').textContent).toContain('Nothing coming up');
 });

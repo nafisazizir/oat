@@ -17,6 +17,7 @@ import { Item, ItemContent, ItemDescription, ItemTitle } from '@oat/ui/component
 import { Kbd, KbdGroup } from '@oat/ui/components/kbd';
 import { useShortcutModifier } from '@oat/ui/hooks/use-app-shortcut';
 import { Skeleton } from '@oat/ui/components/skeleton';
+import { Spinner } from '@oat/ui/components/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@oat/ui/components/tooltip';
 import {
   IconAlertCircle,
@@ -34,6 +35,7 @@ import { TargetLink, useFeatureUi } from './provider';
 import type {
   ChatScope,
   ChatSources,
+  ChatThreadList,
   ChatThreadSummary,
   ChatUIMessage,
 } from '@oat/services/dto/chat';
@@ -53,6 +55,9 @@ type Active =
     }
   | { state: 'loading'; key: string }
   | { state: 'error'; key: string; message: string };
+
+type History = ChatThreadList & { workspaceId: string; documentId?: string; loadedMore?: true };
+type ThreadPagination = { loadingMore: boolean; loadMore?: () => void };
 
 const NOTE_SUGGESTIONS = [
   'Summarize this meeting in five bullets',
@@ -88,12 +93,16 @@ export function AssistantChat({
   selectedThreadId,
   onThreadChange,
 }: AssistantChatProps) {
-  const { client, navigate } = useFeatureUi();
+  const { client, navigate, notify } = useFeatureUi();
   const shortcutModifier = useShortcutModifier();
   const listRequest = useRef<AbortController | null>(null);
   const [threadError, setThreadError] = useState<string | null>(null);
   const documentId = scope.kind === 'document' ? scope.documentId : undefined;
-  const [threads, setThreads] = useState<ChatThreadSummary[] | null>(null);
+  const [history, setHistory] = useState<History | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const currentHistory =
+    history?.workspaceId === workspaceId && history.documentId === documentId ? history : null;
+  const threads = currentHistory?.threads ?? null;
   const [busy, setBusy] = useState(false);
   const counter = useRef(0);
   const [active, setActive] = useState<Active>(() =>
@@ -115,31 +124,85 @@ export function AssistantChat({
     }
   }
 
-  const loadThreads = useCallback(() => {
-    listRequest.current?.abort();
-    const controller = new AbortController();
-    listRequest.current = controller;
-    const { signal } = controller;
-    return client.chat
-      .threads({ workspaceId, ...(documentId ? { documentId } : {}) }, { signal })
-      .then(
-        (result) => {
-          if (signal.aborted) return;
-          setThreads(result.threads);
-          setThreadError(null);
-        },
-        (error) => {
-          if (signal.aborted) return;
-          setThreads((current) => current ?? []);
-          setThreadError(describeChatError(error).message);
-        },
-      );
-  }, [client, workspaceId, documentId]);
+  const loadThreads = useCallback(
+    (cursor?: string, unavailableId?: string) => {
+      listRequest.current?.abort();
+      const controller = new AbortController();
+      listRequest.current = controller;
+      const { signal } = controller;
+      const scope = { workspaceId, ...(documentId ? { documentId } : {}) };
+      return client.chat
+        .threads(cursor ? { ...scope, cursor } : scope, { signal })
+        .then(
+          (result) => {
+            if (signal.aborted) return;
+            setHistory((current) => {
+              if (current?.workspaceId !== workspaceId || current.documentId !== documentId)
+                return { ...scope, ...result };
+              if (!cursor) {
+                if (!current.loadedMore) return { ...scope, ...result };
+                const freshIds = new Set(result.threads.map(({ id }) => id));
+                const older = current.threads.filter(
+                  ({ id }) => id !== unavailableId && !freshIds.has(id),
+                );
+                return older.length
+                  ? { ...current, threads: [...result.threads, ...older] }
+                  : { ...scope, ...result };
+              }
+              const ids = new Set(current.threads.map(({ id }) => id));
+              return {
+                ...scope,
+                threads: [...current.threads, ...result.threads.filter(({ id }) => !ids.has(id))],
+                nextCursor: result.nextCursor,
+                loadedMore: true,
+              };
+            });
+            setThreadError(null);
+          },
+          (error) => {
+            if (signal.aborted) return;
+            if (cursor) {
+              notify.error('Couldn’t load more conversations.');
+            } else {
+              setHistory((current) =>
+                current?.workspaceId === workspaceId && current.documentId === documentId
+                  ? current
+                  : { ...scope, threads: [], nextCursor: null },
+              );
+              setThreadError(describeChatError(error).message);
+            }
+          },
+        )
+        .finally(() => {
+          if (listRequest.current === controller) {
+            listRequest.current = null;
+            setLoadingMore(false);
+          }
+        });
+    },
+    [client, workspaceId, documentId, notify],
+  );
 
   useEffect(() => {
     void loadThreads();
-    return () => listRequest.current?.abort();
+    return () => {
+      listRequest.current?.abort();
+      listRequest.current = null;
+    };
   }, [loadThreads]);
+  const nextCursor = currentHistory?.nextCursor;
+  const pagination: ThreadPagination = {
+    loadingMore,
+    ...(nextCursor
+      ? {
+          loadMore: () => {
+            if (listRequest.current) return;
+            setLoadingMore(true);
+            void loadThreads(nextCursor);
+          },
+        }
+      : {}),
+  };
 
   const newChat = useCallback(() => {
     onThreadChange?.(null);
@@ -193,7 +256,7 @@ export function AssistantChat({
             ? 'This conversation is no longer available.'
             : describeChatError(error).message,
         });
-        if (isApiError(error, 'not_found')) void loadThreads();
+        if (isApiError(error, 'not_found')) void loadThreads(undefined, id);
       },
     );
     return () => controller.abort();
@@ -302,7 +365,12 @@ export function AssistantChat({
       <div className="flex min-h-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-1 border-b border-gray-alpha-400 ps-4 pe-2">
           <h2 className="flex-1 truncate text-heading-14">Assistant</h2>
-          <ThreadMenu threads={threads} activeId={activeThreadId} onPick={pickThread} />
+          <ThreadMenu
+            threads={threads}
+            activeId={activeThreadId}
+            onPick={pickThread}
+            {...pagination}
+          />
           {layout === 'dock' && (
             <Button
               variant="ghost"
@@ -370,11 +438,21 @@ export function AssistantChat({
           New chat
         </Button>
         {listError}
-        <ThreadList threads={threads} activeId={activeThreadId} onPick={pickThread} />
+        <ThreadList
+          threads={threads}
+          activeId={activeThreadId}
+          onPick={pickThread}
+          {...pagination}
+        />
       </nav>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-2 border-b border-gray-alpha-400 px-4 py-2 md:hidden">
-          <ThreadMenu threads={threads} activeId={activeThreadId} onPick={pickThread} />
+          <ThreadMenu
+            threads={threads}
+            activeId={activeThreadId}
+            onPick={pickThread}
+            {...pagination}
+          />
           <Button variant="ghost" size="sm" onClick={newChat}>
             <IconPlus data-icon="inline-start" />
             New chat
@@ -390,11 +468,13 @@ function ThreadList({
   threads,
   activeId,
   onPick,
+  loadingMore,
+  loadMore,
 }: {
   threads: ChatThreadSummary[] | null;
   activeId: string | null;
   onPick: (id: string) => void;
-}) {
+} & ThreadPagination) {
   if (threads === null) {
     return (
       <div className="flex flex-col gap-0.5" role="status" aria-label="Loading conversations">
@@ -441,6 +521,14 @@ function ThreadList({
           </Item>
         </li>
       ))}
+      {loadMore && (
+        <li className="px-2.5 pt-2">
+          <Button variant="outline" size="sm" disabled={loadingMore} onClick={loadMore}>
+            {loadingMore && <Spinner data-icon="inline-start" />}
+            Load more
+          </Button>
+        </li>
+      )}
     </ul>
   );
 }
@@ -449,11 +537,13 @@ function ThreadMenu({
   threads,
   activeId,
   onPick,
+  loadingMore,
+  loadMore,
 }: {
   threads: ChatThreadSummary[] | null;
   activeId: string | null;
   onPick: (id: string) => void;
-}) {
+} & ThreadPagination) {
   return (
     <DropdownMenu size="sm">
       <Tooltip>
@@ -490,6 +580,12 @@ function ThreadMenu({
                 </span>
               </DropdownMenuItem>
             ))
+          )}
+          {loadMore && (
+            <DropdownMenuItem closeOnClick={false} disabled={loadingMore} onClick={loadMore}>
+              {loadingMore && <Spinner />}
+              Load more
+            </DropdownMenuItem>
           )}
         </DropdownMenuGroup>
       </DropdownMenuContent>

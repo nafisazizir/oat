@@ -5,10 +5,15 @@ import { Button } from '@oat/ui/components/button';
 import { Spinner } from '@oat/ui/components/spinner';
 import { IconNotes, IconVideo } from '@tabler/icons-react';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { ComingUpDay, startOfDay } from '@oat/workspace-ui/coming-up';
+import {
+  isMeetingActive,
+  isMeetingInProgress,
+  useUpcomingClock,
+} from '@oat/workspace-ui/coming-up-clock';
 import { useShellData } from '@oat/workspace-ui/shell-data';
 import { ApiRequestError, request } from '@/lib/api-client';
 import { useHydrated } from '@/lib/use-hydrated';
@@ -61,7 +66,13 @@ function useStartNotes(eventId: string) {
   return { start, pending, canCreate };
 }
 
-export function UpcomingMeetingRow({ meeting }: { meeting: UpcomingMeetingView }) {
+export function UpcomingMeetingRow({
+  meeting,
+  inProgress = meeting.inProgress,
+}: {
+  meeting: UpcomingMeetingView;
+  inProgress?: boolean;
+}) {
   // False while hydrating: times are formatted in the viewer's own zone, on the client only.
   const isClient = useHydrated();
   const notes = useStartNotes(meeting.id);
@@ -91,7 +102,7 @@ export function UpcomingMeetingRow({ meeting }: { meeting: UpcomingMeetingView }
           >
             {meeting.title || 'Untitled event'}
           </span>
-          {meeting.inProgress && <Badge variant="secondary">Now</Badge>}
+          {inProgress && <Badge variant="secondary">Now</Badge>}
         </div>
         <span className="flex min-w-0 items-center gap-1 text-copy-13 text-gray-900">
           <time dateTime={meeting.start} className="shrink-0 whitespace-nowrap tabular-nums">
@@ -146,22 +157,51 @@ export function UpcomingMeetingRow({ meeting }: { meeting: UpcomingMeetingView }
  * The meetings as a row per day. Days are the viewer's own (local dates), so they're only known on the
  * client: until hydration everything sits in one row with the date column left blank.
  */
-export function UpcomingMeetingDays({ meetings }: { meetings: UpcomingMeetingView[] }) {
+export function UpcomingMeetingDays({
+  meetings,
+  empty,
+}: {
+  meetings: UpcomingMeetingView[];
+  empty?: ReactNode;
+}) {
   const isClient = useHydrated();
+  const router = useRouter();
+  const nowMs = useUpcomingClock(meetings, isClient);
+  const refreshedEndedKeys = useRef<Set<string>>(new Set());
+
+  const activeMeetings = isClient
+    ? meetings.filter((meeting) => isMeetingActive(meeting, nowMs))
+    : meetings;
+
+  useEffect(() => {
+    if (!isClient) return;
+    const endedKeys = meetings
+      .filter((meeting) => !isMeetingActive(meeting, nowMs))
+      .map((meeting) => `${meeting.id}:${meeting.end}`);
+    const unseen = endedKeys.filter((key) => !refreshedEndedKeys.current.has(key));
+    if (unseen.length === 0) return;
+    for (const key of unseen) refreshedEndedKeys.current.add(key);
+    router.refresh();
+  }, [isClient, meetings, nowMs, router]);
+
   const list = (items: UpcomingMeetingView[]) => (
     <ul className="flex flex-col gap-px" data-testid="upcoming-meetings">
       {items.map((meeting) => (
         <li key={meeting.id}>
-          <UpcomingMeetingRow meeting={meeting} />
+          <UpcomingMeetingRow
+            meeting={meeting}
+            inProgress={isClient ? isMeetingInProgress(meeting, nowMs) : meeting.inProgress}
+          />
         </li>
       ))}
     </ul>
   );
   if (!isClient) return <ComingUpDay date={null}>{list(meetings)}</ComingUpDay>;
+  if (activeMeetings.length === 0) return <>{empty ?? null}</>;
 
-  const today = startOfDay(new Date()).getTime();
+  const today = startOfDay(new Date(nowMs)).getTime();
   const days = new Map<number, UpcomingMeetingView[]>();
-  for (const meeting of meetings) {
+  for (const meeting of activeMeetings) {
     // In progress since yesterday still belongs to today.
     const day = Math.max(today, startOfDay(new Date(meeting.start)).getTime());
     days.set(day, [...(days.get(day) ?? []), meeting]);
@@ -179,11 +219,14 @@ export function UpcomingMeetingDays({ meetings }: { meetings: UpcomingMeetingVie
   ));
 }
 
+const NO_MEETINGS: readonly { start: string; end: string }[] = [];
+
 /** Today's row (the viewer's today, so dated on the client) around a notice. */
-export function UpcomingToday({ children }: { children: React.ReactNode }) {
+export function UpcomingToday({ children }: { children: ReactNode }) {
   const isClient = useHydrated();
+  const nowMs = useUpcomingClock(NO_MEETINGS, isClient);
   return (
-    <ComingUpDay date={isClient ? startOfDay(new Date()) : null} today relative="Today">
+    <ComingUpDay date={isClient ? startOfDay(new Date(nowMs)) : null} today relative="Today">
       {children}
     </ComingUpDay>
   );
