@@ -83,6 +83,7 @@ function Detail({
           mode="edit"
           workspaceId={template.workspaceId!}
           templateId={template.id}
+          updatedAt={template.updatedAt}
           initial={{
             name: template.name,
             instructions: template.instructions,
