@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { createOatClient, type OatRequest, type OatTransport } from '@oat/client';
+import { createOatClient, OatApiError, type OatRequest, type OatTransport } from '@oat/client';
 import type { DocumentDetail, DocumentSharing, FolderSummary } from '@oat/services/dto/api-types';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -43,6 +43,23 @@ const doc: DocumentDetail = {
   access: { edit: true, delete: true },
   contentJson: content,
 };
+const remote: DocumentDetail = {
+  ...doc,
+  title: 'Remote title',
+  version: 2,
+  contentJson: {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        attrs: { id: 'remote-block' },
+        content: [{ type: 'text', text: 'Remote body' }],
+      },
+    ],
+  },
+};
+const stale = (document?: DocumentDetail) =>
+  new OatApiError(409, 'stale_version', 'Changed elsewhere', { document });
 const folder: FolderSummary = {
   id: 'f',
   workspaceId: 'w',
@@ -102,8 +119,8 @@ function fake(
           status: 403,
           json: async () => ({ error: { code: 'forbidden', message: 'Save denied' } }),
         };
-      if (mode === 'conflict' || (mode === 'rebase' && updates === 1)) {
-        current = { ...doc, version: 2, title: mode === 'conflict' ? 'Remote title' : doc.title };
+      if ((mode === 'conflict' || mode === 'rebase') && updates === 1) {
+        current = mode === 'conflict' ? remote : { ...doc, version: 2 };
         return {
           status: 409,
           json: async () => ({
@@ -240,36 +257,190 @@ describe('PageEditor', () => {
     expect(update.mock.calls[1]).toEqual(['doc', { baseVersion: 2, title: 'Local title' }]);
     expect(screen.getByTestId('save-status').dataset.state).toBe('saved');
   });
-  it('stops a conflicting save and reloads the server copy through the host client', async () => {
-    const { Wrapper, update } = fake('conflict');
+  it('checks edits queued during a request before rebasing the merged patch', async () => {
+    const { Wrapper, update } = fake();
+    let rejectRequest!: (reason: unknown) => void;
+    const request = new Promise<DocumentDetail>((_resolve, reject) => {
+      rejectRequest = reject;
+    });
+    update.mockReturnValueOnce(request);
+    render(<PageEditor document={doc} workspace={workspace} />, { wrapper: Wrapper });
+    const title = screen.getByRole('textbox', { name: 'Title' });
+    const note = await screen.findByRole('textbox', { name: 'Note' });
+    fireEvent.change(title, { target: { value: 'Local title' } });
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith('doc', { baseVersion: 1, title: 'Local title' }),
+    );
+    await userEvent.setup().type(note, 'Queued body ');
+    rejectRequest(stale({ ...remote, title: doc.title }));
+    expect(await screen.findByText('Not saved · Changed elsewhere')).toBeTruthy();
+    expect(update).toHaveBeenCalledTimes(1);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Compare versions' }));
+    expect(within(screen.getByTestId('compare-local')).getByText(/Queued body/)).toBeTruthy();
+    expect(within(screen.getByTestId('compare-remote')).getByText('Remote body')).toBeTruthy();
+  });
+
+  it('locks a conflicting note, compares and copies its edits, and keeps them against the reviewed version', async () => {
+    const { Wrapper, update, host } = fake('conflict');
+    const changedAgain = { ...remote, version: 3, title: 'New remote title' };
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText');
+    let state: ReturnType<typeof usePageEditor> | undefined;
+    render(
+      <PageEditor document={doc} workspace={workspace}>
+        <PageEditorSurface />
+        <Capture
+          onChange={(next) => {
+            state = next;
+          }}
+        />
+      </PageEditor>,
+      { wrapper: Wrapper },
+    );
+    const title = screen.getByRole('textbox', { name: 'Title' });
+    const body = await screen.findByRole('textbox', { name: 'Note' });
+    await waitFor(() => expect(state?.editorRef.current).toBeTruthy());
+    fireEvent.change(title, { target: { value: 'Local title' } });
+    act(() => {
+      state!.editorRef.current!.commands.setContent({
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            attrs: { id: 'local-block' },
+            content: [{ type: 'text', text: 'Local body', marks: [{ type: 'bold' }] }],
+          },
+        ],
+      });
+    });
+    expect(await screen.findByText('Not saved · Changed elsewhere')).toBeTruthy();
+    expect(screen.getByText(/Your edits aren’t saved/)).toBeTruthy();
+    expect(title).toHaveProperty('readOnly', true);
+    await waitFor(() => expect(body.getAttribute('contenteditable')).toBe('false'));
+    expect(update).toHaveBeenCalledTimes(1);
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Compare versions' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Compare versions' }));
+    expect(dialog.getByText('Your unsaved edits')).toBeTruthy();
+    expect(dialog.getByText('Latest saved version')).toBeTruthy();
+    expect(dialog.getByText('Local title')).toBeTruthy();
+    expect(dialog.getByText('Remote title')).toBeTruthy();
+    expect(dialog.getByText('**Local body**')).toBeTruthy();
+    expect(dialog.getByText('Remote body')).toBeTruthy();
+    await user.click(dialog.getByRole('button', { name: 'Copy my edits' }));
+    expect(writeText).toHaveBeenCalledWith('Local title\n\n**Local body**');
+    expect(await dialog.findByText('Copied')).toBeTruthy();
+    writeText.mockRestore();
+
+    update.mockRejectedValueOnce(stale(changedAgain));
+    await user.click(dialog.getByRole('button', { name: 'Keep my edits' }));
+    expect(update.mock.calls[1]).toEqual(['doc', { ...update.mock.calls[0]![1], baseVersion: 2 }]);
+    expect(await dialog.findByText('New remote title')).toBeTruthy();
+    expect(dialog.getByText('Local title')).toBeTruthy();
+    update.mockResolvedValueOnce({ ...doc, ...update.mock.calls[0]![1], version: 4 });
+    await user.click(dialog.getByRole('button', { name: 'Keep my edits' }));
+    expect(update.mock.calls[2]).toEqual(['doc', { ...update.mock.calls[0]![1], baseVersion: 3 }]);
+    expect(await screen.findByText('Saved')).toBeTruthy();
+    expect(title).toHaveProperty('readOnly', false);
+    expect(host.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards a conflicting draft only after loading the latest server version', async () => {
+    const { Wrapper, update, host } = fake('conflict');
+    const latest = { ...remote, title: 'Latest title', version: 3 };
+    vi.spyOn(host.client.documents, 'get').mockResolvedValue(latest);
     render(<PageEditor document={doc} workspace={workspace} />, { wrapper: Wrapper });
     fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
       target: { value: 'Local title' },
     });
-    expect(await screen.findByText('Changed elsewhere')).toBeTruthy();
+    expect(await screen.findByText('Not saved · Changed elsewhere')).toBeTruthy();
     expect(update).toHaveBeenCalledTimes(1);
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Reload' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Discard & use latest' }));
     await waitFor(() =>
       expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty(
         'value',
-        'Remote title',
+        'Latest title',
       ),
     );
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('readOnly', false);
+    const note = screen.getByRole('textbox', { name: 'Note' });
+    await waitFor(() => expect(note.getAttribute('contenteditable')).toBe('true'));
+    expect(note.textContent).toContain('Remote body');
     expect(screen.queryByTestId('save-status')).toBeNull();
-    expect(toast.dismiss).toHaveBeenCalledWith('conflict-doc');
+    expect(host.refresh).toHaveBeenCalledTimes(1);
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(false);
   });
-  it('reports a failed conflict reload', async () => {
+  it('starts a new undo history after discarding a conflicting body draft', async () => {
+    const { Wrapper, update } = fake('conflict');
+    const user = userEvent.setup();
+    let state: ReturnType<typeof usePageEditor> | undefined;
+    render(
+      <PageEditor document={doc} workspace={workspace}>
+        <PageEditorSurface />
+        <Capture
+          onChange={(next) => {
+            state = next;
+          }}
+        />
+      </PageEditor>,
+      { wrapper: Wrapper },
+    );
+    const note = await screen.findByRole('textbox', { name: 'Note' });
+    await user.type(note, 'Discarded draft ');
+    expect(state?.editorRef.current?.can().undo()).toBe(true);
+    await user.click(await screen.findByRole('button', { name: 'Discard & use latest' }));
+    const recovered = await screen.findByText('Remote body');
+    expect(recovered).toBeTruthy();
+    await waitFor(() => expect(state?.editorRef.current?.getText().trim()).toBe('Remote body'));
+    const editor = state!.editorRef.current!;
+    let undone = true;
+    act(() => {
+      undone = editor.commands.undo();
+    });
+    expect(undone).toBe(false);
+    expect(editor.getText().trim()).toBe('Remote body');
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+  it('preserves the local draft and recovery actions after failing to load the latest version', async () => {
     const { Wrapper, host } = fake('conflict');
     vi.spyOn(host.client.documents, 'get').mockRejectedValue(new Error('Offline'));
     render(<PageEditor document={doc} workspace={workspace} />, { wrapper: Wrapper });
     fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
       target: { value: 'Local title' },
     });
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Reload' }));
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith('Couldn’t reload this page. Try again.'),
-    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Discard & use latest' }));
+    expect(await screen.findByText('Couldn’t load the latest version. Try again.')).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Local title');
+    expect(screen.getByRole('button', { name: 'Copy my edits' })).toHaveProperty('disabled', false);
+    await user.click(screen.getByRole('button', { name: 'Compare versions' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('Local title')).toBeTruthy();
+    expect(dialog.getByText('Remote title')).toBeTruthy();
+    expect(dialog.getByRole('button', { name: 'Copy my edits' })).toHaveProperty('disabled', false);
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+  });
+  it('retains the local draft when the conflict response omits the remote document', async () => {
+    const { Wrapper, update } = fake();
+    update.mockRejectedValueOnce(stale());
+    const user = userEvent.setup();
+    render(<PageEditor document={doc} workspace={workspace} />, { wrapper: Wrapper });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Local title' },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Compare versions' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('Local title')).toBeTruthy();
+    expect(dialog.getByText(/latest saved version wasn’t included/)).toBeTruthy();
+    expect(dialog.getByRole('button', { name: 'Keep my edits' })).toHaveProperty('disabled', true);
+    expect(dialog.getByRole('button', { name: 'Copy my edits' })).toHaveProperty('disabled', false);
   });
   it('renders a read-only trash banner and restores through the host client', async () => {
     const { Wrapper, host } = fake();
