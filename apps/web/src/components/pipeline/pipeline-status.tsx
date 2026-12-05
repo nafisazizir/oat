@@ -1,14 +1,20 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import type { SyncEvent } from '@oat/core/sync';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { SYNC_CHANGE_EVENT } from '@/components/app-shell/use-sync-events';
 import { pipelineApi } from '@/lib/api-client';
 import { isLivePipelineStatus, type PipelineRunResponse } from '@/lib/pipeline';
 
-/** While a run is live, and while there is none yet (a meeting can end while the page is open). */
 const POLL_LIVE_MS = 2_000;
 const POLL_IDLE_MS = 15_000;
+
+function pollIn(status: PipelineRunResponse): number | null {
+  if (status.run && isLivePipelineStatus(status.run.status)) return POLL_LIVE_MS;
+  return status.meetingInProgress ? POLL_IDLE_MS : null;
+}
 
 /**
  * Silent watcher for a meeting's post-meeting pipeline (8.3): polls `GET /api/documents/:id/pipeline`
@@ -27,6 +33,7 @@ export function PipelineStatus({
   onEnhancing?: () => void;
 }) {
   const [state, setState] = useState<PipelineRunResponse | null>(null);
+  const [revision, refresh] = useReducer((count: number) => count + 1, 0);
   const enhancing = useRef(onEnhancing);
   const failedAttempt = useRef<string | null>(null);
   useEffect(() => {
@@ -45,36 +52,33 @@ export function PipelineStatus({
     }
   }, []);
 
-  /** How soon to look again (`null`: no need). */
-  const pollIn = (s: PipelineRunResponse | null): number | null => {
-    if (s === null) return POLL_IDLE_MS;
-    if (s.run && isLivePipelineStatus(s.run.status)) return POLL_LIVE_MS;
-    return s.meetingEnded ? null : POLL_IDLE_MS;
-  };
-  const mode = pollIn(state);
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let delay: number | null | undefined;
     const tick = async () => {
-      let next: PipelineRunResponse | undefined;
-      try {
-        next = await pipelineApi.run(documentId);
-      } catch {
-        next = undefined;
-      }
+      const next = await pipelineApi.run(documentId).catch(() => undefined);
       if (cancelled) return;
-      if (next) apply(next);
-      const delay = next ? pollIn(next) : POLL_IDLE_MS;
-      if (delay !== null) timer = setTimeout(tick, delay);
+      if (next) {
+        delay = pollIn(next);
+        apply(next);
+      }
+      if (delay !== null) timer = setTimeout(tick, (next ? delay : undefined) ?? POLL_IDLE_MS);
     };
-    if (state === null || mode !== null) void tick();
+    // A recording can start on another device while the note is open and not polling.
+    const onSyncChange = (event: Event) => {
+      const { tables, ids } = (event as CustomEvent<SyncEvent>).detail;
+      if (typeof delay !== 'number' && tables.includes('meeting') && ids.includes(documentId))
+        refresh();
+    };
+    window.addEventListener(SYNC_CHANGE_EVENT, onSyncChange);
+    void tick();
     return () => {
       cancelled = true;
-      if (timer) clearTimeout(timer);
+      clearTimeout(timer);
+      window.removeEventListener(SYNC_CHANGE_EVENT, onSyncChange);
     };
-    // Re-arm only when the polling mode flips (each tick schedules the next itself).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [documentId, mode, apply]);
+  }, [documentId, revision, apply]);
 
   const run = state?.run ?? null;
   const mayRun = editable && state?.canRun === true;
@@ -96,11 +100,17 @@ export function PipelineStatus({
               label: 'Retry',
               onClick: () => {
                 failedAttempt.current = null;
-                void pipelineApi.start(documentId).then(apply, (error: unknown) => {
-                  toast.error('Couldn’t retry', {
-                    description: error instanceof Error ? error.message : 'Please try again.',
-                  });
-                });
+                void pipelineApi.start(documentId).then(
+                  (next) => {
+                    apply(next);
+                    if (pollIn(next) !== null) refresh();
+                  },
+                  (error: unknown) => {
+                    toast.error('Couldn’t retry', {
+                      description: error instanceof Error ? error.message : 'Please try again.',
+                    });
+                  },
+                );
               },
             },
           }

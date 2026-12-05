@@ -62,6 +62,9 @@ it('opens the shared document-scoped panel, remembers wide state and closes with
 });
 it('ignores shifted/repeated J and toggles the assistant with Cmd/Ctrl+J', () => {
   render(note());
+  expect(screen.getByTestId('assistant-toggle').getAttribute('aria-keyshortcuts')).toBe(
+    'Meta+J Control+J',
+  );
   fireEvent.keyDown(window, { key: 'j', ctrlKey: true, shiftKey: true });
   fireEvent.keyDown(window, { key: 'j', ctrlKey: true, repeat: true });
   expect(screen.queryByTestId('chat-scope')).toBeNull();
