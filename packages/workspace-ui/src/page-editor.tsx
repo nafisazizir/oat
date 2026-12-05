@@ -107,14 +107,24 @@ function usePageEditorState(
   }, [discard, onReload, host, doc.id, reset]);
 
   useEffect(() => {
-    if (autosave.state === 'conflict') {
-      toast.error('This note changed elsewhere', {
-        id: `conflict-${doc.id}`,
-        description: 'Reload to see the latest version. Your recent edits here weren’t saved.',
-        duration: Infinity,
-        action: { label: 'Reload', onClick: reload },
-      });
-    }
+    if (autosave.state !== 'conflict') return;
+    const id = `conflict-${doc.id}`;
+    let active = true;
+    toast.error('This note changed elsewhere', {
+      id,
+      description: 'Reload to see the latest version. Your recent edits here weren’t saved.',
+      duration: Infinity,
+      action: {
+        label: 'Reload',
+        onClick: () => {
+          if (active) reload();
+        },
+      },
+    });
+    return () => {
+      active = false;
+      toast.dismiss(id);
+    };
   }, [autosave.state, doc.id, reload]);
 
   return {

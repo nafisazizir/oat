@@ -384,6 +384,29 @@ describe('PageEditor', () => {
     );
     await waitFor(() => expect(screen.getByTestId('save-status').dataset.state).toBe('saved'));
   });
+  it('dismisses and disables the conflict toast when leaving its editor', async () => {
+    const { Wrapper } = fake('conflict');
+    const onReload = vi.fn();
+    const { unmount } = render(
+      <PageEditor document={doc} workspace={workspace} onReload={onReload} />,
+      {
+        wrapper: Wrapper,
+      },
+    );
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Local title' },
+    });
+    await screen.findByText('Changed elsewhere');
+    const action = vi.mocked(toast.error).mock.lastCall?.[1]?.action;
+    if (!action || typeof action !== 'object' || !('onClick' in action)) {
+      throw new Error('Missing conflict reload action');
+    }
+    vi.mocked(toast.dismiss).mockClear();
+    unmount();
+    expect(toast.dismiss).toHaveBeenCalledWith('conflict-doc');
+    action.onClick(new MouseEvent('click'));
+    expect(onReload).not.toHaveBeenCalled();
+  });
   it('renders empty, read-only pages without saving', async () => {
     const { Wrapper, update } = fake();
     render(
