@@ -42,7 +42,23 @@ export type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'con
 type Patch = { title?: string; contentJson?: JSONContent };
 type Snapshot = { title: string; contentJson: JSONContent };
 type Draft = { base: Snapshot; version: number; patch: Patch; updatedAt?: number };
-type DraftEntry = { key: string; value: string; draft: Draft };
+type DraftEntry = { key: string; draft: Draft };
+const draftFields = ['title', 'contentJson'] as const;
+type Recovery = {
+  entries: DraftEntry[];
+  sources: Partial<Record<keyof Patch, DraftEntry>>;
+  conflict: Patch;
+};
+
+function sameDraftField(field: keyof Patch, observed: Draft, current: Draft | null) {
+  return (
+    current !== null &&
+    observed.patch[field] !== undefined &&
+    observed.updatedAt === current.updatedAt &&
+    jsonEqual(observed.base[field], current.base[field]) &&
+    jsonEqual(observed.patch[field], current.patch[field])
+  );
+}
 
 function classifyField(field: keyof Patch, draft: Draft, server: Snapshot, version: number) {
   if (version >= draft.version && jsonEqual(draft.patch[field], server[field])) return 'saved';
@@ -119,14 +135,12 @@ export function useAutosave({
   const versionRef = useRef(version);
   const base = useRef<Snapshot>({ title: initial.title, contentJson: initial.contentJson });
   const serverDocument = useRef(initial);
-  const recoveryConflict = useRef<Patch>({});
+  const recovery = useRef<Recovery>({ entries: [], sources: {}, conflict: {} });
   const pending = useRef<Patch | null>(null);
   const inFlight = useRef<Patch | null>(null);
   const draftKey = useRef<string | null>(null);
   const ownPatch = useRef<Patch | null>(null);
   const editedAt = useRef(0);
-  const recoveredDrafts = useRef<DraftEntry[]>([]);
-  const recoveredFields = useRef<{ title?: DraftEntry; contentJson?: DraftEntry }>({});
   const loadedDraft = useRef(false);
   const rebases = useRef(0);
   const firstDirtyAt = useRef<number | null>(null);
@@ -139,12 +153,12 @@ export function useAutosave({
   });
 
   const prepareRecoveredConflict = useCallback((patch: Patch) => {
-    recoveryConflict.current = patch;
+    recovery.current.conflict = patch;
     setRecoveringConflict(patch.title !== undefined || patch.contentJson !== undefined);
   }, []);
 
   const isConflictLocked = useCallback(() => {
-    const { title, contentJson } = recoveryConflict.current;
+    const { title, contentJson } = recovery.current.conflict;
     return stopped.current || title !== undefined || contentJson !== undefined;
   }, []);
 
@@ -172,33 +186,57 @@ export function useAutosave({
   }, [draftPrefix]);
 
   const retireRecoveredDrafts = useCallback((keep: Patch = {}) => {
-    const retained: DraftEntry[] = [];
     try {
       const storage = window.localStorage;
-      for (const { key, value, draft } of recoveredDrafts.current) {
-        if (storage.getItem(key) !== value) continue;
-        const patch = { ...draft.patch };
-        if (keep.title === undefined) delete patch.title;
-        if (keep.contentJson === undefined) delete patch.contentJson;
+      for (const { key, draft } of recovery.current.entries) {
+        const current = parseDraft(storage.getItem(key));
+        if (!current) continue;
+        const patch = { ...current.patch };
+        for (const field of draftFields) {
+          if (keep[field] === undefined && sameDraftField(field, draft, current))
+            delete patch[field];
+        }
         if (patch.title === undefined && patch.contentJson === undefined) {
           storage.removeItem(key);
-        } else {
-          const remaining = { ...draft, patch };
-          const next = JSON.stringify(remaining);
-          storage.setItem(key, next);
-          retained.push({ key, value: next, draft: remaining });
+        } else if (!jsonEqual(patch, current.patch)) {
+          storage.setItem(key, JSON.stringify({ ...current, patch }));
         }
       }
     } catch {
       // Storage can be disabled.
     }
-    recoveredDrafts.current = retained;
-    recoveredFields.current = {};
+    for (const field of draftFields) {
+      if (keep[field] === undefined) delete recovery.current.sources[field];
+    }
+    if (keep.title === undefined && keep.contentJson === undefined) recovery.current.entries = [];
+  }, []);
+
+  const removeRetiredFields = useCallback((patch: Patch) => {
+    const retired: Patch = {};
+    try {
+      const storage = window.localStorage;
+      for (const field of draftFields) {
+        const entry = recovery.current.sources[field];
+        if (
+          patch[field] === undefined ||
+          !entry ||
+          ownPatch.current?.[field] !== undefined ||
+          sameDraftField(field, entry.draft, parseDraft(storage.getItem(entry.key)))
+        )
+          continue;
+        delete patch[field];
+        delete recovery.current.sources[field];
+        Object.assign(retired, { [field]: base.current[field] });
+      }
+    } catch {
+      // Storage can be disabled.
+    }
+    return retired;
   }, []);
 
   const finishRecovery = useCallback(
     (doc: DocumentDetail, outcome: 'saved' | 'idle') => {
-      const local = recoveryConflict.current;
+      const local = recovery.current.conflict;
       retireRecoveredDrafts(local);
       if (local.title === undefined && local.contentJson === undefined) {
         setState(outcome);
@@ -231,29 +269,7 @@ export function useAutosave({
       const patch = pending.current;
       pending.current = null;
       firstDirtyAt.current = null;
-      const retired: Patch = {};
-      try {
-        const storage = window.localStorage;
-        const { title, contentJson } = recoveredFields.current;
-        if (
-          title &&
-          ownPatch.current?.title === undefined &&
-          storage.getItem(title.key) !== title.value
-        ) {
-          delete patch.title;
-          retired.title = base.current.title;
-        }
-        if (
-          contentJson &&
-          ownPatch.current?.contentJson === undefined &&
-          storage.getItem(contentJson.key) !== contentJson.value
-        ) {
-          delete patch.contentJson;
-          retired.contentJson = base.current.contentJson;
-        }
-      } catch {
-        // Storage can be disabled.
-      }
+      const retired = removeRetiredFields(patch);
       if (retired.title !== undefined || retired.contentJson !== undefined) {
         callbacks.current.onRestore?.(retired);
       }
@@ -274,7 +290,7 @@ export function useAutosave({
           ? await save(id, body, keepalive ? { keepalive: true } : {})
           : await client.documents.update(id, body);
         const queued = (pending as { current: Patch | null }).current;
-        adoptServer(doc, { ...patch, ...queued, ...recoveryConflict.current });
+        adoptServer(doc, { ...patch, ...queued, ...recovery.current.conflict });
         rebases.current = 0;
         if (ownPatch.current) {
           if (queued?.title === undefined) delete ownPatch.current.title;
@@ -292,31 +308,24 @@ export function useAutosave({
         const retryBase = { ...sentBase };
         const queued = (pending as { current: Patch | null }).current;
         if (server) {
-          const { title, contentJson } = recoveredFields.current;
-          if (title && ownPatch.current?.title === undefined) {
-            const result = classifyField('title', title.draft, server, server.version);
+          for (const field of draftFields) {
+            const entry = recovery.current.sources[field];
+            if (patch[field] === undefined || !entry || ownPatch.current?.[field] !== undefined)
+              continue;
+            const result = classifyField(field, entry.draft, server, server.version);
             if (result === 'retry') {
-              retryBase.title = title.draft.base.title;
+              Object.assign(retryBase, { [field]: entry.draft.base[field] });
             } else {
-              if (result === 'conflict') recoveryConflict.current.title = patch.title;
-              delete patch.title;
-              delete recoveredFields.current.title;
+              if (result === 'conflict')
+                Object.assign(recovery.current.conflict, { [field]: patch[field] });
+              delete patch[field];
+              if (result === 'saved') delete recovery.current.sources[field];
             }
           }
-          if (contentJson && ownPatch.current?.contentJson === undefined) {
-            const result = classifyField('contentJson', contentJson.draft, server, server.version);
-            if (result === 'retry') {
-              retryBase.contentJson = contentJson.draft.base.contentJson;
-            } else {
-              if (result === 'conflict') recoveryConflict.current.contentJson = patch.contentJson;
-              delete patch.contentJson;
-              delete recoveredFields.current.contentJson;
-            }
-          }
-          prepareRecoveredConflict(recoveryConflict.current);
+          prepareRecoveredConflict(recovery.current.conflict);
         }
         if (patch.title === undefined && patch.contentJson === undefined && !queued) {
-          if (server) adoptServer(server, recoveryConflict.current);
+          if (server) adoptServer(server, recovery.current.conflict);
           finishRecovery(server ?? serverDocument.current, 'idle');
           setError(null);
         } else if (
@@ -326,11 +335,11 @@ export function useAutosave({
         ) {
           keepUnsaved(pending, patch);
           rebases.current += 1;
-          adoptServer(server, { ...patch, ...queued, ...recoveryConflict.current });
+          adoptServer(server, { ...patch, ...queued, ...recovery.current.conflict });
           persist();
           sendNext = true;
         } else if (isApiError(err, 'stale_version')) {
-          const unsaved = keepUnsaved(pending, { ...patch, ...recoveryConflict.current });
+          const unsaved = keepUnsaved(pending, { ...patch, ...recovery.current.conflict });
           stopped.current = true;
           setConflict({ local: { ...sentBase, ...unsaved }, remote: server ?? null });
           setError(null);
@@ -350,7 +359,16 @@ export function useAutosave({
       }
       if (sendNext) void again.current();
     },
-    [id, client, save, persist, adoptServer, finishRecovery, prepareRecoveredConflict],
+    [
+      id,
+      client,
+      save,
+      persist,
+      adoptServer,
+      finishRecovery,
+      prepareRecoveredConflict,
+      removeRetiredFields,
+    ],
   );
 
   useEffect(() => {
@@ -393,36 +411,24 @@ export function useAutosave({
         if (!key || (key !== draftPrefix && !key.startsWith(`${draftPrefix}:`))) continue;
         const value = storage.getItem(key);
         const draft = parseDraft(value);
-        if (value && draft) entries.push({ key, value, draft });
+        if (draft) entries.push({ key, draft });
       }
     } catch {
       return;
     }
     if (!entries.length) return;
-    recoveredDrafts.current = entries;
+    recovery.current.entries = entries;
     entries.sort((a, b) => (a.draft.updatedAt ?? 0) - (b.draft.updatedAt ?? 0));
-    let titleEntry: DraftEntry | undefined;
-    let contentEntry: DraftEntry | undefined;
-    for (const entry of entries) {
-      if (entry.draft.patch.title !== undefined) titleEntry = entry;
-      if (entry.draft.patch.contentJson !== undefined) contentEntry = entry;
-    }
     const patch: Patch = {};
     const local: Patch = {};
-    if (titleEntry) {
-      const result = classifyField('title', titleEntry.draft, base.current, versionRef.current);
-      if (result === 'retry') patch.title = titleEntry.draft.patch.title;
-      if (result === 'conflict') local.title = titleEntry.draft.patch.title;
-    }
-    if (contentEntry) {
-      const result = classifyField(
-        'contentJson',
-        contentEntry.draft,
-        base.current,
-        versionRef.current,
-      );
-      if (result === 'retry') patch.contentJson = contentEntry.draft.patch.contentJson;
-      if (result === 'conflict') local.contentJson = contentEntry.draft.patch.contentJson;
+    for (const field of draftFields) {
+      const entry = entries.findLast(({ draft }) => draft.patch[field] !== undefined);
+      if (!entry) continue;
+      const result = classifyField(field, entry.draft, base.current, versionRef.current);
+      if (result !== 'saved') {
+        recovery.current.sources[field] = entry;
+        Object.assign(result === 'retry' ? patch : local, { [field]: entry.draft.patch[field] });
+      }
     }
     // Lock the editor in the same render that displays the draft read from localStorage.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -431,10 +437,6 @@ export function useAutosave({
       finishRecovery(serverDocument.current, 'idle');
       return;
     }
-    recoveredFields.current = {
-      title: patch.title === undefined ? undefined : titleEntry,
-      contentJson: patch.contentJson === undefined ? undefined : contentEntry,
-    };
     pending.current = patch;
     callbacks.current.onRestore?.({ ...patch, ...local });
     schedule();
@@ -529,7 +531,12 @@ export function useAutosave({
   const resolveConflict = useCallback(
     async (choice: 'latest' | 'local') => {
       if (!conflict || !stopped.current || recoveryInFlight.current || !pending.current) return;
-      const savedPatch = choice === 'local' ? pending.current : undefined;
+      const candidate = choice === 'local' ? { ...pending.current } : {};
+      removeRetiredFields(candidate);
+      const savedPatch =
+        candidate.title !== undefined || candidate.contentJson !== undefined
+          ? candidate
+          : undefined;
       const remote = conflict.remote;
       if (savedPatch && !remote) return;
       recoveryInFlight.current = true;
@@ -577,7 +584,16 @@ export function useAutosave({
         setResolving(false);
       }
     },
-    [client, conflict, id, save, persist, prepareRecoveredConflict, retireRecoveredDrafts],
+    [
+      client,
+      conflict,
+      id,
+      save,
+      persist,
+      prepareRecoveredConflict,
+      removeRetiredFields,
+      retireRecoveredDrafts,
+    ],
   );
   const loadLatest = useCallback(() => resolveConflict('latest'), [resolveConflict]);
   const keepLocal = useCallback(() => resolveConflict('local'), [resolveConflict]);

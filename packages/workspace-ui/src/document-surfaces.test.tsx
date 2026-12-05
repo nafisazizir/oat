@@ -573,6 +573,54 @@ describe('PageEditor', () => {
     await screen.findByRole('button', { name: 'Compare versions' });
     expect(reopened.update).toHaveBeenCalledOnce();
   });
+  it('discards the recovered body even if another editor has already cleared the saved title', async () => {
+    const failed = fake('unavailable');
+    const { unmount } = render(<PageEditor document={doc} workspace={workspace} />, {
+      wrapper: failed.Wrapper,
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Draft title' },
+    });
+    await userEvent
+      .setup()
+      .type(await screen.findByRole('textbox', { name: 'Note' }), 'Draft body');
+    await screen.findByText('Couldn’t save');
+    unmount();
+
+    const latest = { ...remote, title: 'Draft title', version: 3 };
+    const first = fake();
+    const second = fake();
+    first.update.mockResolvedValueOnce(latest);
+    second.update.mockRejectedValueOnce(stale(latest));
+    vi.spyOn(first.host.client.documents, 'get').mockResolvedValue(latest);
+    vi.spyOn(second.host.client.documents, 'get').mockResolvedValue(latest);
+    const page = <PageEditor document={{ ...remote, title: doc.title }} workspace={workspace} />;
+    const a = render(page, { wrapper: first.Wrapper });
+    const b = render(page, { wrapper: second.Wrapper });
+    await within(a.container).findByRole('button', { name: 'Compare versions' });
+    await userEvent
+      .setup()
+      .click(await within(b.container).findByRole('button', { name: 'Discard & use latest' }));
+    await waitFor(() =>
+      expect(within(b.container).queryByRole('button', { name: 'Compare versions' })).toBeNull(),
+    );
+    const user = userEvent.setup();
+    await user.click(within(a.container).getByRole('button', { name: 'Compare versions' }));
+    await user.click(screen.getByRole('button', { name: 'Keep my edits' }));
+    await waitFor(() =>
+      expect(within(a.container).queryByRole('button', { name: 'Compare versions' })).toBeNull(),
+    );
+    expect(first.update).toHaveBeenCalledOnce();
+    a.unmount();
+    b.unmount();
+
+    render(<PageEditor document={latest} workspace={workspace} />, { wrapper: second.Wrapper });
+    expect(await screen.findByRole('textbox', { name: 'Note' })).toHaveProperty(
+      'textContent',
+      'Remote body',
+    );
+    expect(screen.queryByRole('button', { name: 'Compare versions' })).toBeNull();
+  });
   it('adopts the newer body when a 409 acknowledges the recovered title', async () => {
     const failed = fake('unavailable');
     const page = <PageEditor document={doc} workspace={workspace} />;
