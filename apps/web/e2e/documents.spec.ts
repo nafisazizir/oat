@@ -220,9 +220,9 @@ test('edit the body, then rename from the sidebar: no false conflict, the editor
 test.describe('failed saves', () => {
   test.use({ allowConsoleErrors: true });
 
-  test('Oat navigation warns and reopening restores the draft', async ({ page }, testInfo) => {
-    const doc = await apiCreateDocument(page, { title: 'Meeting input' });
-    const api = `/api/documents/${doc.id}`;
+  const draft = 'Irreplaceable meeting input';
+
+  async function failDocumentSaves(page: Page, api: string) {
     const endpoint = `**${api}`;
     await page.route(endpoint, (route) =>
       route.request().method() === 'PATCH'
@@ -232,9 +232,25 @@ test.describe('failed saves', () => {
           })
         : route.continue(),
     );
+    return endpoint;
+  }
+
+  async function retryAndVerifyDraft(page: Page, endpoint: string, api: string) {
+    await page.unroute(endpoint);
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await saved(page);
+    const response = await page.request.get(api);
+    expect(response.ok()).toBe(true);
+    expect(JSON.stringify((await response.json()).contentJson)).toContain(draft);
+  }
+
+  test('Oat navigation warns and reopening restores the draft', async ({ page }, testInfo) => {
+    const doc = await apiCreateDocument(page, { title: 'Meeting input' });
+    const api = `/api/documents/${doc.id}`;
+    const endpoint = await failDocumentSaves(page, api);
     const href = `/d/${doc.id}`;
     await page.goto(href);
-    await editor(page).fill('Irreplaceable meeting input');
+    await editor(page).fill(draft);
     await expect(page.getByText('Couldn’t save')).toBeVisible();
     const screenshot = (name: string) =>
       page.screenshot({
@@ -251,7 +267,7 @@ test.describe('failed saves', () => {
     await home.click();
     await cancel;
     await expect(page).toHaveURL(new RegExp(`${href}$`));
-    await expect(editor(page)).toHaveText('Irreplaceable meeting input');
+    await expect(editor(page)).toHaveText(draft);
 
     const leave = page.waitForEvent('dialog').then((dialog) => dialog.accept());
     await home.click();
@@ -259,20 +275,42 @@ test.describe('failed saves', () => {
     await expect(page).toHaveURL(/\/home$/);
     await treeRow(page, doc.title).getByRole('link').click();
     await expect(page).toHaveURL(new RegExp(`${href}$`));
-    await expect(editor(page)).toHaveText('Irreplaceable meeting input');
+    await expect(editor(page)).toHaveText(draft);
     await expect(page.getByText('Couldn’t save')).toBeVisible();
     await screenshot('02-failed-save-after-reopening.png');
 
-    await page.unroute(endpoint);
-    await page.getByRole('button', { name: 'Retry' }).click();
-    await saved(page);
-    const response = await page.request.get(api);
-    expect(response.ok()).toBe(true);
-    expect(JSON.stringify((await response.json()).contentJson)).toContain(
-      'Irreplaceable meeting input',
-    );
+    await retryAndVerifyDraft(page, endpoint, api);
     await home.click();
     await expect(page).toHaveURL(/\/home$/);
+  });
+
+  test('browser Back and Forward restore the failed draft', async ({ page }, testInfo) => {
+    const doc = await apiCreateDocument(page, { title: 'Meeting input' });
+    const api = `/api/documents/${doc.id}`;
+    const endpoint = await failDocumentSaves(page, api);
+    await page.reload();
+    await treeRow(page, doc.title).getByRole('link').click();
+    const documentUrl = new RegExp(`/d/${doc.id}$`);
+    await expect(page).toHaveURL(documentUrl);
+    await editor(page).fill(draft);
+    await expect(page.getByText('Couldn’t save')).toBeVisible();
+
+    const screenshot = (name: string) =>
+      page.screenshot({
+        path: testInfo.outputPath(name),
+        style: 'nextjs-portal { display: none !important; }',
+      });
+    await page.goBack();
+    await expect(page).toHaveURL(/\/home$/);
+    await expect(editor(page)).toBeHidden();
+    await screenshot('back-forward-01-after-back.png');
+
+    await page.goForward();
+    await expect(page).toHaveURL(documentUrl);
+    await expect(editor(page)).toHaveText(draft);
+    await expect(page.getByText('Couldn’t save')).toBeVisible();
+    await screenshot('back-forward-02-after-forward.png');
+    await retryAndVerifyDraft(page, endpoint, api);
   });
 });
 
