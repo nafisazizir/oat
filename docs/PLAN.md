@@ -198,6 +198,7 @@ Exit: Notion sync works; a post-meeting pipeline runs durably after each meeting
 - [x] Human-requested ziiz final pass, part 2: remove bridge and Lucide; repo guards and visual/build checks · [task](tasks/ui-final-pass.md)
 Exit: SPEC §9 met.
 - [ ] 9.1 🧑 Code signing, notarization, auto-update (electron-updater) · deps: M2
+  - Unsigned installer and configurable server origin: [implementation and evidence](tasks/9.1-desktop-packaging.md).
 - [x] 9.2 Onboarding: permissions walkthrough, first meeting guide · deps: M7
 - [x] 9.3 (web; desktop = 9.3b) Design pass: tokens tuned, empty/loading/error states everywhere · deps: M6
 - [x] 9.3b Desktop design pass (+ tickets from 9.3: editor checkbox target size, anchor 'Ask about this note' button, header overflow menu) · deps: 7.5, 2.7
