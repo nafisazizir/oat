@@ -211,6 +211,7 @@ describe('meeting info', () => {
       { as: owner, params: { id: longDoc.id } },
     );
     expect(bySeg.status).toBe(200);
+    expect(bySeg.body.transcript).toHaveLength(5000);
     expect(bySeg.body.transcript?.some((l) => l.id === `${m!.id}-scout-5001`)).toBe(true);
     expect(bySeg.body.transcriptWindow).toEqual({ hasBefore: true, hasAfter: false });
 

@@ -166,7 +166,7 @@ export async function transcriptWindow(
       const halfBefore = Math.floor((limit - 1) / 2);
       const halfAfter = limit - 1 - halfBefore;
       const cursor: TranscriptCursor = { startMs: anchor.startMs, id: anchor.id };
-      const [beforeRows, afterRows] = await Promise.all([
+      let [beforeRows, afterRows] = await Promise.all([
         halfBefore > 0
           ? db
               .select(segmentColumns)
@@ -184,12 +184,33 @@ export async function transcriptWindow(
               .limit(halfAfter + 1)
           : Promise.resolve([] as SegmentRow[]),
       ]);
-      const hasBefore = beforeRows.length > halfBefore;
-      const hasAfter = afterRows.length > halfAfter;
+      // If one side ran out before its half-budget, give the unused slots to the other side so
+      // transcripts at or under `limit` always load in full regardless of where the deep link lands.
+      let beforeBudget = halfBefore;
+      let afterBudget = halfAfter;
+      if (afterRows.length < halfAfter && beforeRows.length > halfBefore) {
+        beforeBudget = limit - 1 - afterRows.length;
+        beforeRows = await db
+          .select(segmentColumns)
+          .from(transcriptSegment)
+          .where(and(base, strictlyBefore(cursor)))
+          .orderBy(desc(transcriptSegment.startMs), desc(transcriptSegment.id))
+          .limit(beforeBudget + 1);
+      } else if (beforeRows.length < halfBefore && afterRows.length > halfAfter) {
+        afterBudget = limit - 1 - beforeRows.length;
+        afterRows = await db
+          .select(segmentColumns)
+          .from(transcriptSegment)
+          .where(and(base, strictlyAfter(cursor)))
+          .orderBy(asc(transcriptSegment.startMs), asc(transcriptSegment.id))
+          .limit(afterBudget + 1);
+      }
+      const hasBefore = beforeRows.length > beforeBudget;
+      const hasAfter = afterRows.length > afterBudget;
       const combined = [
-        ...beforeRows.slice(0, halfBefore).reverse(),
+        ...beforeRows.slice(0, beforeBudget).reverse(),
         anchor,
-        ...afterRows.slice(0, halfAfter),
+        ...afterRows.slice(0, afterBudget),
       ];
       return { lines: combined.map(toLine), window: { hasBefore, hasAfter } };
     }
