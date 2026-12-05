@@ -10,7 +10,7 @@ import {
   useState,
 } from 'react';
 
-import type { ShellData } from './tree';
+import type { DocumentNode, ShellData } from './tree';
 
 import { applyTreeOps, type TreeOp } from './optimistic-tree';
 
@@ -21,6 +21,8 @@ type OptimisticTree = {
   apply(op: TreeOp): { confirm(): void; rollback(): void };
   /** Some op is still waiting for the server. */
   saving: boolean;
+  requestTrash(open: boolean): void;
+  trashStatus: 'loading' | 'error' | 'ready';
 };
 
 const ShellDataContext = createContext<ShellData | null>(null);
@@ -35,13 +37,46 @@ const OptimisticTreeContext = createContext<OptimisticTree | null>(null);
 export function ShellDataProvider({
   value,
   children,
+  loadTrash,
 }: {
   value: ShellData;
   children: React.ReactNode;
+  loadTrash?: () => Promise<DocumentNode[]>;
 }) {
   const [pending, setPending] = useState<readonly Pending[]>([]);
   const nextKey = useRef(0);
   const latest = useRef(value);
+  const [trashOpen, requestTrash] = useState(false);
+  const [trashRead, setTrashRead] = useState<{
+    value: ShellData;
+    nodes: DocumentNode[] | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!trashOpen || !loadTrash) return;
+    let ignore = false;
+    void loadTrash().then(
+      (nodes) => {
+        if (!ignore) setTrashRead({ value, nodes });
+      },
+      () => {
+        if (!ignore) setTrashRead({ value, nodes: null });
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [trashOpen, loadTrash, value]);
+  const closeOrOpen = useCallback((open: boolean) => {
+    if (!open) setTrashRead(null);
+    requestTrash(open);
+  }, []);
+  const trashStatus = !loadTrash
+    ? 'ready'
+    : trashRead?.value !== value
+      ? 'loading'
+      : trashRead.nodes === null
+        ? 'error'
+        : 'ready';
   useEffect(() => {
     latest.current = value;
   }, [value]);
@@ -65,13 +100,18 @@ export function ShellDataProvider({
   const data = useMemo(
     () =>
       applyTreeOps(
-        value,
+        trashRead?.value === value && trashRead.nodes
+          ? { ...value, trash: trashRead.nodes }
+          : value,
         pending.filter((p) => p.confirmedFor === null || p.confirmedFor === value).map((p) => p.op),
       ),
-    [value, pending],
+    [value, pending, trashRead],
   );
   const saving = pending.some((p) => p.confirmedFor === null);
-  const tree = useMemo(() => ({ apply, saving }), [apply, saving]);
+  const tree = useMemo(
+    () => ({ apply, saving, requestTrash: closeOrOpen, trashStatus }) as const,
+    [apply, saving, closeOrOpen, trashStatus],
+  );
 
   return (
     <OptimisticTreeContext.Provider value={tree}>

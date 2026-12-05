@@ -1,5 +1,7 @@
 import { DocumentKindSchema, DocumentVisibilitySchema, FolderVisibilitySchema } from '@oat/core';
 import { z } from 'zod';
+import { listSidebarPage } from '@oat/services/document-pages';
+import { documentNode, folderNode } from '@/lib/tree';
 
 import {
   createDocument,
@@ -103,6 +105,30 @@ export const EXPORTS_PER_MINUTE = 5;
 
 export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimiter } = {}) {
   return {
+    sidebar: {
+      GET: apiRoute(deps, async ({ db, actor, url }) => {
+        const parsed = z
+          .object({
+            area: z.enum(['private', 'shared']),
+            parentId: Id.optional(),
+            offset: z.coerce.number().int().min(0).max(2_147_483_000),
+          })
+          .safeParse(Object.fromEntries(url.searchParams));
+        if (!parsed.success) throw badRequest('Invalid sidebar page.');
+        const { area, parentId, offset } = parsed.data;
+        const page = await listSidebarPage(
+          db,
+          actor,
+          workspaceParam(url),
+          { area, parentId: parentId ?? null },
+          offset,
+        );
+        return {
+          nodes: [...page.folders.map(folderNode), ...page.documents.map(documentNode)],
+          nextOffset: page.nextOffset,
+        };
+      }),
+    },
     /** `/api/documents` */
     documents: {
       GET: apiRoute(deps, async ({ db, actor, url }) =>

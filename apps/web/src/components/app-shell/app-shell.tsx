@@ -3,7 +3,7 @@
 import { DropdownMenuSeparator } from '@oat/ui/components/dropdown-menu';
 import { SidebarInset, SidebarMenuItem, SidebarMenuButton } from '@oat/ui/components/sidebar';
 import { IconEdit } from '@tabler/icons-react';
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import type { Route } from 'next';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
@@ -20,7 +20,8 @@ import { authClient } from '@/lib/auth-client';
 import { browserRecording } from '@/lib/browser-recording';
 import { BrowserRecordingBanner } from '@/components/meeting/recording-controls';
 
-import type { ShellData } from '@/lib/tree';
+import { documentNode } from '@/lib/tree';
+import type { WebShellData } from '@/server/shell';
 
 import { CommandMenu, CommandMenuProvider, useCommandMenu } from './command-menu';
 import { useNewNote } from './use-new-note';
@@ -30,6 +31,8 @@ import { TopBarProvider } from './top-bar';
 import { TreeActionsProvider, useTreeActions } from '@oat/workspace-ui/tree-actions';
 import { useSyncEvents } from './use-sync-events';
 import { WebFeatureProvider } from './feature-provider';
+import { TreePaginationContext } from '@oat/workspace-ui/tree-pagination';
+import { useSidebarPages } from './use-sidebar-pages';
 
 function HostLink({
   route,
@@ -81,7 +84,7 @@ export function AppShell({
   defaultOpen,
   children,
 }: {
-  data: ShellData;
+  data: WebShellData;
   defaultOpen: boolean;
   children: React.ReactNode;
 }) {
@@ -89,6 +92,19 @@ export function AppShell({
   const pathname = usePathname();
   const search = useSearchParams();
   const client = useMemo(() => createOatClient(fetchTransport()), []);
+  const { documents, pagination } = useSidebarPages(
+    data.workspace.id,
+    data.documents,
+    data.sidebarOffsets,
+  );
+  const value = useMemo(() => ({ ...data, documents }), [data, documents]);
+  const loadTrash = useCallback(
+    async () =>
+      (await client.documents.list({ workspaceId: data.workspace.id, trash: true })).map(
+        documentNode,
+      ),
+    [client, data.workspace.id],
+  );
   const routeHref = hrefOf(routeOf(pathname, search.toString()));
   const route = useMemo(() => {
     const url = new URL(routeHref, 'https://oat.invalid');
@@ -130,23 +146,25 @@ export function AppShell({
   );
   return (
     <WorkspaceHost value={host}>
-      <ShellDataProvider value={data}>
-        <WebFeatureProvider>
-          <ShellSidebarProvider defaultOpen={defaultOpen}>
-            <TreeActionsProvider>
-              <CommandMenuProvider>
-                <WebSidebar />
-                <SidebarInset>
-                  <TopBarProvider>
-                    <BrowserRecordingBanner />
-                    <div className="flex min-h-0 flex-1 flex-col">{children}</div>
-                  </TopBarProvider>
-                </SidebarInset>
-                <CommandMenu />
-              </CommandMenuProvider>
-            </TreeActionsProvider>
-          </ShellSidebarProvider>
-        </WebFeatureProvider>
+      <ShellDataProvider value={value} loadTrash={loadTrash}>
+        <TreePaginationContext.Provider value={pagination}>
+          <WebFeatureProvider>
+            <ShellSidebarProvider defaultOpen={defaultOpen}>
+              <TreeActionsProvider>
+                <CommandMenuProvider>
+                  <WebSidebar />
+                  <SidebarInset>
+                    <TopBarProvider>
+                      <BrowserRecordingBanner />
+                      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+                    </TopBarProvider>
+                  </SidebarInset>
+                  <CommandMenu />
+                </CommandMenuProvider>
+              </TreeActionsProvider>
+            </ShellSidebarProvider>
+          </WebFeatureProvider>
+        </TreePaginationContext.Provider>
       </ShellDataProvider>
     </WorkspaceHost>
   );

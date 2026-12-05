@@ -13,7 +13,7 @@ import { WorkspaceHost } from './host';
 import { hrefOf } from './routes';
 import { ShellDataProvider } from './shell-data';
 import { TreeActionsProvider, useTreeActions } from './tree-actions';
-import type { ShellData } from './tree';
+import type { DocumentNode, ShellData } from './tree';
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
@@ -64,6 +64,7 @@ function setup(
   fail = false,
   platform: WorkspaceHost['platform'] = 'web',
   overrides: Partial<WorkspaceHost> = {},
+  loadTrash?: () => Promise<DocumentNode[]>,
 ) {
   const transport = vi.fn<OatTransport>(async (request: OatRequest) => {
     if (fail)
@@ -99,7 +100,7 @@ function setup(
   const restore = vi.spyOn(client.documents, 'restore');
   render(
     <WorkspaceHost value={host}>
-      <ShellDataProvider value={value}>
+      <ShellDataProvider value={value} loadTrash={loadTrash}>
         <SidebarProvider>
           <TreeActionsProvider>
             <ThemeProvider>
@@ -338,6 +339,17 @@ describe('shared workspace shell', () => {
     const { user } = setup({ ...data, documents: [], trash: [] });
     await user.click(screen.getByRole('button', { name: 'Open trash' }));
     expect(await screen.findByText('The trash is empty')).toBeTruthy();
+  });
+  it('reads lazy trash only after the dialog opens and still removes a restored row', async () => {
+    const loadTrash = vi.fn(async () => [...data.trash]);
+    const { user, restore } = setup({ ...data, trash: [] }, false, 'web', {}, loadTrash);
+    expect(loadTrash).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Open trash' }));
+    expect(await screen.findByText('Deleted page')).toBeTruthy();
+    expect(loadTrash).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Restore' }));
+    expect(restore).toHaveBeenCalledWith('t');
+    await waitFor(() => expect(screen.queryByTestId('trash-item')).toBeNull());
   });
   it('rolls back a failed creation and reports the error', async () => {
     const { user, host } = setup(data, true);

@@ -56,6 +56,7 @@ import {
 import { PENDING_ID_PREFIX } from './optimistic-tree';
 import { useOptimisticTree, useShellData } from './shell-data';
 import { TrashDialog } from './trash-dialog';
+import { useTreePagination } from './tree-pagination';
 
 const isApiError = (error: unknown, code: string): error is OatApiError =>
   error instanceof OatApiError && error.code === code;
@@ -80,7 +81,7 @@ type TreeActions = {
   rename(node: DocumentNode, name: string): Promise<void>;
   openMoveDialog(node: DocumentNode): void;
   /** Move into `folderId` (`null` = root). Asks first when the item would become private. */
-  move(node: DocumentNode, folderId: string | null): Promise<void>;
+  move(node: DocumentNode, folderId: string | null, folder?: DocumentNode): Promise<void>;
   /** Documents go to the trash; folders ask for confirmation, then trash their documents. */
   remove(node: DocumentNode): void;
   restore(node: DocumentNode): Promise<void>;
@@ -119,6 +120,7 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
   const pathname = hrefOf(host.route).split('?')[0];
   const { workspace, documents, user } = useShellData();
   const tree = useOptimisticTree();
+  const paginated = useTreePagination() !== null;
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [moving, setMoving] = useState<DocumentNode | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -292,13 +294,13 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
   );
 
   const move = useCallback(
-    async (node: DocumentNode, folderId: string | null) => {
+    async (node: DocumentNode, folderId: string | null, folder?: DocumentNode) => {
       if (folderId === node.parentId) return;
       if (folderId && subtreeIds(documents, node.id).has(folderId)) {
         toast.error('A folder can’t be moved into itself');
         return;
       }
-      const target = folderId ? documents.find((d) => d.id === folderId) : undefined;
+      const target = folder ?? (folderId ? documents.find((d) => d.id === folderId) : undefined);
       const denied = (): void => {
         toast.error('You can’t move this there', {
           description:
@@ -375,7 +377,7 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
       setConfirm({
         title: `Delete “${titleOf(node)}”?`,
         description:
-          inside > 0
+          inside > 0 || paginated
             ? 'The folder and its subfolders are deleted. Pages inside go to the trash, where you can restore them.'
             : 'The empty folder is deleted.',
         action: 'Delete folder',
@@ -399,7 +401,7 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
         },
       });
     },
-    [documents, trashDocument, refresh, pathname, host, tree, client],
+    [documents, trashDocument, refresh, pathname, host, tree, client, paginated],
   );
 
   const deleteForever = useCallback(
@@ -432,10 +434,13 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
       remove,
       restore: (node) => restore(node),
       deleteForever,
-      openTrash: () => setTrashOpen(true),
+      openTrash: () => {
+        tree.requestTrash(true);
+        setTrashOpen(true);
+      },
       canCreate,
     }),
-    [newPage, newFolder, renamingId, rename, move, remove, restore, deleteForever, canCreate],
+    [newPage, newFolder, renamingId, rename, move, remove, restore, deleteForever, canCreate, tree],
   );
 
   return (
@@ -444,10 +449,10 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
       <MoveDialog
         node={moving}
         onClose={() => setMoving(null)}
-        onPick={(folderId) => {
+        onPick={(folderId, folder) => {
           const node = moving;
           setMoving(null);
-          if (node) void move(node, folderId);
+          if (node) void move(node, folderId, folder);
         }}
       />
       <AlertDialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>
@@ -471,7 +476,13 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      <TrashDialog open={trashOpen} onOpenChange={setTrashOpen} />
+      <TrashDialog
+        open={trashOpen}
+        onOpenChange={(open) => {
+          tree.requestTrash(open);
+          setTrashOpen(open);
+        }}
+      />
     </TreeActionsContext.Provider>
   );
 }
@@ -488,9 +499,35 @@ function MoveDialog({
 }: {
   node: DocumentNode | null;
   onClose: () => void;
-  onPick: (folderId: string | null) => void;
+  onPick: (folderId: string | null, folder?: DocumentNode) => void;
 }) {
-  const { documents, workspace, user } = useShellData();
+  const { documents: shellDocuments, workspace, user } = useShellData();
+  const { client } = useWorkspaceHost();
+  const paginated = useTreePagination() !== null;
+  const [read, setRead] = useState<{
+    id: string;
+    workspaceId: string;
+    folders: DocumentNode[] | null;
+  }>();
+  const id = node?.id;
+  const workspaceId = workspace.id;
+  useEffect(() => {
+    if (!id || !paginated) return;
+    let ignore = false;
+    void client.folders.tree(workspaceId).then(
+      (folders) => {
+        if (!ignore) setRead({ id, workspaceId, folders: folders.map(folderNode) });
+      },
+      () => {
+        if (!ignore) setRead({ id, workspaceId, folders: null });
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [client, id, paginated, workspaceId]);
+  const result = read && read.id === id && read.workspaceId === workspaceId ? read : null;
+  const documents = paginated ? (result?.folders ?? []) : shellDocuments;
   const excluded = node ? subtreeIds(documents, node.id) : new Set<string>();
   const folders = documents
     .filter((d) => d.kind === 'folder' && d.access.edit && !excluded.has(d.id))
@@ -508,7 +545,13 @@ function MoveDialog({
       <Command size="sm">
         <CommandInput placeholder="Move to…" />
         <CommandList data-testid="move-dialog">
-          <CommandEmpty>No folders match.</CommandEmpty>
+          {paginated && (!result || result.folders === null) ? (
+            <p role="status" className="p-2">
+              {result ? 'Couldn’t load folders' : 'Loading folders…'}
+            </p>
+          ) : (
+            <CommandEmpty>No folders match.</CommandEmpty>
+          )}
           <CommandGroup heading={node ? `Move “${titleOf(node)}” to` : 'Move to'}>
             {node?.parentId !== null && (
               <CommandItem value={`root ${workspace.name}`} onSelect={() => onPick(null)}>
@@ -521,7 +564,7 @@ function MoveDialog({
                 key={folder.id}
                 value={`${path} ${folder.id}`}
                 disabled={folder.id === node?.parentId}
-                onSelect={() => onPick(folder.id)}
+                onSelect={() => onPick(folder.id, folder)}
               >
                 <IconFolder />
                 <span className="min-w-0 flex-1 truncate">{path}</span>

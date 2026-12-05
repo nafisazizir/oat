@@ -8,8 +8,11 @@ import { findFirstWorkspaceId } from '@oat/auth';
 import { document, folder } from '@oat/db';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { listDocumentPage } from '@oat/services/document-pages';
+import { loadActor } from '@oat/services/actor';
 
 import type { DocumentDetail, FolderSummary } from '@/lib/api-types';
+import type { TreePage } from '@oat/workspace-ui/tree-pagination';
 
 import { call, createHarness, denies, type Harness, type TestUser } from './test-harness';
 
@@ -85,6 +88,94 @@ async function docIn(
 }
 
 describe('folders', () => {
+  it('paginates the sidebar without showing private or trashed documents', async () => {
+    denies('GET /api/sidebar');
+    const ws = await h.teamWorkspace(owner, [[member, 'member']]);
+    const [shared] = await h.db
+      .insert(folder)
+      .values({
+        workspaceId: ws,
+        ownerId: owner.id,
+        name: 'Shared',
+        visibility: 'workspace',
+      })
+      .returning();
+    const [secret] = await h.db
+      .insert(folder)
+      .values({
+        workspaceId: ws,
+        ownerId: owner.id,
+        name: 'Secret',
+        visibility: 'private',
+      })
+      .returning();
+    await h.db.insert(document).values([
+      ...Array.from({ length: 25 }, (_, n) => ({
+        id: `sidebar-shared-${n}`,
+        workspaceId: ws,
+        ownerId: owner.id,
+        kind: 'page' as const,
+        visibility: 'workspace' as const,
+        createdAt: new Date(2026, 0, n + 1),
+      })),
+      {
+        id: 'sidebar-child',
+        workspaceId: ws,
+        ownerId: owner.id,
+        folderId: shared!.id,
+        kind: 'page',
+        visibility: 'workspace',
+      },
+      {
+        id: 'sidebar-private-child',
+        workspaceId: ws,
+        ownerId: owner.id,
+        folderId: shared!.id,
+        kind: 'page',
+        visibility: 'private',
+      },
+      {
+        id: 'sidebar-trashed',
+        workspaceId: ws,
+        ownerId: owner.id,
+        kind: 'page',
+        visibility: 'workspace',
+        deletedAt: new Date(),
+      },
+    ]);
+    const list = (as: TestUser, query: string) =>
+      call<TreePage>(h.api.sidebar.GET, 'GET', `/api/sidebar?workspaceId=${ws}&${query}`, { as });
+    expect((await list(outsider, 'area=shared&offset=0')).status).toBe(404);
+    expect((await list(member, `area=private&offset=0&parentId=${secret!.id}`)).status).toBe(404);
+    const first = await list(member, 'area=shared&offset=0');
+    expect(first.body.nodes).toHaveLength(25);
+    expect(first.body.nodes[0]?.id).toBe(shared!.id);
+    expect(first.body.nodes[1]?.id).toBe('sidebar-shared-24');
+    expect(first.body.nextOffset).toBe(24);
+    const second = await list(member, 'area=shared&offset=24');
+    expect(second.body.nodes.map((item) => item.id)).toEqual(['sidebar-shared-0']);
+    expect(second.body.nextOffset).toBeNull();
+    const nested = await list(member, `area=shared&offset=0&parentId=${shared!.id}`);
+    expect(nested.body.nodes.map((item) => item.id)).toEqual(['sidebar-child']);
+    const privateRoots = await list(owner, 'area=private&offset=0');
+    expect(privateRoots.body.nodes.map((item) => item.id)).toEqual([
+      secret!.id,
+      'sidebar-private-child',
+    ]);
+    const actor = await loadActor(h.db, member.id);
+    const homeFirst = await listDocumentPage(h.db, actor, ws, 0);
+    const homeLast = await listDocumentPage(h.db, actor, ws, 24);
+    expect(homeFirst.documents).toHaveLength(24);
+    expect(homeFirst.hasMore).toBe(true);
+    expect(homeLast.documents).toHaveLength(2);
+    expect(homeLast.hasMore).toBe(false);
+    const homeIds = new Set([...homeFirst.documents, ...homeLast.documents].map((item) => item.id));
+    expect(homeIds.size).toBe(26);
+    expect(homeIds.has('sidebar-child')).toBe(true);
+    expect(homeIds.has('sidebar-private-child')).toBe(false);
+    expect(homeIds.has('sidebar-trashed')).toBe(false);
+  });
+
   it('anonymous: 401 everywhere', async () => {
     expect((await createFolder(null, { workspaceId: team, name: 'x' })).status).toBe(401);
     expect((await listFolders(null, team)).status).toBe(401);
