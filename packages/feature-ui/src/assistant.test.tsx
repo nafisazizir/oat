@@ -752,6 +752,20 @@ describe('ChatSession transport and navigation', () => {
     },
   );
 
+  it('keeps the rejected draft when a dock suggestion is also rejected', async () => {
+    const env = setup(async () => json({ error: { message: 'Service unavailable' } }, 503));
+    render(<ChatSession {...sessionProps} layout="dock" />, env);
+    const question = 'What should we do next?';
+    await send(question);
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask the assistant' });
+    await screen.findByRole('button', { name: 'Retry' });
+    expect(input.value).toBe(question);
+    await userEvent.click(screen.getByRole('button', { name: 'Summarize meeting' }));
+    await screen.findByRole('button', { name: 'Retry' });
+    expect(env.transport).toHaveBeenCalledTimes(2);
+    expect(input.value).toBe(question);
+  });
+
   it('does not offer a resend when the answer stream fails after accepting the question', async () => {
     const reply = stream();
     const env = setup(async (request) => reply.response(request.signal));

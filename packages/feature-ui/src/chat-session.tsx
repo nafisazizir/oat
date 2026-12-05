@@ -231,9 +231,10 @@ export function ChatSession({
   const rejected = error && sendRejected && last?.role === 'user' ? last : undefined;
   const rejectedQuestion = rejected?.parts.find((part) => part.type === 'text')?.text;
   const ask = useCallback(
-    (text: string) => {
+    (text: string, { keepRejectedDraft = true } = {}) => {
       const question = text.trim();
       if (!question || busy) return;
+      if (keepRejectedDraft && rejectedQuestion) setDraft((current) => current ?? rejectedQuestion);
       clearError();
       setSendRejected(false);
       setAnnouncement('The assistant is answering…');
@@ -242,7 +243,7 @@ export function ChatSession({
         ...(rejected ? { messageId: rejected.id } : {}),
       });
     },
-    [busy, clearError, sendMessage, rejected],
+    [busy, clearError, sendMessage, rejected, rejectedQuestion],
   );
 
   const api: ChatSessionApi = useMemo(
@@ -266,7 +267,7 @@ export function ChatSession({
     onChange: setDraft,
     onSend: (text: string) => {
       setDraft(null);
-      ask(text);
+      ask(text, { keepRejectedDraft: false });
     },
     onStop: () => void stop(),
   };
@@ -320,7 +321,7 @@ export function ChatSession({
                       variant="outline"
                       onClick={() => {
                         if (draft === rejectedQuestion) setDraft(null);
-                        ask(rejectedQuestion);
+                        ask(rejectedQuestion, { keepRejectedDraft: false });
                       }}
                     >
                       Retry
