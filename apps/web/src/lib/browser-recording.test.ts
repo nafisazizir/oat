@@ -328,17 +328,87 @@ describe('browser capture failures', () => {
     const before = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(before);
     expect(before.defaultPrevented).toBe(true);
-    deny(new Error('Permission denied'));
+    deny(new DOMException('Permission denied by system', 'NotAllowedError'));
     await start;
     expect(recording.snapshot()).toMatchObject({
       status: 'idle',
-      error: 'Permission denied',
+      error:
+        'Microphone access is blocked. Allow it for this site in your browser settings, and for your browser in your system settings, then retry.',
       pending: 0,
     });
     const after = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(after);
     expect(after.defaultPrevented).toBe(false);
   });
+
+  it.each([
+    ['NotFoundError', 'No microphone found.', 'Connect a microphone'],
+    ['OverconstrainedError', 'No microphone found.', 'select an input in your device settings'],
+    ['NotAllowedError', 'Microphone access is blocked.', 'in your browser settings'],
+    ['SecurityError', 'Microphone access is blocked.', 'for your browser in your system settings'],
+    ['NotReadableError', 'Microphone is unavailable.', 'Close other apps or tabs'],
+    ['AbortError', 'Microphone is unavailable.', 'Close other apps or tabs'],
+    ['UnknownError', 'Couldn’t open the microphone.', 'Check that it’s connected and allowed'],
+  ])(
+    'explains a %s from the microphone without exposing browser text',
+    async (name, cause, action) => {
+      vi.stubGlobal('window', new EventTarget());
+      const getUserMedia = vi.fn().mockRejectedValue(new DOMException('Raw browser error', name));
+      vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+      const recording = new BrowserRecording();
+      await recording.start('document', false, 'alice');
+      const { error, status } = recording.snapshot();
+      expect(status).toBe('idle');
+      expect(error).toContain(cause);
+      expect(error).toContain(action);
+      expect(error).not.toContain('Raw browser error');
+    },
+  );
+
+  it.each(['AbortError', 'NotAllowedError'])(
+    'explains a %s from the tab picker as unshared tab audio',
+    async (name) => {
+      vi.stubGlobal('window', new EventTarget());
+      const getDisplayMedia = vi
+        .fn()
+        .mockRejectedValue(new DOMException('Raw browser error', name));
+      const getUserMedia = vi.fn();
+      vi.stubGlobal('navigator', { mediaDevices: { getUserMedia, getDisplayMedia } });
+      const recording = new BrowserRecording();
+      await recording.start('document', true, 'alice');
+      expect(recording.snapshot()).toMatchObject({
+        status: 'idle',
+        error:
+          'Tab audio wasn’t shared. Retry, choose a browser tab, and turn on “Share tab audio”.',
+      });
+      expect(getUserMedia).not.toHaveBeenCalled();
+    },
+  );
+
+  it('requests the microphone again on Retry and continues with the new stream', async () => {
+    vi.stubGlobal('window', new EventTarget());
+    const stop = vi.fn();
+    const getUserMedia = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException('Requested device not found', 'NotFoundError'))
+      .mockResolvedValueOnce({ getTracks: () => [{ stop }] });
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+    const get = vi.spyOn(meetingApi, 'get').mockRejectedValue(new Error('Meeting unavailable'));
+    const recording = new BrowserRecording();
+    await recording.start('document', false, 'alice');
+    expect(recording.snapshot().error).toContain('No microphone found.');
+    expect(get).not.toHaveBeenCalled();
+
+    recording.retry();
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(recording.snapshot()).toMatchObject({ status: 'starting', error: null });
+    await vi.waitFor(() =>
+      expect(recording.snapshot()).toMatchObject({ status: 'idle', error: 'Meeting unavailable' }),
+    );
+    expect(get).toHaveBeenCalledWith('document', { recording: true, transcript: true });
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
   it('requests tab sharing while activation is fresh and explains missing audio with resource cleanup', async () => {
     vi.stubGlobal('window', new EventTarget());
     const video = { stop: vi.fn() };

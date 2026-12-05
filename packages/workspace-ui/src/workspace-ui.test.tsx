@@ -182,7 +182,33 @@ describe('shared workspace shell', () => {
     fireEvent.keyDown(window, { key: ',', metaKey: true, repeat: true });
     expect(host.navigate).toHaveBeenCalledTimes(2);
   });
-  it('shares aligned navigation and an account menu with reachable settings', async () => {
+  it.each([
+    ['Linux x86_64', 'Ctrl+K', 'Ctrl+,'],
+    ['Win32', 'Ctrl+K', 'Ctrl+,'],
+    ['MacIntel', '⌘K', '⌘,'],
+  ])('shows the browser shortcut labels on %s', async (platform, search, settings) => {
+    const platformSpy = vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+    try {
+      const { user } = setup();
+      const searchHint = screen
+        .getByRole('button', { name: 'Search' })
+        .parentElement?.querySelector('kbd');
+      await user.click(screen.getByTestId('workspace-switcher'));
+      const settingsHint = (
+        await screen.findByRole('menuitem', { name: /^Settings/ })
+      ).querySelector('kbd');
+      expect([searchHint?.textContent, settingsHint?.textContent]).toEqual([search, settings]);
+    } finally {
+      platformSpy.mockRestore();
+    }
+  });
+  it('shares aligned navigation and an account menu with reachable settings', async ({
+    onTestFinished,
+  }) => {
+    const platformSpy = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    onTestFinished(() => {
+      platformSpy.mockRestore();
+    });
     setup();
     expect(screen.getByTestId('sidebar-header-trigger')).toBeTruthy();
     expect(screen.getByTestId('workspace-switcher').textContent).toContain('Workspace');

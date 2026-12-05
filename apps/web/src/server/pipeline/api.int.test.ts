@@ -7,7 +7,7 @@
  */
 import { findFirstWorkspaceId } from '@oat/auth';
 import type { SyncPushEntry, SyncPushResponse } from '@oat/core';
-import { integration, pipelineRun } from '@oat/db';
+import { integration, meeting, pipelineRun } from '@oat/db';
 import { loadActor } from '@oat/services/actor';
 import {
   DispatchError,
@@ -238,6 +238,7 @@ describe('authorization', () => {
     expect((await getRun(viewer, shared.documentId)).body).toEqual({
       run: null,
       meetingEnded: true,
+      meetingInProgress: false,
       canRun: false,
     });
     const refused = await postRun(viewer, shared.documentId);
@@ -380,6 +381,7 @@ describe('resumed meetings, stuck and final failures, ended before 8.3', () => {
     expect(triggered).toHaveLength(0);
     expect((await getRun(owner, m.documentId)).body).toMatchObject({
       meetingEnded: false,
+      meetingInProgress: true,
       run: { status: 'completed', attempt: 1 },
     });
 
@@ -445,11 +447,13 @@ describe('resumed meetings, stuck and final failures, ended before 8.3', () => {
     expect((await getRun(viewer, m.documentId)).body).toEqual({
       run: null,
       meetingEnded: true,
+      meetingInProgress: false,
       canRun: false,
     });
     expect((await getRun(editor, m.documentId)).body).toEqual({
       run: null,
       meetingEnded: true,
+      meetingInProgress: false,
       canRun: true,
     });
     const started = await postRun(editor, m.documentId);
@@ -459,8 +463,18 @@ describe('resumed meetings, stuck and final failures, ended before 8.3', () => {
     expect((await getRun(editor, live.documentId)).body).toEqual({
       run: null,
       meetingEnded: false,
+      meetingInProgress: true,
       canRun: false,
     });
+  });
+
+  it('does not report an unrecorded note as in progress, even if it has a meeting row', async () => {
+    const documentId = uid('doc');
+    await push(owner, [docEntry(documentId, ownerOwnWs)]);
+    const idle = { run: null, meetingEnded: false, meetingInProgress: false, canRun: false };
+    expect((await getRun(owner, documentId)).body).toEqual(idle);
+    await h.db.insert(meeting).values({ id: uid('mtg'), documentId });
+    expect((await getRun(owner, documentId)).body).toEqual(idle);
   });
 });
 

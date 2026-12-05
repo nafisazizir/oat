@@ -52,6 +52,8 @@ export type PipelineRunResponse = {
   run: PipelineRunDto | null;
   /** The meeting has ended (a run can exist or be started). */
   meetingEnded: boolean;
+  /** A recording has started and has not ended. */
+  meetingInProgress: boolean;
   /** The caller may start / retry it (owner or editor of the note). */
   canRun: boolean;
 };

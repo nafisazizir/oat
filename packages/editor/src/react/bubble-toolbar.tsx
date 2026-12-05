@@ -19,17 +19,24 @@ import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@oat/ui/components/button';
 import { Input } from '@oat/ui/components/input';
 import { Separator } from '@oat/ui/components/separator';
+import { useShortcutModifier } from '@oat/ui/hooks/use-app-shortcut';
 
 type MarkName = 'bold' | 'italic' | 'strike' | 'code' | 'highlight';
 
 const TOOLBAR_PLUGIN_KEY = 'oatBubbleToolbar';
 
-const MARKS: { name: MarkName; label: string; shortcut: string; icon: React.ComponentType }[] = [
-  { name: 'bold', label: 'Bold', shortcut: '⌘B', icon: IconBold },
-  { name: 'italic', label: 'Italic', shortcut: '⌘I', icon: IconItalic },
-  { name: 'strike', label: 'Strikethrough', shortcut: '⌘⇧S', icon: IconStrikethrough },
-  { name: 'code', label: 'Inline code', shortcut: '⌘E', icon: IconCode },
-  { name: 'highlight', label: 'Highlight', shortcut: '⌘⇧H', icon: IconHighlight },
+const MARKS: {
+  name: MarkName;
+  label: string;
+  key: string;
+  shift?: boolean;
+  icon: React.ComponentType;
+}[] = [
+  { name: 'bold', label: 'Bold', key: 'B', icon: IconBold },
+  { name: 'italic', label: 'Italic', key: 'I', icon: IconItalic },
+  { name: 'strike', label: 'Strikethrough', key: 'S', shift: true, icon: IconStrikethrough },
+  { name: 'code', label: 'Inline code', key: 'E', icon: IconCode },
+  { name: 'highlight', label: 'Highlight', key: 'H', shift: true, icon: IconHighlight },
 ];
 
 /** `example.com` → `https://example.com`; keeps explicit schemes, `mailto:`, relative and `#` links. */
@@ -71,6 +78,12 @@ function toggleMark(editor: Editor, name: MarkName) {
  * Hidden in code blocks and for node selections.
  */
 export function BubbleToolbar({ editor }: { editor: Editor }) {
+  const modifier = useShortcutModifier();
+  const shortcutTitle = (label: string, key: string, shift = false) => {
+    if (!modifier) return label;
+    const shiftLabel = shift ? (modifier === '⌘' ? '⇧' : 'Shift+') : '';
+    return `${label} (${modifier}${shiftLabel}${key})`;
+  };
   const [linkMode, setLinkMode] = useState(false);
   const [href, setHref] = useState('');
   const [linkError, setLinkError] = useState('');
@@ -196,13 +209,13 @@ export function BubbleToolbar({ editor }: { editor: Editor }) {
         </div>
       ) : (
         <>
-          {MARKS.map(({ name, label, shortcut, icon: Icon }) => (
+          {MARKS.map(({ name, label, key, shift, icon: Icon }) => (
             <Button
               key={name}
               size="icon-sm"
               variant="ghost"
               aria-label={label}
-              title={`${label} (${shortcut})`}
+              title={shortcutTitle(label, key, shift)}
               aria-pressed={active[name]}
               className="aria-pressed:bg-gray-alpha-200 aria-pressed:text-gray-1000"
               onClick={() => toggleMark(editor, name)}
@@ -215,7 +228,7 @@ export function BubbleToolbar({ editor }: { editor: Editor }) {
             size="icon-sm"
             variant="ghost"
             aria-label={active.link ? 'Edit link' : 'Add link'}
-            title="Link (⌘K)"
+            title={shortcutTitle('Link', 'K')}
             aria-pressed={active.link}
             className="aria-pressed:bg-gray-alpha-200 aria-pressed:text-gray-1000"
             onClick={openLink}

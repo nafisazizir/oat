@@ -446,7 +446,13 @@ describe('desktop shell', () => {
     ).toHaveLength(2);
   });
 
-  it('opens the shared palette with Command-K and handles an offline empty result', async () => {
+  it('opens the shared palette with Command-K and handles an offline empty result', async ({
+    onTestFinished,
+  }) => {
+    const platformSpy = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    onTestFinished(() => {
+      platformSpy.mockRestore();
+    });
     render(<MainWindow />);
     const button = screen.getByRole('button', { name: 'Search' });
     expect(
