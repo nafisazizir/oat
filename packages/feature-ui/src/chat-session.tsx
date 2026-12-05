@@ -28,7 +28,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { describeChatError } from './chat-client';
 import { DockControlsOutlet } from './note-dock-controls';
 import { useFeatureUi } from './provider';
-import type { ChatScope, ChatSources, ChatUIMessage } from '@oat/services/dto/chat';
+import type {
+  ChatScope,
+  ChatSources,
+  ChatThreadDetail,
+  ChatUIMessage,
+} from '@oat/services/dto/chat';
 
 import { AssistantMessage, UserMessage } from './chat-message';
 import { ChatSessionContext, type ChatSessionApi } from './session-context';
@@ -50,8 +55,28 @@ const sleep = (ms: number, signal: AbortSignal) =>
     if (signal.aborted) done();
   });
 
-/** Where a session keeps its thread id: set from the first answer's response header. */
-type ThreadHolder = { current: string | null };
+function mergePageSources(current: ChatSources, page: ChatThreadDetail): ChatSources {
+  const citations = { ...current.citations };
+  const documents = { ...current.documents };
+  for (const { metadata } of page.messages) {
+    for (const { kind, id } of metadata?.citations ?? []) delete citations[`${kind}:${id}`];
+    for (const { documentId } of metadata?.proposals ?? []) delete documents[documentId];
+  }
+  return {
+    citations: { ...citations, ...page.sources.citations },
+    documents: { ...documents, ...page.sources.documents },
+  };
+}
+
+function holdThread(initialId: string | null) {
+  let id = initialId;
+  return {
+    read: () => id,
+    remember: (threadId: string) => {
+      id ??= threadId;
+    },
+  };
+}
 
 /**
  * The AI SDK transport for one session. Only the new question goes out (the server loads the history from
@@ -59,7 +84,7 @@ type ThreadHolder = { current: string | null };
  */
 function createTransport(
   scope: ChatScope,
-  thread: ThreadHolder,
+  thread: ReturnType<typeof holdThread>,
   transport: OatTransport,
   beforeSend: () => Promise<void>,
   onSendRejected: () => void,
@@ -67,14 +92,17 @@ function createTransport(
   const fetch = toFetch(transport);
   return new DefaultChatTransport<ChatUIMessage>({
     api: '/api/chat',
-    prepareSendMessagesRequest: ({ messages }) => ({
-      body: {
-        ...(thread.current ? { threadId: thread.current } : {}),
-        scope,
-        messages: messages.slice(-1),
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      },
-    }),
+    prepareSendMessagesRequest: ({ messages }) => {
+      const threadId = thread.read();
+      return {
+        body: {
+          ...(threadId ? { threadId } : {}),
+          scope,
+          messages: messages.slice(-1),
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        },
+      };
+    },
     fetch: async (input, init) => {
       init?.signal?.throwIfAborted();
       try {
@@ -86,7 +114,7 @@ function createTransport(
       init?.signal?.throwIfAborted();
       const res = await fetch(input, init);
       const id = res.headers.get('x-oat-thread-id');
-      if (id && !thread.current) thread.current = id;
+      if (id) thread.remember(id);
       // A rate limit or service rejection precedes the turn. A disconnect or generic server
       // error can happen after persistence, so don't offer to replay those or stream errors.
       if (!id && (res.status === 429 || res.status === 503)) onSendRejected();
@@ -101,6 +129,7 @@ export type ChatSessionProps = {
   threadId: string | null;
   initialMessages?: ChatUIMessage[];
   initialSources?: ChatSources;
+  initialOlderCursor?: string | null | undefined;
   /** A new thread was created by the first question, or a turn was saved (refresh thread lists). */
   onThreadSaved?: (threadId: string) => void;
   onBusyChange?: (busy: boolean) => void;
@@ -123,6 +152,7 @@ export function ChatSession({
   threadId: initialThreadId,
   initialMessages = [],
   initialSources = EMPTY_SOURCES,
+  initialOlderCursor = null,
   onThreadSaved,
   onBusyChange,
   placeholder,
@@ -136,8 +166,11 @@ export function ChatSession({
   const integration = useAssistantIntegration();
   const lifecycle = useRef<AbortController | null>(null);
   // Mutable on purpose (set by the transport); never read during render.
-  const [thread] = useState<ThreadHolder>(() => ({ current: initialThreadId }));
+  const [thread] = useState(() => holdThread(initialThreadId));
   const [sources, setSources] = useState<ChatSources>(initialSources);
+  const [olderCursor, setOlderCursor] = useState(initialOlderCursor);
+  const [olderStatus, setOlderStatus] = useState<'idle' | 'loading' | 'error'>('idle');
+  const loadingOlder = useRef(false);
   const [savedIds, setSavedIds] = useState<ReadonlySet<string>>(
     () => new Set(initialMessages.map((m) => m.id)),
   );
@@ -189,36 +222,84 @@ export function ChatSession({
     statusRef.current = { status, sendRejected };
   });
 
+  const rememberPage = useCallback((page: ChatThreadDetail) => {
+    setSources((current) => mergePageSources(current, page));
+    setSavedIds((current) => new Set([...current, ...page.messages.map((m) => m.id)]));
+  }, []);
+
+  async function loadOlder() {
+    const id = thread.read();
+    const signal = lifecycle.current?.signal;
+    if (!id || !signal || signal.aborted || !olderCursor || loadingOlder.current) return;
+    loadingOlder.current = true;
+    setOlderStatus('loading');
+    try {
+      const page = await client.chat.thread(id, { before: olderCursor, signal });
+      if (signal.aborted) return;
+      setMessages((current) => {
+        const ids = new Set(current.map((m) => m.id));
+        return [...page.messages.filter((m) => !ids.has(m.id)), ...current];
+      });
+      rememberPage(page);
+      setOlderCursor(page.olderCursor);
+      setOlderStatus('idle');
+    } catch {
+      if (!signal.aborted) setOlderStatus('error');
+    } finally {
+      loadingOlder.current = false;
+    }
+  }
+
+  const refreshMessage = useCallback(
+    async (messageId: string) => {
+      const id = thread.read();
+      const signal = lifecycle.current?.signal;
+      if (!id || !signal || signal.aborted) return;
+      const page = await client.chat.thread(id, { messageId, signal }).catch(() => null);
+      if (!page || signal.aborted) return;
+      const updated = page.messages.find((m) => m.id === messageId);
+      if (!updated) return;
+      setMessages((current) => current.map((m) => (m.id === messageId ? updated : m)));
+      rememberPage(page);
+      onSaved.current?.(id);
+    },
+    [client, rememberPage, setMessages, thread],
+  );
+
   const refresh = useCallback(
     async (expectMessageId?: string) => {
-      const id = thread.current;
+      const id = thread.read();
       const signal = lifecycle.current?.signal;
       if (!id || !signal || signal.aborted) return;
       for (let attempt = 0; attempt < 30; attempt++) {
         const detail = await client.chat.thread(id, { signal }).catch(() => null);
         if (signal.aborted) return;
         if (detail && (!expectMessageId || detail.messages.some((m) => m.id === expectMessageId))) {
-          const current = statusRef.current;
-          // Don't clobber a turn in progress. Keep a rejected question after the refreshed history.
-          if (current.status === 'ready' || current.status === 'error') {
-            if (current.sendRejected) {
-              setMessages((previous) => {
-                const rejected = previous.at(-1);
-                return rejected?.role === 'user' ? [...detail.messages, rejected] : detail.messages;
-              });
-            } else {
-              setMessages(detail.messages);
-            }
-            setSavedIds(new Set(detail.messages.map((m) => m.id)));
+          const { status, sendRejected } = statusRef.current;
+          if (status === 'ready' || status === 'error') {
+            const ids = new Set(detail.messages.map((m) => m.id));
+            setMessages((current) => {
+              const overlap = current.findIndex((m) => ids.has(m.id));
+              const refreshed = [
+                ...(overlap < 0
+                  ? []
+                  : current.slice(0, overlap).filter((m) => m.metadata?.threadId)),
+                ...detail.messages,
+              ];
+              const rejected = sendRejected ? current.at(-1) : undefined;
+              return rejected?.role === 'user' && !ids.has(rejected.id)
+                ? [...refreshed, rejected]
+                : refreshed;
+            });
+            rememberPage(detail);
           }
-          setSources(detail.sources);
           onSaved.current?.(id);
           return;
         }
         await sleep(Math.min(100 * (attempt + 1), 500), signal);
       }
     },
-    [setMessages, thread, client],
+    [setMessages, thread, client, rememberPage],
   );
   useEffect(() => {
     refreshRef.current = refresh;
@@ -260,14 +341,14 @@ export function ChatSession({
 
   const api: ChatSessionApi = useMemo(
     () => ({
-      threadId: () => thread.current,
+      threadId: thread.read,
       sources,
       isSaved: (id) => savedIds.has(id),
-      refresh: () => refresh(),
+      refresh: refreshMessage,
       ask,
       busy,
     }),
-    [sources, savedIds, refresh, ask, busy, thread],
+    [sources, savedIds, refreshMessage, ask, busy, thread],
   );
 
   const failure = error ? describeChatError(error) : null;
@@ -283,6 +364,11 @@ export function ChatSession({
     },
     onStop: () => void stop(),
   };
+  const latestQuestion = messages.findLast((message) => message.role === 'user');
+  const pendingQuestionId =
+    latestQuestion && !latestQuestion.metadata?.threadId && !savedIds.has(latestQuestion.id)
+      ? latestQuestion.id
+      : undefined;
 
   return (
     <ChatSessionContext.Provider value={api}>
@@ -308,7 +394,28 @@ export function ChatSession({
             messages={messages}
             busy={busy}
             lastId={last?.id}
+            pendingQuestionId={pendingQuestionId}
             answerActions={layout === 'dock'}
+            olderControl={
+              olderCursor && (
+                <div className="flex flex-col items-center gap-2 px-4 pt-5">
+                  {olderStatus === 'error' && (
+                    <p role="alert" className="text-copy-13 text-gray-900">
+                      Couldn’t load older messages.
+                    </p>
+                  )}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={olderStatus === 'loading' || busy}
+                    onClick={() => void loadOlder()}
+                  >
+                    {olderStatus === 'loading' && <Spinner data-icon="inline-start" />}
+                    Load older messages
+                  </Button>
+                </div>
+              )
+            }
           >
             {status === 'submitted' && last?.role === 'user' && (
               <p className="flex items-center gap-1.5 text-label-13 text-gray-900">
@@ -381,12 +488,16 @@ function MessageList({
   answerActions,
   busy,
   lastId,
+  pendingQuestionId,
+  olderControl,
   children,
 }: {
   messages: ChatUIMessage[];
   answerActions: boolean;
   busy: boolean;
   lastId: string | undefined;
+  pendingQuestionId: string | undefined;
+  olderControl: React.ReactNode;
   children: React.ReactNode;
 }) {
   // Each answer's question (for a stale proposal's "Re-run").
@@ -404,6 +515,7 @@ function MessageList({
     <MessageScrollerProvider autoScroll>
       <MessageScroller className="flex-1">
         <MessageScrollerViewport aria-label="Conversation" data-testid="chat-messages">
+          {olderControl}
           <MessageScrollerContent className="gap-5 px-4 py-5">
             {messages.map((message) => {
               if (message.role !== 'user' && message.role !== 'assistant') return null;
@@ -411,7 +523,7 @@ function MessageList({
                 <MessageScrollerItem
                   key={message.id}
                   messageId={message.id}
-                  scrollAnchor={message.role === 'user'}
+                  scrollAnchor={message.id === pendingQuestionId}
                 >
                   {message.role === 'user' ? (
                     <UserMessage message={message} />
@@ -429,6 +541,13 @@ function MessageList({
             {children}
           </MessageScrollerContent>
         </MessageScrollerViewport>
+        {olderControl && (
+          <MessageScrollerButton
+            direction="start"
+            aria-label="Scroll to older messages"
+            title="Scroll to older messages"
+          />
+        )}
         <MessageScrollerButton />
       </MessageScroller>
     </MessageScrollerProvider>
