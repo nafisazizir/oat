@@ -10,7 +10,6 @@ import type {
   CreateFolderInput,
   DocumentDetail,
   DocumentSharing,
-  FolderContentsPage,
   FolderSummary,
   MoveDocumentInput,
   MoveFolderInput,
@@ -95,8 +94,6 @@ export const sharingApi = {
 };
 
 export const foldersApi = {
-  children: (id: string, cursor: string) =>
-    request<FolderContentsPage>('GET', `/api/folders/${enc(id)}/children?cursor=${enc(cursor)}`),
   create: (input: CreateFolderInput) => request<FolderSummary>('POST', '/api/folders', input),
   rename: (id: string, name: string) =>
     request<FolderSummary>('PATCH', `/api/folders/${enc(id)}`, { name }),

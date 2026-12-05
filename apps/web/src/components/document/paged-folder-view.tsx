@@ -3,8 +3,8 @@
 import { useState } from 'react';
 import { Button } from '@oat/ui/components/button';
 import { FolderView } from '@oat/workspace-ui/folder-view';
+import { useWorkspaceHost } from '@oat/workspace-ui/host';
 
-import { foldersApi } from '@/lib/api-client';
 import type { FolderContentsPage, FolderSummary } from '@/lib/api-types';
 
 export function PagedFolderView({
@@ -16,6 +16,7 @@ export function PagedFolderView({
   workspace: { name: string };
   initial: FolderContentsPage;
 }) {
+  const { client } = useWorkspaceHost();
   const [list, setList] = useState<{
     initial: FolderContentsPage;
     page: FolderContentsPage;
@@ -28,7 +29,7 @@ export function PagedFolderView({
     if (cursor === null || list.status === 'loading') return;
     setList({ ...list, status: 'loading' });
     try {
-      const next = await foldersApi.children(folder.id, cursor);
+      const next = await client.folders.children(folder.id, cursor);
       setList((current) => {
         if (current.initial !== initial) return current;
         return {

@@ -11,6 +11,7 @@ import type {
   RenameFolderInput,
   MoveFolderInput,
   FolderSummary,
+  FolderContentsPage,
   DeleteFolderResult,
   SidebarPage,
   SidebarPageQuery,
@@ -262,6 +263,15 @@ export function createOatClient(transport: OatTransport) {
     },
     folders: {
       tree: endpoint<FolderSummary[]>()('GET', '/api/folders', workspaceQuery),
+      children: endpoint<FolderContentsPage>()(
+        'GET',
+        '/api/folders/[id]/children',
+        (id: string, cursor: string, options: RequestOptions = {}) => ({
+          params: { id },
+          query: { cursor },
+          ...options,
+        }),
+      ),
       create: endpoint<FolderSummary>()('POST', '/api/folders', bodyInput<CreateFolderInput>),
       update: endpoint<FolderSummary>()('PATCH', '/api/folders/[id]', withBody<RenameFolderInput>),
       move: endpoint<FolderSummary>()('POST', '/api/folders/[id]/move', withBody<MoveFolderInput>),
