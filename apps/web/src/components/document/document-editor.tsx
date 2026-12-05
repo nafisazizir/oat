@@ -19,7 +19,6 @@ const keepaliveClient = createOatClient(
 );
 const saveDocument: SaveDocument = (id, input, options) =>
   (options?.keepalive ? keepaliveClient : client).documents.update(id, input);
-const reloadDocument = () => window.location.reload();
 type Extras = {
   renderMeta?(enhanceAction: ReactNode): ReactNode;
   headerActions?: ReactNode;
@@ -38,13 +37,7 @@ export function DocumentEditor({
     [document.id],
   );
   return (
-    <PageEditor
-      document={document}
-      workspace={workspace}
-      save={saveDocument}
-      onSaved={onSaved}
-      onReload={reloadDocument}
-    >
+    <PageEditor document={document} workspace={workspace} save={saveDocument} onSaved={onSaved}>
       <WebSurface {...extras} />
     </PageEditor>
   );

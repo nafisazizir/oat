@@ -481,3 +481,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Tasks fetch failures](tasks/tasks-fetch-error.md) · Reproduced the silent 503
   in the web app. The shared Tasks view now scopes its last successful result to the same query and
   shows a recoverable alert independently of retained rows.
+- 2026-12-05 · [Web production configuration](tasks/web-prod-config.md) · Production startup
+  validates provider settings, and the web app sends a site-wide security policy. Verified
+  exit 1 with missing config and a 200 response with all configured headers in a mock-free setup.

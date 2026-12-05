@@ -27,7 +27,25 @@ test('share page runs under its CSP in a production build: no violations, hydrat
   page,
   browser,
 }) => {
-  await page.goto('/home');
+  const home = await page.goto('/home');
+  expect(home?.headers()).toMatchObject({
+    'content-security-policy': expect.stringContaining("frame-ancestors 'none'"),
+    'strict-transport-security': 'max-age=31536000',
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'referrer-policy': 'strict-origin-when-cross-origin',
+    'permissions-policy': expect.stringContaining('microphone=(self)'),
+  });
+  expect(home?.headers()['content-security-policy']).not.toContain('unsafe-eval');
+  const consent = await page.request.get('/api/settings/consent/browser');
+  expect(consent.status()).toBe(400);
+  const consentCsp = consent.headers()['content-security-policy'];
+  const formAction = consentCsp
+    ?.split('; ')
+    .find((directive) => directive.startsWith('form-action '));
+  expect(formAction?.split(' ')).toEqual(
+    expect.arrayContaining(['https://accounts.google.com', 'http://localhost:18089']),
+  );
   const doc = await apiCreateDocument(page, { title: 'Production share' });
   expect(
     (await apiUpdateDocument(page, doc.id, { baseVersion: 0, contentJson: NOTE })).status(),
@@ -60,6 +78,10 @@ test('share page runs under its CSP in a production build: no violations, hydrat
   expect(res?.status()).toBe(200);
   const csp = res!.headers()['content-security-policy']!;
   expect(csp).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
+  expect(
+    (await res!.headersArray()).filter(({ name }) => name === 'content-security-policy'),
+  ).toHaveLength(1);
+  expect(res!.headers()['referrer-policy']).toBe('no-referrer');
   expect(csp).not.toContain('unsafe-eval');
 
   // Scripts ran: React hydrated (the marker is set by client code) and the theme script applied `.dark`.
