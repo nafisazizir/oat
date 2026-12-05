@@ -190,20 +190,37 @@ test('a force-closed recording tab can be reopened, but a live device still bloc
   ).toBe(false);
   await expect.soft(reopened.getByText('Live', { exact: true })).toBeHidden({ timeout: 5000 });
   await screenshot(reopened, 'reopened-before-retry');
+
+  await reopened.route('**/api/sync/push', (route) => route.fulfill({ status: 503 }));
+  const failedPush = reopened.waitForResponse(
+    (response) => response.url().endsWith('/api/sync/push') && response.status() === 503,
+  );
   await startMic(reopened);
+  await expect(recordingStatus(reopened)).toHaveAttribute('data-status', 'recording');
+  await failedPush;
+  await reopened.close({ runBeforeUnload: false });
+
+  const retried = await sameBrowser.newPage();
+  await retried.goto(url);
+  expect(await (await retried.request.get(meetingUrl)).json()).toMatchObject({
+    startedAt: first.startedAt,
+    endedAt: null,
+  });
+  await expect.soft(retried.getByText('Live', { exact: true })).toBeHidden({ timeout: 5000 });
+  await startMic(retried);
   try {
-    await expect(recordingStatus(reopened)).toHaveAttribute('data-status', 'recording', {
+    await expect(recordingStatus(retried)).toHaveAttribute('data-status', 'recording', {
       timeout: 5000,
     });
   } finally {
-    await screenshot(reopened, 'reopened-after-retry');
+    await screenshot(retried, 'reopened-after-retry');
   }
   await expect
-    .poll(async () => (await (await reopened.request.get(meetingUrl)).json()).startedAt)
+    .poll(async () => (await (await retried.request.get(meetingUrl)).json()).startedAt)
     .not.toBe(first.startedAt);
-  await reopened.getByRole('button', { name: 'Stop recording', exact: true }).click();
+  await retried.getByRole('button', { name: 'Stop recording', exact: true }).click();
   await expect
-    .poll(async () => await (await reopened.request.get(meetingUrl)).json())
+    .poll(async () => await (await retried.request.get(meetingUrl)).json())
     .toMatchObject({ meetingId: first.meetingId, endedAt: expect.any(String) });
 });
 

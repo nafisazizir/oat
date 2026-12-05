@@ -537,3 +537,5 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Recover a web recording after losing its tab](tasks/stale-live-recording.md) ·
   Reproduced the Live badge and start failure after Chromium released the recording lock; added
   same-browser recovery without changing the guard for another device.
+  Review follow-up: keep recognizing the first start if a restarted tab closes before syncing;
+  verified in Chromium with the restart push forced to return HTTP 503.

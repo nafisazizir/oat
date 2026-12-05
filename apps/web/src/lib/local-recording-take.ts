@@ -2,11 +2,12 @@ export const recordingLockName = (meetingId: string) => `oat-recording:${meeting
 
 const takeKey = (userId: string, meetingId: string) =>
   `oat-recording-take:${encodeURIComponent(userId)}:${meetingId}`;
+const readTakes = (key: string) => window.localStorage.getItem(key)?.split('\n') ?? [];
 
 // Match the exact take, not just the meeting: a later take could have been started on another device.
 export function isLocalRecordingTake(userId: string, meetingId: string, startedAt: string) {
   try {
-    return window.localStorage.getItem(takeKey(userId, meetingId)) === startedAt;
+    return readTakes(takeKey(userId, meetingId)).includes(startedAt);
   } catch {
     return false;
   }
@@ -14,7 +15,9 @@ export function isLocalRecordingTake(userId: string, meetingId: string, startedA
 
 export function markLocalRecordingTake(userId: string, meetingId: string, startedAt: string) {
   try {
-    window.localStorage.setItem(takeKey(userId, meetingId), startedAt);
+    // Until this start syncs, the server may still return an earlier local take.
+    const key = takeKey(userId, meetingId);
+    window.localStorage.setItem(key, [...new Set([...readTakes(key), startedAt])].join('\n'));
   } catch {
     // Storage may be disabled; recordings still work without same-browser recovery.
   }
