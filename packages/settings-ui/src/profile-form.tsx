@@ -32,7 +32,6 @@ function Row({
   label,
   hint,
   count,
-  invalid,
   children,
 }: {
   id: string;
@@ -40,15 +39,11 @@ function Row({
   hint?: string;
   /** `[used, max]`: shown once the field is past half its limit. */
   count?: [number, number];
-  invalid?: boolean;
   children: React.ReactNode;
 }) {
   const [used, max] = count ?? [0, 0];
   return (
-    <Field
-      data-invalid={invalid || undefined}
-      className="gap-2 border-b border-gray-alpha-400 py-3 last:border-b-0 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] sm:items-start sm:gap-6"
-    >
+    <Field className="gap-2 border-b border-gray-alpha-400 py-3 last:border-b-0 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] sm:items-start sm:gap-6">
       <FieldContent className="sm:pt-1.5">
         <FieldLabel htmlFor={id}>{label}</FieldLabel>
         {hint && <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription>}
@@ -92,9 +87,15 @@ export function ProfileForm({ profile }: { profile: ProfileDto }) {
   const [pending, startTransition] = useTransition();
 
   const terms = parseVocabulary(form.vocabulary);
-  const tooLong = terms.some((t) => t.length > PROFILE_LIMITS.vocabularyTermLength);
+  const vocabularyError =
+    terms.length > PROFILE_LIMITS.vocabularyTerms
+      ? `Keep the list to ${PROFILE_LIMITS.vocabularyTerms} terms or fewer.`
+      : terms.some((term) => term.length > PROFILE_LIMITS.vocabularyTermLength)
+        ? `Keep each term to ${PROFILE_LIMITS.vocabularyTermLength} characters or fewer.`
+        : null;
   const dirty = JSON.stringify(form) !== JSON.stringify(toForm(saved));
   const nameMissing = !form.name.trim();
+  const saveDisabled = !dirty || nameMissing || pending || vocabularyError !== null;
 
   const set =
     (key: keyof typeof form) =>
@@ -107,7 +108,7 @@ export function ProfileForm({ profile }: { profile: ProfileDto }) {
       data-testid="profile-form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!dirty || nameMissing || pending) return;
+        if (saveDisabled) return;
         startTransition(async () => {
           try {
             const next = await client.profile.update({
@@ -189,7 +190,6 @@ export function ProfileForm({ profile }: { profile: ProfileDto }) {
           label="Names and terms"
           hint="One per line. Spelled right in notes and live transcripts."
           count={[terms.length, PROFILE_LIMITS.vocabularyTerms]}
-          invalid={tooLong}
         >
           <Textarea
             id="profile-vocabulary"
@@ -197,18 +197,18 @@ export function ProfileForm({ profile }: { profile: ProfileDto }) {
             onChange={set('vocabulary')}
             rows={4}
             aria-describedby={
-              tooLong
+              vocabularyError
                 ? 'profile-vocabulary-hint profile-vocabulary-error'
                 : 'profile-vocabulary-hint'
             }
-            aria-invalid={tooLong || undefined}
+            aria-invalid={vocabularyError ? true : undefined}
             disabled={pending}
             placeholder={'Brightsmile\nDentaCore\nMei Lin'}
-            className="min-h-24 text-copy-14-mono"
+            className="max-h-44 min-h-24 overflow-y-auto text-copy-14-mono aria-invalid:border-red-900"
           />
-          {tooLong && (
-            <FieldError id="profile-vocabulary-error">
-              Keep each term under {PROFILE_LIMITS.vocabularyTermLength} characters.
+          {vocabularyError && (
+            <FieldError id="profile-vocabulary-error" className="text-red-900">
+              {vocabularyError}
             </FieldError>
           )}
         </Row>
@@ -229,7 +229,7 @@ export function ProfileForm({ profile }: { profile: ProfileDto }) {
           type="submit"
           variant="secondary"
           size="sm"
-          disabled={!dirty || nameMissing || pending}
+          disabled={saveDisabled}
           data-testid="profile-save"
         >
           {pending && <Spinner data-icon="inline-start" />}

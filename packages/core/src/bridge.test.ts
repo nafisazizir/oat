@@ -39,6 +39,8 @@ describe('bridge contract', () => {
     const download = bridgeContract.invoke['settings:export-notes'].request;
     expect(download.safeParse({ workspaceId: 'team_1' }).success).toBe(true);
     expect(download.safeParse({ workspaceId: 'team_1', path: '/etc/example' }).success).toBe(false);
+    const result = { count: 2_000, truncated: true };
+    expect(bridgeContract.invoke['settings:export-notes'].response.parse(result)).toEqual(result);
   });
   it('channel names are unique across invoke, send and subscribe', () => {
     const all = [...bridgeChannels.invoke, ...bridgeChannels.send, ...bridgeChannels.subscribe];
