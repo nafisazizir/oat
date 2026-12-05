@@ -23,6 +23,7 @@ import type { DocumentDetail } from '@oat/services/dto/api-types';
 import { formatDay } from './format';
 import { documentNode, titleOf } from './tree';
 import { useWorkspaceHost } from './host';
+import { useShellData } from './shell-data';
 import { type SaveState, type SaveDocument, useAutosave } from './use-autosave';
 
 type WorkspaceAudience = { name: string };
@@ -41,7 +42,10 @@ export type PageEditorProps = {
   onSaved?: (doc: DocumentDetail, patch: { title?: string; contentJson?: JSONContent }) => void;
 };
 
-function usePageEditorState({ document: doc, workspace, save, onSaved }: PageEditorProps) {
+function usePageEditorState(
+  { document: doc, workspace, save, onSaved }: PageEditorProps,
+  accountId: string,
+) {
   const host = useWorkspaceHost();
   const [title, setTitle] = useState(doc.title);
   // The editor's content: as loaded, then replaced when an enhancement lands (4.4).
@@ -54,10 +58,15 @@ function usePageEditorState({ document: doc, workspace, save, onSaved }: PageEdi
   const [autoFocusTitle] = useState(() => editable && !doc.title && isEmptyDoc(doc.contentJson));
 
   const autosave = useAutosave({
+    accountId,
     id: doc.id,
     version: doc.version,
-    initial: { title: doc.title, contentJson: doc.contentJson },
+    initial: doc,
     enabled: editable,
+    onRestore: (patch) => {
+      if (patch.title !== undefined) setTitle(patch.title);
+      if (patch.contentJson !== undefined) setContent(patch.contentJson);
+    },
     save,
     onSaved: (saved, patch) => {
       setUpdatedAt(saved.updatedAt);
@@ -102,8 +111,23 @@ export function usePageEditor() {
   return editor;
 }
 
-export function PageEditor({ children, ...props }: PageEditorProps) {
-  const editor = usePageEditorState(props);
+export function PageEditor(props: PageEditorProps) {
+  const { user } = useShellData();
+  return (
+    <PageEditorSession
+      key={JSON.stringify([user.id, props.document.id])}
+      {...props}
+      accountId={user.id}
+    />
+  );
+}
+
+function PageEditorSession({
+  children,
+  accountId,
+  ...props
+}: PageEditorProps & { accountId: string }) {
+  const editor = usePageEditorState(props, accountId);
   return <PageEditorContext value={editor}>{children ?? <PageEditorSurface />}</PageEditorContext>;
 }
 
@@ -144,7 +168,7 @@ export function PageEditorSurface({
   } = usePageEditor();
   const isMeeting = doc.kind === 'meeting';
   const node = documentNode(doc);
-  const canType = editable && !autosave.conflict;
+  const canType = editable && !autosave.conflict && !autosave.recoveringConflict;
   const shownTitle = autosave.conflict?.local.title ?? title;
 
   return (

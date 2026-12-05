@@ -150,11 +150,13 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
     async ({ area = 'private', folderId = null, kind = 'page' }: NewPageOptions = {}) => {
       if (busy.current) return;
       busy.current = true;
-      const shown = tree.apply({
-        type: 'create',
-        node: placeholder(kind === 'meeting' ? 'meeting' : 'page', '', area, folderId),
-      });
+      let shown: ReturnType<typeof tree.apply> | undefined;
       try {
+        if (host.confirmNavigation && !(await host.confirmNavigation())) return;
+        shown = tree.apply({
+          type: 'create',
+          node: placeholder(kind === 'meeting' ? 'meeting' : 'page', '', area, folderId),
+        });
         const doc = await client.documents.create({
           workspaceId: workspace.id,
           folderId,
@@ -162,10 +164,12 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
           ...(folderId ? {} : { visibility: area === 'shared' ? 'workspace' : 'private' }),
         });
         shown.confirm();
-        host.navigate({ view: 'document', id: doc.id });
+        const target = { view: 'document' as const, id: doc.id };
+        if (host.confirmNavigation) host.navigate(target, { confirmed: true });
+        else host.navigate(target);
         refresh();
       } catch (error) {
-        shown.rollback();
+        shown?.rollback();
         errorToast(
           error,
           kind === 'meeting' ? 'Couldn’t create the note' : 'Couldn’t create the page',

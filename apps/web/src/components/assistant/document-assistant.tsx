@@ -5,6 +5,7 @@ import {
   segmentHref,
 } from '@oat/feature-ui/assistant';
 import { createContext, useCallback, useContext, useState, type ComponentProps } from 'react';
+import { useWorkspaceHost } from '@oat/workspace-ui/host';
 import type { Route } from 'next';
 import { usePathname, useRouter } from 'next/navigation';
 
@@ -20,18 +21,23 @@ export function DocumentAssistant(
   >,
 ) {
   const router = useRouter();
+  const { confirmNavigation } = useWorkspaceHost();
   const pathname = usePathname();
   const [citationRevision, setCitationRevision] = useState(0);
   const openTranscript = useCallback<
     NonNullable<ComponentProps<typeof SharedDocumentAssistant>['onOpenTranscript']>
   >(
     (citation) => {
-      setCitationRevision((revision) => revision + 1);
-      router.replace(segmentHref(citation.documentId, citation.startMs, citation.id) as Route, {
-        scroll: false,
-      });
+      const navigate = () => {
+        setCitationRevision((revision) => revision + 1);
+        router.replace(segmentHref(citation.documentId, citation.startMs, citation.id) as Route, {
+          scroll: false,
+        });
+      };
+      if (citation.documentId === props.documentId || !confirmNavigation) navigate();
+      else void confirmNavigation().then((allowed) => allowed && navigate());
     },
-    [router],
+    [confirmNavigation, props.documentId, router],
   );
   return (
     <SharedDocumentAssistant
