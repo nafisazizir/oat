@@ -20,6 +20,7 @@ export const CONFERENCE_LABELS: Record<ConferenceProvider, string> = {
 };
 
 function toView(event: CalendarEvent, now: Date): UpcomingMeetingView {
+  const nowMs = now.getTime();
   return {
     id: event.id,
     title: event.title,
@@ -30,7 +31,7 @@ function toView(event: CalendarEvent, now: Date): UpcomingMeetingView {
     people: event.attendees.length,
     conferenceUrl: event.conferenceUrl,
     conferenceLabel: event.conferenceProvider ? CONFERENCE_LABELS[event.conferenceProvider] : null,
-    inProgress: event.start.getTime() <= now.getTime(),
+    inProgress: event.start.getTime() <= nowMs && nowMs < event.end.getTime(),
   };
 }
 
@@ -87,24 +88,26 @@ export async function UpcomingMeetings() {
       </Section>
     );
   }
+  const emptyNotice = (
+    <UpcomingToday>
+      <ComingUpNotice
+        icon={IconCalendarOff}
+        title="Nothing coming up"
+        description="No meetings on your calendar in the next two weeks."
+        action={settingsLink('Calendar settings')}
+        data-testid="upcoming-empty"
+      />
+    </UpcomingToday>
+  );
   if (events.length === 0) {
-    return (
-      <Section>
-        <UpcomingToday>
-          <ComingUpNotice
-            icon={IconCalendarOff}
-            title="Nothing coming up"
-            description="No meetings on your calendar in the next two weeks."
-            action={settingsLink('Calendar settings')}
-            data-testid="upcoming-empty"
-          />
-        </UpcomingToday>
-      </Section>
-    );
+    return <Section>{emptyNotice}</Section>;
   }
   return (
     <Section>
-      <UpcomingMeetingDays meetings={events.map((event) => toView(event, now))} />
+      <UpcomingMeetingDays
+        meetings={events.map((event) => toView(event, now))}
+        empty={emptyNotice}
+      />
     </Section>
   );
 }

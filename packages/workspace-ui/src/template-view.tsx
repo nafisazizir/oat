@@ -163,13 +163,22 @@ const BLANK = { name: '', instructions: '', sections: [{ heading: 'Summary', ins
 export function NewTemplateView({ initialData }: { initialData?: InitialNew }) {
   const shell = useShellData();
   const workspace = initialData?.workspace ?? shell.workspace;
-  return <NewTemplate key={workspace.id} initialData={initialData} workspace={workspace} />;
+  return (
+    <NewTemplate
+      key={`${shell.user.id}:${workspace.id}`}
+      accountId={shell.user.id}
+      initialData={initialData}
+      workspace={workspace}
+    />
+  );
 }
 
 function NewTemplate({
+  accountId,
   initialData,
   workspace,
 }: {
+  accountId: string;
   initialData?: InitialNew;
   workspace: Workspace;
 }) {
@@ -189,7 +198,12 @@ function NewTemplate({
         <span>New in {workspace.name}</span>
       </div>
       {data.canCreate ? (
-        <TemplateEditor mode="create" workspaceId={workspace.id} initial={BLANK} />
+        <TemplateEditor
+          mode="create"
+          accountId={accountId}
+          workspaceId={workspace.id}
+          initial={BLANK}
+        />
       ) : (
         <EmptyState
           icon={IconLock}

@@ -197,6 +197,60 @@ describe('SearchDialog', () => {
     expect(screen.getByText('Search all results for “missing”')).toBeTruthy();
   });
 
+  it('retries a failed search in place and keeps local commands working', async () => {
+    const search = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValue({ query: 'Found', notes: { items: [hit], nextCursor: null } });
+    const openSettings = vi.fn();
+    const onOpenChange = vi.fn();
+    const value = adapter([{ id: 'server', search }]);
+    render(
+      <SearchDialog
+        open
+        onOpenChange={onOpenChange}
+        commandGroups={[
+          {
+            heading: 'Go to',
+            items: [
+              { value: 'Settings', text: 'Settings Found', icon: null, onSelect: openSettings },
+            ],
+          },
+        ]}
+      />,
+      { wrapper: wrap(value) },
+    );
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Found' } });
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Settings Found' })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('option', { name: 'Try again' }));
+    expect(await screen.findByTestId('search-result-note')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Try again' })).toBeNull();
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(search.mock.calls.map(([q]) => q)).toEqual(['Found', 'Found']);
+    expect(document.activeElement).toBe(screen.getByRole('combobox'));
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(value.navigate).not.toHaveBeenCalled();
+  });
+
+  it('selects Try again after a failure so Enter retries', async () => {
+    const search = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValue({ query: 'Found', notes: { items: [hit], nextCursor: null } });
+    render(<SearchDialog open onOpenChange={vi.fn()} />, {
+      wrapper: wrap(adapter([{ id: 'server', search }])),
+    });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Found' } });
+    const retry = await screen.findByRole('option', { name: 'Try again' });
+    expect(retry.getAttribute('aria-selected')).toBe('true');
+    await userEvent.keyboard('{Enter}');
+    const result = await screen.findByTestId('search-result-note');
+    expect(result.getAttribute('aria-selected')).toBe('true');
+  });
+
   it.each(['click', 'keyboard'])(
     'exposes a single native option/link and navigates once on %s',
     async (mode) => {

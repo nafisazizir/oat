@@ -10,6 +10,11 @@
 import type { CalendarSnapshot, UpcomingEvent } from '@oat/core/bridge';
 import { useWorkspaceHost } from '@oat/workspace-ui';
 import { ComingUp, ComingUpDay, ComingUpNotice, startOfDay } from '@oat/workspace-ui/coming-up';
+import {
+  isMeetingActive,
+  isMeetingInProgress,
+  useUpcomingClock,
+} from '@oat/workspace-ui/coming-up-clock';
 import { Badge } from '@oat/ui/components/badge';
 import { Button } from '@oat/ui/components/button';
 import { cn } from '@oat/ui/lib/utils';
@@ -19,6 +24,8 @@ import { useState } from 'react';
 
 import { BridgeCallError, call } from '../bridge.ts';
 import { CONFERENCE_LABELS, formatRange, groupByDay } from './calendar-state.ts';
+
+const NO_EVENTS: readonly UpcomingEvent[] = [];
 
 export function UpcomingList({
   snapshot,
@@ -34,9 +41,11 @@ export function UpcomingList({
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const nowMs = useUpcomingClock(snapshot?.events ?? NO_EVENTS, snapshot !== null);
   if (!snapshot) return null;
-  const now = new Date();
-  const groups = groupByDay(snapshot.events, now);
+  const now = new Date(nowMs);
+  const activeEvents = snapshot.events.filter((event) => isMeetingActive(event, nowMs));
+  const groups = groupByDay(activeEvents, now);
   const cta = connectAction(snapshot);
   const readable = snapshot.eventkit === 'full_access' || snapshot.google === 'ok';
   // Nothing to show and nothing to offer (signed out, still loading, calendars off).
@@ -167,7 +176,7 @@ function UpcomingRow({
   onStart: () => void;
 }) {
   const title = event.title || 'Untitled event';
-  const live = new Date(event.start).getTime() <= now.getTime();
+  const live = isMeetingInProgress(event, now.getTime());
   const hasNote = event.documentId !== null;
   return (
     <button
