@@ -50,7 +50,7 @@ const newKey = () => `s${++keySeq}`;
 const withKeys = (sections: readonly TemplateSection[]): EditableSection[] =>
   sections.map((s) => ({ heading: s.heading, instructions: s.instructions, key: newKey() }));
 
-const fieldsOf = (name: string, instructions: string, sections: readonly EditableSection[]) => ({
+const fieldsOf = (name: string, instructions: string, sections: readonly TemplateSection[]) => ({
   name,
   instructions,
   sections: sections.map(({ heading, instructions: how }) => ({ heading, instructions: how })),
@@ -58,6 +58,15 @@ const fieldsOf = (name: string, instructions: string, sections: readonly Editabl
 
 const sameFields = (a: TemplateFields, b: TemplateFields) =>
   JSON.stringify(a) === JSON.stringify(b);
+
+type CreatedDraft = { fields: TemplateFields; saved: TemplateFields; updatedAt: string };
+const createdDrafts = new Map<string, () => CreatedDraft | null>();
+
+function takeCreatedDraft(key: string) {
+  const read = createdDrafts.get(key);
+  createdDrafts.delete(key);
+  return read?.();
+}
 
 function readDraft(key: string): TemplateFields | null {
   try {
@@ -107,6 +116,7 @@ export type TemplateEditorProps =
     }
   | {
       mode: 'edit';
+      accountId: string;
       workspaceId: string;
       templateId: string;
       updatedAt: string;
@@ -149,27 +159,32 @@ export function TemplateEditor(props: TemplateEditorProps) {
     () => fieldsOf(name, instructions, sections),
     [name, instructions, sections],
   );
-  const draftKey =
-    props.mode === 'create'
-      ? `oat:template-draft:v1:${encodeURIComponent(props.accountId)}:${encodeURIComponent(props.workspaceId)}`
-      : null;
+  const draftScope = `oat:template-draft:v1:${encodeURIComponent(props.accountId)}:${encodeURIComponent(props.workspaceId)}`;
+  const draftKey = props.mode === 'create' ? draftScope : null;
+  const createdKey = props.mode === 'edit' ? `${draftScope}:${props.templateId}` : null;
+  const createCompleted = useRef(false);
   const latest = useRef(fields);
   useEffect(() => {
-    if (draftKey && latest.current !== fields) {
+    if (draftKey && !createCompleted.current && latest.current !== fields) {
       writeDraft(draftKey, sameFields(fields, saved) ? null : fields);
     }
     latest.current = fields;
   }, [draftKey, fields, saved]);
 
   useEffect(() => {
-    const draft = draftKey && readDraft(draftKey);
+    const created = createdKey ? takeCreatedDraft(createdKey) : undefined;
+    const draft = created?.fields ?? (draftKey && readDraft(draftKey));
     if (!draft) return;
     // The browser draft is only available after hydration and may be incomplete.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setName(draft.name);
     setInstructions(draft.instructions);
     setSections(withKeys(draft.sections));
-  }, [draftKey]);
+    if (created) {
+      setSaved(created.saved);
+      setExpectedUpdatedAt(created.updatedAt);
+    }
+  }, [createdKey, draftKey]);
 
   const dirty = props.mode === 'create' || !sameFields(fields, saved);
   const validation = templateInputSchema.safeParse(fields);
@@ -240,6 +255,16 @@ export function TemplateEditor(props: TemplateEditorProps) {
           const { template } = await host.client.templates.create({
             workspaceId: props.workspaceId,
             ...data,
+          });
+          createCompleted.current = true;
+          createdDrafts.set(`${draftScope}:${template.id}`, () => {
+            const current = latest.current;
+            if (sameFields(current, sent)) return null;
+            return {
+              fields: current,
+              saved: fieldsOf(template.name, template.instructions, template.sections),
+              updatedAt: template.updatedAt,
+            };
           });
           if (draftKey) writeDraft(draftKey, null);
           toast.success('Template created');
