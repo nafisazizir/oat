@@ -60,8 +60,8 @@ orchestrator moves on to other unblocked work.
 
 ## 3. Global gates (every task)
 
-- **`pnpm run ci` is the local gate** (D-12; `scripts/ci.mjs`; GitHub runs only its `--fast` steps on PRs,
-  pushes to `main` and manual dispatch, D-42): format,
+- **`pnpm run ci` is the local gate** (D-12; `scripts/ci.mjs`; GitHub runs the fast, integration and web
+  E2E gates on PRs, pushes to `main` and manual dispatch): format,
   actionlint, typecheck, lint, unit tests, then — ensuring the shared compose stack is up (no-op when healthy) —
   a migration check on a throwaway DB, `test:int`, package e2e (Playwright, free port each) and, on macOS, the
   Swift sidecar (build, test, synthetic capture). Green = every step `pass` or `skip`. While iterating,
@@ -71,7 +71,7 @@ orchestrator moves on to other unblocked work.
   env-selected base URL; real-provider smoke tests are skipped unless the key is set.
 - New logic has tests; bug fixes have a regression test.
 - Update affected unit, integration, web E2E and desktop E2E tests with the change. Run the relevant checks
-  locally rather than relying on the hosted fast tier, and correct stale tests or docs you find.
+  locally, and correct stale tests or docs you find.
 - Permission-sensitive code goes through `packages/core/permissions.ts` and has tests for deny cases.
 - AI prompt/behaviour changes: `pnpm --filter @oat/ai eval` does not regress vs `main`.
 - No secrets committed; env vars documented in `.env.example`.

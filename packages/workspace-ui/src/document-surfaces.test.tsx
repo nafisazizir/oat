@@ -466,6 +466,16 @@ describe('PageEditor', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
   });
+  it('exposes the title as the page heading, named by the current title', async () => {
+    const { Wrapper } = fake();
+    render(<PageEditor document={doc} workspace={workspace} />, { wrapper: Wrapper });
+    const heading = screen.getByRole('heading', { level: 1, name: 'Page title' });
+    const title = within(heading).getByRole('textbox', { name: 'Title' });
+    await userEvent.clear(title);
+    expect(screen.getByRole('heading', { level: 1, name: 'Untitled' })).toBe(heading);
+    await userEvent.type(title, 'Roadmap');
+    expect(screen.getByRole('heading', { level: 1, name: 'Roadmap' })).toBe(heading);
+  });
   it('renders empty, read-only pages without saving', async () => {
     const { Wrapper, update } = fake();
     render(

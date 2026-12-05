@@ -1,10 +1,11 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 
 import { createDb, meeting, participant, transcriptSegment } from '@oat/db';
+import { syncActionItems } from '@oat/indexing';
 import type { Page } from '@playwright/test';
 
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
-import { apiCreateDocument, runCommand, unique } from './docs-helpers';
+import { apiCreateDocument, apiUpdateDocument, runCommand, unique } from './docs-helpers';
 import { expect, test } from './fixtures';
 import { databaseUrlFile, EVIDENCE_8_4 } from './paths';
 import { verifyFeatureSurface } from './feature-surfaces';
@@ -181,4 +182,73 @@ test('⌘K opens My tasks; empty state when nothing is assigned', async ({ page 
   await expect(page.getByRole('heading', { name: 'My tasks' })).toBeVisible();
   await expect(page.getByText('Nothing assigned to you')).toBeVisible();
   await evidence(page, 'my-tasks-empty');
+});
+
+test('the My tasks toolbar fits narrow phone viewports', async ({ page }) => {
+  const doc = await apiCreateDocument(page, { title: 'Pilot kickoff' });
+  const tasks = ['Send the pilot proposal', 'Book a room for the kickoff', 'Confirm the agenda'];
+  const updated = await apiUpdateDocument(page, doc.id, {
+    baseVersion: doc.version,
+    contentJson: {
+      type: 'doc',
+      content: [
+        {
+          type: 'taskList',
+          content: tasks.map((text) => ({
+            type: 'taskItem',
+            attrs: { checked: false },
+            content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+          })),
+        },
+      ],
+    },
+  });
+  expect(updated.status(), await updated.text()).toBe(200);
+  const port = new URL(page.url()).port || '80';
+  const db = createDb(readFileSync(databaseUrlFile(port), 'utf8').trim(), { max: 1 });
+  try {
+    await syncActionItems(db, doc.id);
+  } finally {
+    await db.$client.end();
+  }
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/tasks?view=created');
+  await expect(page.getByTestId('task-row')).toHaveCount(tasks.length);
+  await page.evaluate(() => document.fonts.ready);
+
+  const tabList = page.getByRole('tablist', { name: 'Whose tasks' });
+  const toolbar = tabList.locator('..');
+  const screenshotPrefix = process.env.E2E_TASKS_TOOLBAR_SCREENSHOT_PREFIX;
+  for (const width of [320, 390, ...(screenshotPrefix ? [1440] : [])]) {
+    await page.setViewportSize({ width, height: 844 });
+    if (screenshotPrefix) {
+      await page.screenshot({
+        path: `${screenshotPrefix}-${width}.png`,
+        animations: 'disabled',
+        style: 'nextjs-portal { display: none !important; }',
+      });
+    }
+
+    const root = await page.evaluate(() => ({
+      scroll: document.documentElement.scrollWidth,
+      client: document.documentElement.clientWidth,
+    }));
+    expect.soft(root.scroll, `document at ${width}px`).toBeLessThanOrEqual(root.client);
+
+    const { scroll, client, controlsFit } = await toolbar.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      const controls = element.querySelectorAll('[role="tab"], [role="combobox"]');
+      return {
+        scroll: element.scrollWidth,
+        client: element.clientWidth,
+        controlsFit: [...controls].every((control) => {
+          const { left, right } = control.getBoundingClientRect();
+          return left >= bounds.left && right <= bounds.right;
+        }),
+      };
+    });
+    expect.soft(scroll, `toolbar at ${width}px`).toBeLessThanOrEqual(client);
+    expect.soft(controlsFit, `controls inside the toolbar at ${width}px`).toBe(true);
+  }
 });
