@@ -342,6 +342,7 @@ test.describe('⌘K search failure', () => {
     await expect(palette.getByRole('alert')).toHaveCount(0);
     await expect(palette.getByRole('option', { name: 'Try again' })).toHaveCount(0);
     await expect(palette).toBeVisible();
+    await expect(palette.getByRole('combobox')).toBeFocused();
     await expect(page).toHaveURL(/\/home$/);
     await evidence(page, 'palette-search-recovered');
   });

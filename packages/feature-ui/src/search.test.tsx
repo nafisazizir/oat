@@ -230,6 +230,7 @@ describe('SearchDialog', () => {
     expect(screen.queryByRole('option', { name: 'Try again' })).toBeNull();
     expect(search).toHaveBeenCalledTimes(2);
     expect(search.mock.calls.map(([q]) => q)).toEqual(['Found', 'Found']);
+    expect(document.activeElement).toBe(screen.getByRole('combobox'));
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(value.navigate).not.toHaveBeenCalled();
   });

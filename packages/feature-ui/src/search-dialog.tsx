@@ -313,7 +313,12 @@ export function SearchDialog({
                     <p role="alert" className="px-2 py-1.5 text-copy-14 text-red-900">
                       Search isn’t available right now.
                     </p>
-                    <CommandItem value="result:retry" onSelect={() => setAttempt((n) => n + 1)}>
+                    <CommandItem
+                      value="result:retry"
+                      // Keep focus in the input: the palette stays open for the user to keep typing.
+                      onMouseDown={(event) => event.preventDefault()}
+                      onSelect={() => setAttempt((n) => n + 1)}
+                    >
                       <IconRefresh />
                       Try again
                     </CommandItem>
