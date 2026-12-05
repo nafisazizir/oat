@@ -15,7 +15,6 @@ const production = {
   MOCKS_URL: undefined,
   OAUTH_GOOGLE_ISSUER: 'https://accounts.google.com',
   AI_GATEWAY_API_KEY: 'gateway-key',
-  DEEPGRAM_API_KEY: 'deepgram-key',
 };
 
 describe('parseEnv', () => {
@@ -30,7 +29,6 @@ describe('parseEnv', () => {
     const env = parseEnv(example);
     expect(env.AI_GATEWAY_API_KEY).toBeUndefined();
     expect(env.AI_GATEWAY_BASE_URL).toBeUndefined();
-    expect(env.DEEPGRAM_API_KEY).toBeUndefined();
     expect(env.SMTP_USER).toBeUndefined();
   });
 
@@ -51,7 +49,9 @@ describe('parseEnv', () => {
   });
 
   it('rejects a malformed optional base URL', () => {
-    expect(() => parseEnv({ ...example, DEEPGRAM_BASE_URL: 'nope' })).toThrow(/DEEPGRAM_BASE_URL/);
+    expect(() => parseEnv({ ...example, AI_GATEWAY_BASE_URL: 'nope' })).toThrow(
+      /AI_GATEWAY_BASE_URL/,
+    );
   });
 
   it('lists missing core and provider configuration together in production', () => {
@@ -60,10 +60,18 @@ describe('parseEnv', () => {
     );
   });
 
-  it('accepts production configuration without a Deepgram key', () => {
-    expect(
-      parseEnv({ ...production, DEEPGRAM_API_KEY: undefined }).DEEPGRAM_API_KEY,
-    ).toBeUndefined();
+  it('accepts production configuration with one Gateway key for AI and STT', () => {
+    expect(integrationModes(parseEnv(production))).toMatchObject({ ai: 'real', stt: 'real' });
+  });
+
+  it.each([
+    ['VERCEL', '1'],
+    ['VERCEL_OIDC_TOKEN', 'oidc'],
+    ['AI_BASE_URL', 'https://ai.example.com/v1'],
+  ])('requires a realtime grant key in production even with %s', (name, value) => {
+    expect(() => parseEnv({ ...production, AI_GATEWAY_API_KEY: ' ', [name]: value })).toThrow(
+      'AI_GATEWAY_API_KEY: required to mint realtime transcription grants',
+    );
   });
 
   it('does not silently use dev providers in production', () => {
@@ -108,7 +116,6 @@ describe('integrationModes', () => {
     const env = parseEnv({
       ...example,
       AI_GATEWAY_API_KEY: 'k',
-      DEEPGRAM_API_KEY: 'k',
       OAUTH_GOOGLE_ISSUER: 'https://accounts.google.com',
       NOTION_OAUTH_CLIENT_ID: 'id',
       NOTION_OAUTH_CLIENT_SECRET: 'secret',
@@ -136,10 +143,13 @@ describe('integrationModes', () => {
     ).toBeNull();
   });
 
-  it.each(['VERCEL', 'VERCEL_OIDC_TOKEN'])('reports Vercel OIDC via %s as real AI', (name) => {
-    const env = parseEnv({ ...production, AI_GATEWAY_API_KEY: undefined, [name]: 'set' });
-    expect(integrationModes(env).ai).toBe('real');
-  });
+  it.each(['VERCEL', 'VERCEL_OIDC_TOKEN'])(
+    'reports Vercel OIDC via %s as real AI and batch STT outside production',
+    (name) => {
+      const env = parseEnv({ ...example, [name]: 'set' });
+      expect(integrationModes(env)).toMatchObject({ ai: 'real', stt: 'real' });
+    },
+  );
 });
 
 describe('desktopDevHandoff', () => {

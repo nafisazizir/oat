@@ -149,7 +149,7 @@ export type SttTokenResponse = {
   accessToken: string;
   /** Seconds until `accessToken` stops being accepted for new connections. */
   expiresIn: number;
-  /** Deepgram-compatible live websocket URL the token is valid for. */
+  /** AI Gateway live websocket URL the token is valid for. */
   listenUrl: string;
   /**
    * The user's "About me" vocabulary (4.6, D-17): names and terms to boost as STT keyterms. Optional for

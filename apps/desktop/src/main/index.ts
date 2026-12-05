@@ -83,7 +83,6 @@ import {
   trustedOrigins,
 } from './security.ts';
 import { MainStore } from './store.ts';
-import { SttCredentials } from './stt-credentials.ts';
 import { deviceName, SyncService } from './sync-service.ts';
 import { TokenStore } from './token-store.ts';
 import { TestRecording, TestRecordingError } from './test-recording.ts';
@@ -485,7 +484,6 @@ async function start() {
   );
 
   // --- Recording + live transcript (2.5) ---
-  const credentials = new SttCredentials({ fetchGrant: () => auth.sttGrant() });
   const setup = createRecordingSetup({
     isPackaged: app.isPackaged,
     audio: config.audio,
@@ -493,7 +491,8 @@ async function start() {
     repoRoot: app.isPackaged ? undefined : join(app.getAppPath(), '..', '..'),
     resourcesPath: app.isPackaged ? process.resourcesPath : undefined,
     env: process.env,
-    credentials,
+    fetchSttGrant: () => auth.sttGrant(),
+    transcribe: (request, fixture) => auth.sttTranscribe(request, fixture),
     log,
   });
   // 7.5: a stopped meeting's end (which starts the post-meeting pipeline once synced) waits for a grace period,
@@ -957,7 +956,6 @@ async function start() {
     broadcast('state:changed', snapshot);
     // 7.5: an account change ends a meeting in its grace period first, while its database is still the open one.
     if (grace.pending && grace.pending.userId !== signedInUser()) grace.flush();
-    if (snapshot.state.auth.status === 'signed-out') credentials.clear();
     // After this change has reached every listener (sync's own status updates go through the store).
     queueMicrotask(() => {
       const user = signedInUser();

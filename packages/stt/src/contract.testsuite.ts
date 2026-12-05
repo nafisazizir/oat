@@ -1,5 +1,5 @@
 /**
- * The `SttProvider` contract. Every provider (Fake in unit tests, Deepgram against the mock in int tests)
+ * The `SttProvider` contract. Every provider (Fake in unit tests, Gateway against the mock in int tests)
  * runs this same suite, so consumers (2.6) can rely on it whichever provider is configured.
  */
 import { AUDIO_SOURCES } from '@oat/audio';
@@ -19,7 +19,7 @@ import type { SttProvider } from './types.ts';
 
 export interface ContractHarness {
   /**
-   * A provider that transcribes `fixture` (Fake: from its ground truth; Deepgram: against the mock in
+   * A provider that transcribes `fixture` (Fake: from its ground truth; Gateway: against the mock in
    * fixture mode). `sliceStartMs` is where the streamed audio starts on the recording clock.
    */
   provider(ctx: { fixture: string; sliceStartMs: number }): SttProvider | Promise<SttProvider>;

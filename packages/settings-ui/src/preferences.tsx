@@ -16,7 +16,7 @@ import type { ThemePreference } from './theme';
 
 const integrationLabels = {
   ai: 'AI (AI Gateway)',
-  stt: 'Speech-to-text (Deepgram)',
+  stt: 'Speech-to-text (AI Gateway)',
   oauth: 'Google sign-in',
   calendar: 'Google Calendar',
 } as const;

@@ -7,7 +7,7 @@
  * - Queue: jobs live in the audio index (`TranscriptJobStore`, never wiped, survives quit/crash). A new gap
  *   is cut against the meeting's existing jobs of that source, so overlapping reports never queue audio
  *   twice. Only the recording account's session runs its jobs (D-30), with that account's database open.
- * - Runner: one job at a time, in chunks of `chunkMs` (5 min) read with `readMeetingRange` (across parts;
+ * - Runner: one job at a time, in chunks of `chunkMs` read with `readMeetingRange` (across parts;
  *   the part still being recorded is readable up to a few seconds behind live). Each chunk: transcribe →
  *   `mergeBackfill` against the stored finals of that source (dedupe by word midpoint, stable ids) → save
  *   as `backfilled` finals (outbox → sync) → advance the job's cursor. A quit mid-job resumes at the cursor;
@@ -36,6 +36,7 @@ import {
   uuidv7,
 } from '@oat/local-store';
 import { SttBatchError, type SttProvider } from '@oat/stt';
+import { STT_BATCH_CHUNK_MS } from '@oat/stt/gateway-batch';
 
 import type { Logger } from './ipc.ts';
 import { MIN_GAP_MS, mergeBackfill, mergeSpans, subtractSpans } from './transcript-gaps.ts';
@@ -63,7 +64,7 @@ export interface TranscriptBackfillOptions {
   onMeetingChanged?: () => void;
   log: Logger;
   now?: () => number;
-  /** Audio per batch request. Default 5 min. */
+  /** Audio per batch request. Default 60 s. */
   chunkMs?: number;
   /** Wait after `kick()` before running (lets a reconnect settle). Default 1000. */
   startDelayMs?: number;
@@ -316,7 +317,7 @@ export class TranscriptBackfill {
         this.#update(job, { status: 'failed', error: MESSAGES.unsupported });
         return;
       }
-      const chunkMs = this.#o.chunkMs ?? 300_000;
+      const chunkMs = this.#o.chunkMs ?? STT_BATCH_CHUNK_MS;
       while (job.doneMs < job.endMs) {
         if (!owner()) return; // account switched: leave the job as it is
         const live = this.#o.liveAudio();
