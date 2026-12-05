@@ -3,6 +3,7 @@ import { TooltipProvider } from '@oat/ui/components/tooltip';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Participant, TranscriptItem } from './format.ts';
@@ -65,9 +66,36 @@ it('shows only copy and minimise in the transcript header and copies all lines',
   expect((await screen.findByRole('tooltip')).textContent).toBe('Copy transcript');
   await user.click(header.getByRole('button', { name: 'Copy transcript' }));
   expect(copy).toHaveBeenCalledWith(expect.stringContaining('0:02 · Me: Hi, me here'));
+  expect(header.getByRole('status').textContent).toBe('Transcript copied');
+  expect(
+    header.getByRole('button', { name: 'Copy transcript' }).querySelector('.tabler-icon-check'),
+  ).not.toBeNull();
   await user.click(header.getByRole('button', { name: 'Hide transcript' }));
   expect(onClose).toHaveBeenCalledOnce();
   copy.mockRestore();
+});
+
+it('shows an error instead of confirming success when transcript copy is denied', async () => {
+  const user = userEvent.setup();
+  const copy = vi
+    .spyOn(navigator.clipboard, 'writeText')
+    .mockRejectedValueOnce(new DOMException('Clipboard access denied', 'NotAllowedError'));
+  const error = vi.spyOn(toast, 'error');
+  try {
+    render(
+      <TooltipProvider>
+        <TranscriptSheet items={lines} onClose={() => {}}>
+          <p>Transcript body</p>
+        </TranscriptSheet>
+      </TooltipProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Copy transcript' }));
+    expect(error).toHaveBeenCalledWith('Couldn’t copy transcript', expect.anything());
+    expect(screen.getByRole('status').textContent).toBe('');
+  } finally {
+    copy.mockRestore();
+    error.mockRestore();
+  }
 });
 
 describe('shared note geometry', () => {
