@@ -116,7 +116,14 @@ export function AssistantMessage({
       const proposal = proposals.find((p) => p.id === output?.proposalId);
       if (proposal) {
         shown.add(proposal.id);
-        items.push(<ProposalCard key={proposal.id} proposal={proposal} question={question} />);
+        items.push(
+          <ProposalCard
+            key={proposal.id}
+            messageId={message.id}
+            proposal={proposal}
+            question={question}
+          />,
+        );
       } else if (typeof output?.proposalId === 'string') {
         items.push(<ProposalPlaceholder key={`pending-${index}`} />);
       }
@@ -125,7 +132,14 @@ export function AssistantMessage({
   flushText();
   for (const proposal of proposals as ChatProposal[]) {
     if (!shown.has(proposal.id)) {
-      items.push(<ProposalCard key={proposal.id} proposal={proposal} question={question} />);
+      items.push(
+        <ProposalCard
+          key={proposal.id}
+          messageId={message.id}
+          proposal={proposal}
+          question={question}
+        />,
+      );
     }
   }
 
