@@ -339,6 +339,42 @@ describe('AssistantChat', () => {
     expect(screen.queryByTestId('chat-answer')).toBeNull();
   });
 
+  it('retries a failed saved conversation without changing the selection or sending a message', async () => {
+    let attempts = 0;
+    const env = setup(async (request) => {
+      if (request.path === '/api/chat/threads') return json({ threads: [thread] });
+      if (++attempts === 1) {
+        return json({ error: { code: 'unavailable', message: 'Temporarily unavailable' } }, 503);
+      }
+      return json(detail());
+    });
+    const onThreadChange = vi.fn();
+    render(
+      <AssistantChat
+        scope={scope}
+        workspaceId="w"
+        layout="page"
+        selectedThreadId={thread.id}
+        onThreadChange={onThreadChange}
+      />,
+      env,
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Temporarily unavailable');
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText('What is the plan?')).toBeTruthy();
+    expect(screen.getByTestId('chat-answer').textContent).toContain('The plan');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(onThreadChange).not.toHaveBeenCalled();
+    expect(env.transport.mock.calls.map(([{ method, path }]) => [method, path])).toEqual([
+      ['GET', '/api/chat/threads'],
+      ['GET', '/api/chat/threads/th1'],
+      ['GET', '/api/chat/threads/th1'],
+    ]);
+  });
+
   it('resets an unsent draft when the sidebar requests a fresh workspace chat', async () => {
     const env = setup();
     const onThreadChange = vi.fn();
@@ -435,6 +471,7 @@ describe('AssistantChat', () => {
       ),
     );
     expect(await screen.findByText('This conversation is no longer available.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     await userEvent.click(screen.getAllByRole('button', { name: 'New chat' })[0]!);
     expect(await screen.findByText('Ask across your meetings')).toBeTruthy();
   });

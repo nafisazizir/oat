@@ -507,3 +507,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Defer closed meeting transcripts](tasks/lazy-transcript-payload.md) · The
   authenticated web note loads transcript lines on open and still sends them for moment links and
   live recordings. A 5,000-line closed note dropped from 1.63 MB to 64 KB decoded in Chromium.
+- 2026-12-05 · [Saved-chat load retry](tasks/saved-chat-retry.md) · Added an in-place Retry for
+  saved conversations. Chromium recovered the same thread after an injected 503 without resending
+  a prompt. The missing-conversation fallback remains New chat.

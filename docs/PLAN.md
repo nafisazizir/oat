@@ -1,5 +1,8 @@
 # Oat — Plan & Task Board
 
+- [ ] Third scout finding 6: retry opening a saved chat in place after a load failure.
+  [task](tasks/saved-chat-retry.md)
+
 - [ ] Launch scout finding 6: bound the web sidebar and Home payload, load Trash on demand,
   and measure warm navigation in a large workspace. [task](tasks/bound-shell-payload.md)
 
