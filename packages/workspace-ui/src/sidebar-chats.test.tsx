@@ -105,6 +105,16 @@ describe('sidebar chats', () => {
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   });
+  it('offers View all when a continuation exists without fetching it', async () => {
+    model.threads.mockResolvedValue({
+      threads: [{ id: 't6', title: 'Recent chat', updatedAt: '' }],
+      nextCursor: 'older',
+    });
+    renderChats();
+    await screen.findByRole('link', { name: 'View all' });
+    expect(screen.getByRole('link', { name: 'Recent chat' })).toBeTruthy();
+    expect(model.threads).toHaveBeenCalledOnce();
+  });
   it.each(['empty', 'error', 'offline'])('keeps stable navigation when %s', async (state) => {
     model.online = state !== 'offline';
     if (state === 'error') model.threads.mockRejectedValue(new Error('offline'));

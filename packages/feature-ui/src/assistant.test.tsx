@@ -327,6 +327,102 @@ describe('AssistantChat', () => {
     );
   });
 
+  it('appends older desktop conversations and retries a failed page without changing selection', async () => {
+    const older = { ...thread, id: 'th0', title: 'Older chat' };
+    let attempts = 0;
+    const env = setup(async (request) => {
+      if (request.path !== '/api/chat/threads') return json(detail());
+      if (!request.query?.cursor) return json({ threads: [thread], nextCursor: 'older' });
+      if (++attempts === 1) throw new Error('Offline');
+      return json({ threads: [thread, older], nextCursor: null });
+    });
+    render(
+      <AssistantChat scope={scope} workspaceId="w" layout="page" selectedThreadId="th1" />,
+      env,
+    );
+    await screen.findByTestId('chat-answer');
+    const more = await screen.findByRole('button', { name: 'Load more' });
+    await userEvent.click(more);
+    await waitFor(() =>
+      expect(env.value.notify.error).toHaveBeenCalledWith('Couldn’t load more conversations.'),
+    );
+    expect(screen.getByRole('button', { name: /Planning chat/ }).getAttribute('aria-current')).toBe(
+      'true',
+    );
+    await userEvent.click(more);
+    expect(await screen.findByRole('button', { name: /Older chat/ })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /Planning chat/ })).toHaveLength(1);
+    expect(screen.getByTestId('chat-answer')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    expect(env.transport).toHaveBeenCalledWith(
+      expect.objectContaining({ query: { workspaceId: 'w', cursor: 'older' } }),
+    );
+  });
+
+  it.each(['page', 'panel'] as const)(
+    'pages the Previous chats menu without closing it (%s)',
+    async (layout) => {
+      const env = setup(async (request) =>
+        json(
+          request.query?.cursor
+            ? { threads: [{ ...thread, id: 'th0', title: 'Older chat' }], nextCursor: null }
+            : { threads: [thread], nextCursor: 'older' },
+        ),
+      );
+      render(
+        <AssistantChat
+          scope={layout === 'panel' ? { kind: 'document', documentId: 'd1' } : scope}
+          workspaceId="w"
+          layout={layout}
+        />,
+        env,
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Previous chats' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Load more' }));
+      expect(await screen.findByRole('menuitem', { name: /Older chat/ })).toBeTruthy();
+      expect(screen.getByRole('menuitem', { name: /Planning chat/ })).toBeTruthy();
+      expect(screen.queryByRole('menuitem', { name: 'Load more' })).toBeNull();
+      expect(env.transport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: {
+            workspaceId: 'w',
+            ...(layout === 'panel' ? { documentId: 'd1' } : {}),
+            cursor: 'older',
+          },
+        }),
+      );
+    },
+  );
+
+  it('aborts an in-flight history continuation when the note changes', async () => {
+    let finish: ((response: OatResponse) => void) | undefined;
+    const env = setup(async (request) => {
+      if (request.query?.cursor)
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      return json(
+        request.query?.documentId === 'd1'
+          ? { threads: [thread], nextCursor: 'older' }
+          : { threads: [], nextCursor: null },
+      );
+    });
+    const props = { workspaceId: 'w', layout: 'panel' } as const;
+    const { rerender } = render(
+      <AssistantChat {...props} scope={{ kind: 'document', documentId: 'd1' }} />,
+      env,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Previous chats' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Load more' }));
+    const request = env.transport.mock.calls.find(([req]) => req.query?.cursor)?.[0];
+    expect(request?.signal?.aborted).toBe(false);
+    rerender(<AssistantChat {...props} scope={{ kind: 'document', documentId: 'd2' }} />);
+    expect(request?.signal?.aborted).toBe(true);
+    await screen.findByRole('menuitem', { name: 'No conversations yet' });
+    await act(async () => finish?.(json({ threads: [thread], nextCursor: null })));
+    expect(screen.queryByRole('menuitem', { name: /Planning chat/ })).toBeNull();
+  });
+
   it('loads a URL-controlled initial thread and resets on external selection changes', async () => {
     const env = setup();
     const { rerender } = render(
