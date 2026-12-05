@@ -24,7 +24,7 @@ import { useState } from 'react';
 
 import { type DocumentNode, titleOf } from './tree';
 
-import { useOptimisticTree, useShellData } from './shell-data';
+import { useOptimisticTree } from './shell-data';
 import { useTreeActions } from './tree-actions';
 import { OfflineState } from './offline-state';
 
@@ -45,8 +45,13 @@ export function TrashDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { trash } = useShellData();
-  const { trashStatus, hasMoreTrash, loadMoreTrash, moreTrashStatus } = useOptimisticTree();
+  const {
+    trashRows: trash,
+    trashStatus,
+    hasMoreTrash,
+    loadMoreTrash,
+    moreTrashStatus,
+  } = useOptimisticTree();
   const { online } = useWorkspaceHost();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

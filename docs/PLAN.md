@@ -1,5 +1,7 @@
 # Oat — Plan & Task Board
 
+- [ ] Page desktop Trash using the shared cursor API. [task](tasks/desktop-trash-pagination.md)
+
 - [ ] Fifth scout finding 3: page the web Trash dialog. [task](tasks/trash-pagination.md)
 
 - [ ] Launch scout: Browser shortcut hints match the user's platform.

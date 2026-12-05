@@ -596,6 +596,20 @@ describe('shared workspace shell', () => {
     expect(screen.getByText('Older deleted page')).toBeTruthy();
     expect(loadTrash).toHaveBeenCalledTimes(3);
   });
+  it('only displays paged rows, not out-of-page Trash metadata used by the desktop shell', async () => {
+    const known = { ...data.trash[0]!, id: 'known', title: 'Known older note' };
+    const loadTrash = vi
+      .fn<LoadTrash>()
+      .mockResolvedValueOnce({ nodes: [...data.trash], nextCursor: 'next' })
+      .mockResolvedValueOnce({ nodes: [known], nextCursor: null });
+    const { user } = setup({ ...data, trash: [known] }, false, 'desktop', {}, loadTrash);
+    await user.click(screen.getByRole('button', { name: 'Open trash' }));
+    const more = await screen.findByRole('button', { name: 'Load more' });
+    expect(screen.queryByText(known.title)).toBeNull();
+    await user.click(more);
+    expect(await screen.findByText(known.title)).toBeTruthy();
+    expect(screen.getAllByTestId('trash-item')).toHaveLength(2);
+  });
   it('rolls back a failed creation and reports the error', async () => {
     const { user, host } = setup(data, true);
     await user.click(screen.getByRole('button', { name: 'Create folder' }));
