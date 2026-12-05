@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createOatClient, type OatRequest, type OatTransport } from '@oat/client';
 import type { DocumentDetail, DocumentSharing, FolderSummary } from '@oat/services/dto/api-types';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -353,6 +353,36 @@ describe('PageEditor', () => {
     expect(await screen.findByText('Changed elsewhere')).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Local title');
     expect(reopened.update).not.toHaveBeenCalled();
+  });
+  it('recovers unsaved fields from two editors that were already open', async () => {
+    const first = fake('unavailable');
+    const second = fake('unavailable');
+    const page = <PageEditor document={doc} workspace={workspace} />;
+    const a = render(page, { wrapper: first.Wrapper });
+    const b = render(page, { wrapper: second.Wrapper });
+    fireEvent.change(within(a.container).getByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Draft from the first tab' },
+    });
+    await within(a.container).findByText('Couldn’t save');
+    a.unmount();
+
+    await userEvent
+      .setup()
+      .type(await within(b.container).findByRole('textbox', { name: 'Note' }), 'Second tab');
+    await within(b.container).findByText('Couldn’t save');
+    b.unmount();
+
+    const reopened = fake();
+    render(page, { wrapper: reopened.Wrapper });
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty(
+      'value',
+      'Draft from the first tab',
+    );
+    expect(await screen.findByRole('textbox', { name: 'Note' })).toHaveProperty(
+      'textContent',
+      expect.stringContaining('Second tab'),
+    );
+    await waitFor(() => expect(screen.getByTestId('save-status').dataset.state).toBe('saved'));
   });
   it('renders empty, read-only pages without saving', async () => {
     const { Wrapper, update } = fake();

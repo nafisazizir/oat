@@ -43,6 +43,16 @@ type Patch = { title?: string; contentJson?: JSONContent };
 type Snapshot = { title: string; contentJson: JSONContent };
 type Draft = { base: Snapshot; version: number; patch: Patch };
 
+function parseDraft(value: string | null): Draft | null {
+  if (!value) return null;
+  try {
+    const draft = JSON.parse(value) as Draft | null;
+    return draft?.base && draft.patch && Number.isInteger(draft.version) ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Puts a failed patch back in front of anything typed since (newer values win). */
 function keepUnsaved(pending: { current: Patch | null }, failed: Patch) {
   pending.current = { ...failed, ...pending.current };
@@ -92,6 +102,7 @@ export function useAutosave({
   const pending = useRef<Patch | null>(null);
   const inFlight = useRef<Patch | null>(null);
   const storedDraft = useRef<string | null>(null);
+  const otherTabDraft = useRef<Draft | null>(null);
   const loadedDraft = useRef(false);
   const rebases = useRef(0);
   const firstDirtyAt = useRef<number | null>(null);
@@ -108,12 +119,32 @@ export function useAutosave({
       try {
         const storage = window.localStorage;
         // A response from an older editor must not clear or replace a more recent draft.
-        if (!replace && storage.getItem(draftKey) !== storedDraft.current) return;
-        if (patch) {
+        const current = storage.getItem(draftKey);
+        if (current !== storedDraft.current) {
+          if (!replace) return;
+          otherTabDraft.current = parseDraft(current);
+        }
+        const other = otherTabDraft.current;
+        if (other && patch) {
+          if (patch.title !== undefined) delete other.patch.title;
+          if (patch.contentJson !== undefined) delete other.patch.contentJson;
+          if (other.patch.title === undefined && other.patch.contentJson === undefined) {
+            otherTabDraft.current = null;
+          }
+        }
+        const carried = otherTabDraft.current;
+        if (patch || carried) {
+          const otherPatch = carried?.patch;
           const draft = JSON.stringify({
-            base: base.current,
-            version: versionRef.current,
-            patch,
+            base: {
+              title: otherPatch?.title !== undefined ? carried!.base.title : base.current.title,
+              contentJson:
+                otherPatch?.contentJson !== undefined
+                  ? carried!.base.contentJson
+                  : base.current.contentJson,
+            },
+            version: carried ? Math.min(carried.version, versionRef.current) : versionRef.current,
+            patch: { ...otherPatch, ...patch },
           } satisfies Draft);
           storage.setItem(draftKey, draft);
           storedDraft.current = draft;
@@ -219,12 +250,11 @@ export function useAutosave({
   useEffect(() => {
     if (!enabled || loadedDraft.current) return;
     loadedDraft.current = true;
-    let draft: Draft;
+    let draft: Draft | null;
     try {
       const value = window.localStorage.getItem(draftKey);
-      if (!value) return;
-      draft = JSON.parse(value) as Draft;
-      if (!draft.base || !draft.patch || !Number.isInteger(draft.version)) return;
+      draft = parseDraft(value);
+      if (!draft) return;
       storedDraft.current = value;
     } catch {
       return;
