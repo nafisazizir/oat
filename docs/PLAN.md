@@ -3,6 +3,9 @@
 - [ ] Launch scout finding 6: bound the web sidebar and Home payload, load Trash on demand,
   and measure warm navigation in a large workspace. [task](tasks/bound-shell-payload.md)
 
+- [ ] Run integration and web E2E gates on hosted CI alongside the fast tier.
+  [task](tasks/ci-full-test-gates.md)
+
 - [ ] Launch scout: My Tasks toolbar fits 320px and 390px phone widths without changing desktop.
   [task](tasks/tasks-toolbar-mobile.md)
 
