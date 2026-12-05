@@ -168,7 +168,7 @@ export function PageEditorSurface({
   } = usePageEditor();
   const isMeeting = doc.kind === 'meeting';
   const node = documentNode(doc);
-  const canType = editable && !autosave.conflict;
+  const canType = editable && !autosave.conflict && !autosave.recoveringConflict;
 
   return (
     <PageContainer className="gap-6">

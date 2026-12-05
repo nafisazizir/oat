@@ -113,6 +113,7 @@ export function useAutosave({
   const [state, setState] = useState<SaveState>('idle');
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<SaveConflict | null>(null);
+  const [recoveringConflict, setRecoveringConflict] = useState(false);
   const [resolving, setResolving] = useState(false);
   const recoveryInFlight = useRef(false);
   const versionRef = useRef(version);
@@ -136,6 +137,16 @@ export function useAutosave({
   useEffect(() => {
     callbacks.current = { onSaved, onResolved, onExternalChange, onRestore };
   });
+
+  const prepareRecoveredConflict = useCallback((patch: Patch) => {
+    recoveryConflict.current = patch;
+    setRecoveringConflict(patch.title !== undefined || patch.contentJson !== undefined);
+  }, []);
+
+  const isConflictLocked = useCallback(() => {
+    const { title, contentJson } = recoveryConflict.current;
+    return stopped.current || title !== undefined || contentJson !== undefined;
+  }, []);
 
   const persist = useCallback(() => {
     try {
@@ -247,7 +258,7 @@ export function useAutosave({
         callbacks.current.onRestore?.(retired);
       }
       if (patch.title === undefined && patch.contentJson === undefined) {
-        setState('idle');
+        finishRecovery(serverDocument.current, 'idle');
         setError(null);
         return;
       }
@@ -302,6 +313,7 @@ export function useAutosave({
               delete recoveredFields.current.contentJson;
             }
           }
+          prepareRecoveredConflict(recoveryConflict.current);
         }
         if (patch.title === undefined && patch.contentJson === undefined && !queued) {
           if (server) adoptServer(server, recoveryConflict.current);
@@ -338,7 +350,7 @@ export function useAutosave({
       }
       if (sendNext) void again.current();
     },
-    [id, client, save, persist, adoptServer, finishRecovery],
+    [id, client, save, persist, adoptServer, finishRecovery, prepareRecoveredConflict],
   );
 
   useEffect(() => {
@@ -359,16 +371,15 @@ export function useAutosave({
   /** Records a change (title and/or content) to be saved soon. */
   const queue = useCallback(
     (patch: Patch) => {
-      if (!enabled) return;
+      if (!enabled || isConflictLocked()) return;
       pending.current = { ...pending.current, ...patch };
       ownPatch.current = { ...ownPatch.current, ...patch };
       editedAt.current = Date.now();
       persist();
-      if (stopped.current) return;
       setState('pending');
       if (!inFlight.current) schedule();
     },
-    [enabled, persist, schedule],
+    [enabled, isConflictLocked, persist, schedule],
   );
 
   useEffect(() => {
@@ -413,7 +424,9 @@ export function useAutosave({
       if (result === 'retry') patch.contentJson = contentEntry.draft.patch.contentJson;
       if (result === 'conflict') local.contentJson = contentEntry.draft.patch.contentJson;
     }
-    recoveryConflict.current = local;
+    // Lock the editor in the same render that displays the draft read from localStorage.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    prepareRecoveredConflict(local);
     if (patch.title === undefined && patch.contentJson === undefined) {
       finishRecovery(serverDocument.current, 'idle');
       return;
@@ -425,7 +438,7 @@ export function useAutosave({
     pending.current = patch;
     callbacks.current.onRestore?.({ ...patch, ...local });
     schedule();
-  }, [draftPrefix, enabled, finishRecovery, schedule]);
+  }, [draftPrefix, enabled, finishRecovery, prepareRecoveredConflict, schedule]);
 
   // Same-tab changes made elsewhere (sidebar rename/move, restore): adopt their version.
   useEffect(() => {
@@ -531,7 +544,7 @@ export function useAutosave({
               })
             : await client.documents.get(id);
         ownPatch.current = null;
-        recoveryConflict.current = {};
+        prepareRecoveredConflict({});
         persist();
         retireRecoveredDrafts();
         if (unmounted.current) return;
@@ -564,16 +577,16 @@ export function useAutosave({
         setResolving(false);
       }
     },
-    [client, conflict, id, save, persist, retireRecoveredDrafts],
+    [client, conflict, id, save, persist, prepareRecoveredConflict, retireRecoveredDrafts],
   );
   const loadLatest = useCallback(() => resolveConflict('latest'), [resolveConflict]);
   const keepLocal = useCallback(() => resolveConflict('local'), [resolveConflict]);
-  const isConflictLocked = useCallback(() => stopped.current, []);
 
   return {
     state,
     error,
     conflict,
+    recoveringConflict,
     resolving,
     queue,
     retry,

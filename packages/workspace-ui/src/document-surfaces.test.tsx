@@ -534,6 +534,45 @@ describe('PageEditor', () => {
     expect(reopened.update).toHaveBeenCalledOnce();
     expect(reopened.update.mock.calls[0]?.[1]).not.toHaveProperty('title');
   });
+  it('locks a recovered body while the independent title is saving', async () => {
+    const failed = fake('unavailable');
+    const page = <PageEditor document={doc} workspace={workspace} />;
+    const { unmount } = render(page, { wrapper: failed.Wrapper });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Draft title' },
+    });
+    await userEvent
+      .setup()
+      .type(await screen.findByRole('textbox', { name: 'Note' }), 'Draft body');
+    await screen.findByText('Couldn’t save');
+    unmount();
+
+    const reopened = fake();
+    const saved = { ...remote, title: 'Draft title', version: 3 };
+    let finishSave!: (doc: DocumentDetail) => void;
+    reopened.update.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSave = resolve;
+        }),
+    );
+    render(<PageEditor document={{ ...remote, title: doc.title }} workspace={workspace} />, {
+      wrapper: reopened.Wrapper,
+    });
+    const note = await screen.findByRole('textbox', { name: 'Note' });
+    expect(note.textContent).toContain('Draft body');
+    expect(note.getAttribute('contenteditable')).toBe('false');
+    await userEvent.setup().type(note, ' must not autosave');
+    await waitFor(() =>
+      expect(reopened.update).toHaveBeenCalledExactlyOnceWith('doc', {
+        baseVersion: 2,
+        title: 'Draft title',
+      }),
+    );
+    await act(async () => finishSave(saved));
+    await screen.findByRole('button', { name: 'Compare versions' });
+    expect(reopened.update).toHaveBeenCalledOnce();
+  });
   it('adopts the newer body when a 409 acknowledges the recovered title', async () => {
     const failed = fake('unavailable');
     const page = <PageEditor document={doc} workspace={workspace} />;
