@@ -56,17 +56,19 @@ export type TasksState =
   | { status: 'error'; message: string; data?: TaskListResponse };
 
 /**
- * Loads `/api/tasks` for `query`; refetches when it changes or `attempt` is bumped. While a new query loads, the
- * previous items stay (`data`), so the list doesn't flash.
+ * Loads `/api/tasks` for `query`; refetches when it changes or `attempt` is bumped. Only a previous result
+ * for the same query can stay visible during a refresh.
  */
 export function useTasks(query: TaskQuery, attempt: number): TasksState {
   const { client } = useFeatureUi();
   const { view, status, due, today, workspaceId } = query;
-  const key = JSON.stringify([query, attempt]);
+  const queryKey = JSON.stringify([view, status, due, today, workspaceId]);
+  const key = JSON.stringify([queryKey, attempt]);
   const [result, setResult] = useState<
     { key: string; data: TaskListResponse } | { key: string; error: string } | undefined
   >();
-  const [last, setLast] = useState<TaskListResponse | undefined>();
+  const [last, setLast] = useState<{ queryKey: string; data: TaskListResponse } | undefined>();
+  const staleData = last?.queryKey === queryKey ? last.data : undefined;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -76,7 +78,7 @@ export function useTasks(query: TaskQuery, attempt: number): TasksState {
         (data) => {
           if (controller.signal.aborted) return;
           setResult({ key, data });
-          setLast(data);
+          setLast({ queryKey, data });
         },
         (error: unknown) => {
           if (controller.signal.aborted) return;
@@ -87,12 +89,12 @@ export function useTasks(query: TaskQuery, attempt: number): TasksState {
         },
       );
     return () => controller.abort();
-  }, [key, client, view, status, due, today, workspaceId]);
+  }, [key, queryKey, client, view, status, due, today, workspaceId]);
 
   if (result?.key === key) {
     return 'data' in result
       ? { status: 'done', data: result.data }
-      : { status: 'error', message: result.error, data: last };
+      : { status: 'error', message: result.error, data: staleData };
   }
-  return { status: 'loading', data: last };
+  return { status: 'loading', data: staleData };
 }

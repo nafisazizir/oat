@@ -470,3 +470,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   original-notes toast timeout on main, despite the note being restored. History success
   messages now get fresh toast IDs so an exiting toast cannot remove the next confirmation.
   Chromium checks active success messages and still verifies restored content and persistence.
+- 2026-12-05 · [Tasks fetch failures](tasks/tasks-fetch-error.md) · Reproduced the silent 503
+  in the web app. The shared Tasks view now scopes its last successful result to the same query and
+  shows a recoverable alert independently of retained rows.

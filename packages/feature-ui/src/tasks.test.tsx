@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { FeatureUiProvider, type FeatureUiAdapter, type LinkComponent } from './provider';
 import type { TaskItemDto } from './task-helpers';
-import { useTaskAssignees } from './tasks-client';
+import { useTaskAssignees, useTasks } from './tasks-client';
 import { TasksView, TasksViewSkeleton, type TaskFilters } from './tasks-view';
 
 const filters: TaskFilters = { view: 'assigned', status: 'open', due: 'any' };
@@ -190,19 +190,6 @@ describe('TasksView', () => {
     expect(second?.aborted).toBe(true);
   });
 
-  it('retains the current list during filter refetches', async () => {
-    const env = setup(async (request) =>
-      request.query?.status === 'done'
-        ? new Promise(() => {})
-        : json({ items: [item()], truncated: false }),
-    );
-    const { rerender } = render(<TasksView value={filters} onChange={vi.fn()} />, env);
-    await screen.findByText('Do t1');
-    rerender(<TasksView value={{ ...filters, status: 'done' }} onChange={vi.fn()} />);
-    expect(screen.getByText('Do t1')).toBeTruthy();
-    expect(screen.getByTestId('tasks-list').getAttribute('aria-busy')).toBe('true');
-  });
-
   it.each([
     [filters, 'Nothing assigned to you'],
     [{ ...filters, view: 'created' as const }, 'No action items in your notes'],
@@ -234,6 +221,32 @@ describe('TasksView', () => {
     expect(await screen.findByText('Do t1')).toBeTruthy();
   });
 
+  it('shows a refresh error and lets the user retry without losing the matching rows', async () => {
+    let lists = 0;
+    let finishRefresh!: (response: OatResponse) => void;
+    const env = setup(async (request) => {
+      if (request.method === 'PATCH')
+        return json({ error: { code: 'not_found', message: 'Task not found' } }, 404);
+      if (++lists === 2) return new Promise((resolve) => (finishRefresh = resolve));
+      return json({ items: [item(lists === 1 ? 't1' : 't2')], truncated: false });
+    });
+    render(<TasksView value={filters} onChange={vi.fn()} />, env);
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Mark “Do t1” as done' }));
+    expect(screen.getByText('Do t1')).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByTestId('tasks-list').getAttribute('aria-busy')).toBe('true'),
+    );
+    await act(async () =>
+      finishRefresh(json({ error: { code: 'unavailable', message: 'Try later' } }, 503)),
+    );
+    expect((await screen.findByRole('alert')).textContent).toContain('Try later');
+    expect(screen.getByText('Do t1')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Do t2')).toBeTruthy();
+    expect(screen.queryByText('Do t1')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('keeps read-only tasks disabled and supports native block navigation without hrefs', async () => {
     const row = item();
     row.document.canEdit = false;
@@ -263,6 +276,33 @@ describe('TasksView', () => {
     expect(task.className).toBe(rowContent);
     expect(task.closest('section')?.className).toBe(section);
     expect(screen.getByRole('tablist').parentElement?.className).toBe(toolbar);
+  });
+});
+
+describe('useTasks', () => {
+  it.each([
+    { view: 'all' },
+    { status: 'done' },
+    { due: 'overdue' },
+    { workspaceId: 'other' },
+  ] as const)('does not return old rows when the new query %j loads or fails', async (change) => {
+    let finish!: (response: OatResponse) => void;
+    const env = setup(() => new Promise((resolve) => (finish = resolve)));
+    const query = { ...filters, today: localDay(), workspaceId: 'w' };
+    const { result, rerender } = renderHook((value) => useTasks(value, 0), {
+      wrapper: env.wrapper,
+      initialProps: query,
+    });
+    await act(async () => finish(json({ items: [item()], truncated: false })));
+    expect(result.current.status).toBe('done');
+    rerender({ ...query, ...change });
+    expect(result.current.status).toBe('loading');
+    expect(result.current.data).toBeUndefined();
+    await act(async () =>
+      finish(json({ error: { code: 'unavailable', message: 'Try later' } }, 503)),
+    );
+    expect(result.current.status).toBe('error');
+    expect(result.current.data).toBeUndefined();
   });
 });
 

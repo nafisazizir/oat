@@ -1,7 +1,7 @@
 'use client';
 
 import { dueState, formatDue, localDay } from '@oat/editor/task-dates';
-import { Alert, AlertAction, AlertDescription } from '@oat/ui/components/alert';
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '@oat/ui/components/alert';
 import { Avatar, AvatarFallback } from '@oat/ui/components/avatar';
 import { Badge } from '@oat/ui/components/badge';
 import { Button } from '@oat/ui/components/button';
@@ -160,9 +160,12 @@ export function TasksView({
       <TaskToolbar value={value} onChange={onChange} />
 
       <TabsContent value={view} className="flex flex-col gap-6">
-        {state.status === 'error' && !state.data ? (
-          <Alert variant="destructive" role="alert">
-            <IconAlertCircle />
+        {state.status === 'error' && (
+          <Alert variant="destructive">
+            <IconAlertCircle aria-hidden />
+            <AlertTitle>
+              {groups.length > 0 ? 'Couldn’t refresh tasks' : 'Couldn’t load tasks'}
+            </AlertTitle>
             <AlertDescription>{state.message}</AlertDescription>
             <AlertAction>
               <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>
@@ -170,26 +173,29 @@ export function TasksView({
               </Button>
             </AlertAction>
           </Alert>
-        ) : state.status === 'loading' && !state.data ? (
+        )}
+        {state.status === 'loading' && !state.data ? (
           <TasksSkeleton />
         ) : groups.length === 0 ? (
-          <EmptyState
-            data-testid="tasks-empty"
-            icon={status === 'done' ? IconCircleCheck : IconChecklist}
-            titleAs="h2"
-            title={
-              status === 'done'
-                ? 'Nothing done yet'
-                : due !== 'any'
-                  ? `Nothing ${due === 'overdue' ? 'overdue' : 'due this week'}`
-                  : EMPTY[view].title
-            }
-            description={
-              due !== 'any' || status === 'done'
-                ? 'Try another filter to see more.'
-                : EMPTY[view].description
-            }
-          />
+          state.status !== 'error' && (
+            <EmptyState
+              data-testid="tasks-empty"
+              icon={status === 'done' ? IconCircleCheck : IconChecklist}
+              titleAs="h2"
+              title={
+                status === 'done'
+                  ? 'Nothing done yet'
+                  : due !== 'any'
+                    ? `Nothing ${due === 'overdue' ? 'overdue' : 'due this week'}`
+                    : EMPTY[view].title
+              }
+              description={
+                due !== 'any' || status === 'done'
+                  ? 'Try another filter to see more.'
+                  : EMPTY[view].description
+              }
+            />
+          )
         ) : (
           <div
             className={cn(
