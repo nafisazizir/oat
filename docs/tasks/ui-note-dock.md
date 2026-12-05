@@ -20,7 +20,7 @@ The compact capture controls sit left of Ask near the bottom of the note. The tr
 
 The capture buttons are icon-only on web and desktop. The waveform toggle exposes the transcript’s expanded state. Recording and transcript buttons retain accessible names and show Oat tooltips.
 
-Oat’s existing `ButtonGroup` holds at most two controls: waveform and record when idle, waveform and pause or resume during capture. The note dock has no elapsed timer; Stop is in the transcript footer. The waveform animates only during recording and respects reduced motion. The dock buttons and Ask use Oat’s large size variants.
+Oat’s existing `ButtonGroup` holds waveform and record when idle, and waveform and pause or resume during capture. While the transcript is closed, an active capture also shows Stop in the group ([dock Stop](dock-stop.md)); the open transcript keeps Stop in its footer. The note dock has no elapsed timer. The waveform animates only during recording and respects reduced motion. The dock buttons and Ask use Oat’s large size variants.
 
 The expanded transcript and Ask panels replace the dock row. Their surfaces extend around the existing dock bounds so the capture group and the single-line Ask composer align exactly with their collapsed positions. The Ask launcher hides while Transcript is open. The transcript footer omits the source label, meters and live status; the live body is blank until lines arrive, except when it needs to show a warning.
 

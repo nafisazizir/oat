@@ -52,7 +52,8 @@ export function CreateWorkspaceDialog({
                 setError(error instanceof Error ? error.message : 'Couldn’t create the workspace.');
                 return;
               }
-              host.navigate({ view: 'home' });
+              if (host.confirmNavigation) host.navigate({ view: 'home' }, { confirmed: true });
+              else host.navigate({ view: 'home' });
               host.refresh();
               setError(null);
               onOpenChange(false);

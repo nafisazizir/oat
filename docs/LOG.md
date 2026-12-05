@@ -476,6 +476,13 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Desktop packaging](tasks/9.1-desktop-packaging.md) · The Linux packaging smoke
   test launched the app from its ASAR and verified the configured origin. macOS artifacts are
   verified by the Desktop installer workflow; signing, notarization and auto-update remain deferred.
+- 2026-12-05 · [Failed-save drafts](tasks/3.3-documents.md#follow-up-failed-save-drafts) ·
+  Retain unsaved title and body by account and document. Web workspace navigation tries saving and
+  asks before leaving if it still cannot save; reopening restores the draft and retries.
+  Review follow-up: preserve independent fields edited in separate tabs, retire conflict toasts
+  when their editor closes, and confirm before creating a note or switching workspaces.
+  Recovery matches stored fields independently, so a concurrent title save cannot prevent
+  explicit body discard, and another open editor cannot retry that discarded body.
 - 2026-12-05 · [Tasks fetch failures](tasks/tasks-fetch-error.md) · Reproduced the silent 503
   in the web app. The shared Tasks view now scopes its last successful result to the same query and
   shows a recoverable alert independently of retained rows.
@@ -488,3 +495,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Hosted integration and web E2E gates](tasks/ci-full-test-gates.md) · Kept the fast jobs
   and added migration/integration and two web Playwright shards, each backed by the test Compose stack.
   Hosted verification is tracked in the task file.
+- 2026-12-05 · [Dock Stop](tasks/dock-stop.md) · A recording note with the transcript closed showed
+  only the waveform and Pause, so Stop was absent from the page. Web and desktop now show Stop in the
+  dock group while the transcript is closed; the open transcript still keeps Stop in its footer.

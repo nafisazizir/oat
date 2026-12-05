@@ -9,9 +9,8 @@ import {
   IconMicrophone,
   IconPlayerPause,
   IconPlayerPlay,
-  IconPlayerStop,
+  IconPlayerStopFilled,
 } from '@tabler/icons-react';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -19,6 +18,7 @@ import { createPortal } from 'react-dom';
 import { browserRecording, supportsRecording } from '@/lib/browser-recording';
 import { useHydrated } from '@/lib/use-hydrated';
 import { useShellData } from '@oat/workspace-ui/shell-data';
+import { useWorkspaceHost } from '@oat/workspace-ui/host';
 
 export function useBrowserRecording() {
   return useSyncExternalStore(
@@ -32,11 +32,14 @@ export function RecordingControls({
   documentId,
   eligible,
   transcriptToggle,
+  transcriptOpen,
   dockContainer,
 }: {
   documentId: string;
   eligible: boolean;
   transcriptToggle: ReactNode;
+  /** The open transcript's footer holds Stop; while it is closed, Stop sits in the dock. */
+  transcriptOpen: boolean;
   dockContainer: HTMLElement | null;
 }) {
   const { user } = useShellData();
@@ -58,7 +61,7 @@ export function RecordingControls({
     >
       {transcriptToggle}
       {active ? (
-        <LiveControls state={state} grouped />
+        <LiveControls state={state} grouped withStop={!transcriptOpen} />
       ) : canStart ? (
         <RecordMenu documentId={documentId} userId={user.id} disabled={state.pending > 0} />
       ) : null}
@@ -127,9 +130,11 @@ function RecordMenu({
 function LiveControls({
   state,
   grouped = false,
+  withStop = false,
 }: {
   state: ReturnType<typeof useBrowserRecording>;
   grouped?: boolean;
+  withStop?: boolean;
 }) {
   const busy = state.changing || state.status === 'starting' || state.status === 'stopping';
   const seconds = Math.floor(state.elapsed);
@@ -159,6 +164,7 @@ function LiveControls({
     return (
       <>
         {pauseButton}
+        {withStop && <RecordingStopButton disabled={busy} grouped shape="rounded" />}
         <span className="sr-only" role="status">
           {activity}
         </span>
@@ -182,14 +188,22 @@ function LiveControls({
   );
 }
 
-export function RecordingStopButton({ disabled, shape }: { disabled: boolean; shape?: 'rounded' }) {
+export function RecordingStopButton({
+  disabled,
+  shape,
+  grouped = false,
+}: {
+  disabled: boolean;
+  shape?: 'rounded';
+  grouped?: boolean;
+}) {
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <Button
-            variant="secondary"
-            size="icon-sm"
+            variant={grouped ? 'outline' : 'secondary'}
+            size={grouped ? 'icon-lg' : 'icon-sm'}
             shape={shape}
             aria-label="Stop recording"
             disabled={disabled}
@@ -197,7 +211,7 @@ export function RecordingStopButton({ disabled, shape }: { disabled: boolean; sh
           />
         }
       >
-        <IconPlayerStop aria-hidden />
+        <IconPlayerStopFilled aria-hidden className="text-red-700" />
       </TooltipTrigger>
       <TooltipContent>Stop recording</TooltipContent>
     </Tooltip>
@@ -260,6 +274,7 @@ function SyncWarning({ message, recovery = false }: { message: string; recovery?
 
 /** The singleton keeps capture and queued sync alive across client-side navigation. */
 export function BrowserRecordingBanner() {
+  const { Link } = useWorkspaceHost();
   const state = useBrowserRecording();
   const pathname = usePathname();
   const recovery = state.recoveryError ? (
@@ -278,7 +293,10 @@ export function BrowserRecordingBanner() {
       {recovery}
       <div className="flex flex-col gap-2 border-b border-gray-alpha-400 bg-background-100 px-4 py-2">
         <div className="flex items-center gap-3">
-          <Link href={`/d/${state.documentId}`} className="text-label-14 text-brand-900 underline">
+          <Link
+            route={{ view: 'document', id: state.documentId }}
+            className="text-label-14 text-brand-900 underline"
+          >
             Open recording note
           </Link>
           {!['idle', 'ended'].includes(state.status) && <LiveControls state={state} />}

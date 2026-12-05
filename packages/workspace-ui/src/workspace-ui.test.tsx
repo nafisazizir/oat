@@ -506,6 +506,15 @@ describe('shared workspace shell', () => {
     await waitFor(() => expect(screen.queryByRole('link', { name: node.title })).toBeNull());
     expect(loadSidebarNodes).toHaveBeenLastCalledWith([node.id], expect.any(AbortSignal));
   });
+
+  it('does not create a page if the user cancels leaving the current draft', async () => {
+    const confirmNavigation = vi.fn().mockResolvedValue(false);
+    const { user, create, host } = setup(data, false, 'web', { confirmNavigation });
+    await user.click(screen.getByRole('button', { name: 'Create page' }));
+    expect(create).not.toHaveBeenCalled();
+    expect(host.navigate).not.toHaveBeenCalled();
+    expect(confirmNavigation).toHaveBeenCalledOnce();
+  });
   it('restores trash with client.documents.restore', async () => {
     const { user, restore, host } = setup();
     await user.click(screen.getByRole('button', { name: 'Open trash' }));

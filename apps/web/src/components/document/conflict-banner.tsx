@@ -2,7 +2,7 @@
 
 import { diffLines, documentLines } from '@oat/core/sync';
 import { ConflictCompareDialog, ConflictNotice } from '@oat/workspace-ui/conflicts';
-import Link from 'next/link';
+import { useWorkspaceHost } from '@oat/workspace-ui/host';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { formatDay } from '@/lib/format';
@@ -44,6 +44,7 @@ function when(iso: string | null, hydrated: boolean): string | null {
 
 export function ConflictBanner({ conflict }: { conflict: ConflictDetail }) {
   const router = useRouter();
+  const { Link, confirmNavigation } = useWorkspaceHost();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<Keep | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -63,6 +64,7 @@ export function ConflictBanner({ conflict }: { conflict: ConflictDetail }) {
     [copy, original],
   );
   async function keep(which: Keep) {
+    if (confirmNavigation && !(await confirmNavigation())) return;
     setPending(which);
     setError(null);
     try {
@@ -86,7 +88,7 @@ export function ConflictBanner({ conflict }: { conflict: ConflictDetail }) {
             This text was saved while{' '}
             <Link
               className="text-gray-1000 underline underline-offset-2"
-              href={`/d/${original.id}`}
+              route={{ view: 'document', id: original.id }}
             >
               the note
             </Link>{' '}
