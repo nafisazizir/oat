@@ -3,6 +3,9 @@
 - [ ] Launch scout: Browser shortcut hints match the user's platform.
   [task](tasks/platform-shortcut-hints.md)
 
+- [ ] Second scout finding 10: show the result of copying a transcript.
+  [task](tasks/copy-transcript-feedback.md)
+
 - [ ] Launch scout finding 6: bound the web sidebar and Home payload, load Trash on demand,
   and measure warm navigation in a large workspace. [task](tasks/bound-shell-payload.md)
 

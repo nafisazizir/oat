@@ -509,8 +509,10 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [STT Gateway review](tasks/stt-ai-gateway.md) · Kept replay-loss warnings visible, preserved timed finals after untimed ones, and added per-account STT request limits.
 - 2026-12-05 · [STT Gateway staging smoke](tasks/stt-ai-gateway.md) · Verified batch with OIDC and realtime with a scoped key; production startup now requires the key for realtime grants.
 - 2026-12-05 · [Defer closed meeting transcripts](tasks/lazy-transcript-payload.md) · The
-  authenticated web note loads transcript lines on open and still sends them for moment links and
-  live recordings. A 5,000-line closed note dropped from 1.63 MB to 64 KB decoded in Chromium.
+   authenticated web note loads transcript lines on open and still sends them for moment links and
+   live recordings. A 5,000-line closed note dropped from 1.63 MB to 64 KB decoded in Chromium.
+- 2026-12-05 · [Copy transcript feedback](tasks/copy-transcript-feedback.md) · Added a confirmation
+  beside Copy and an error toast for clipboard failure. Verified both paths in the web app.
 - 2026-12-05 · [Browser shortcut hints](tasks/platform-shortcut-hints.md) · The web label regressions
   went from two failures to three passing platform cases. Signed-in Linux Chromium runs captured the
   before and after sidebar and verified Ctrl+K and Ctrl+, still open the intended views.

@@ -311,6 +311,46 @@ test('⌘K Enter does not open a stale search hit while a new query is pending',
   releaseSearch();
 });
 
+test.describe('⌘K search failure', () => {
+  // The injected 503 logs a failed-resource console error.
+  test.use({ allowConsoleErrors: true });
+
+  test('recovers in place with Try again, keeping local pages listed', async ({ page }) => {
+    const word = uniqueWord();
+    await apiCreateDocument(page, { title: `Orchid Planning ${word}` });
+    let failures = 1;
+    await page.route(/\/api\/search\?/, async (route) => {
+      if (failures > 0) {
+        failures -= 1;
+        await route.fulfill({ status: 503, json: { error: 'unavailable' } });
+        return;
+      }
+      await route.continue();
+    });
+    await page.goto('/home');
+    await page.keyboard.press('ControlOrMeta+k');
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    await palette.getByRole('combobox').fill(`Orchid ${word}`);
+    await expect(palette.getByRole('alert')).toHaveText('Search isn’t available right now.');
+    await expect(palette.getByRole('option', { name: `Orchid Planning ${word}` })).toBeVisible();
+    await expect(
+      palette.getByRole('option', { name: `Search all results for “Orchid ${word}”` }),
+    ).toBeVisible();
+    await evidence(page, 'palette-search-error');
+
+    await palette.getByRole('option', { name: 'Try again' }).click();
+    await expect(palette.getByTestId('search-result-note')).toContainText(
+      `Orchid Planning ${word}`,
+    );
+    await expect(palette.getByRole('alert')).toHaveCount(0);
+    await expect(palette.getByRole('option', { name: 'Try again' })).toHaveCount(0);
+    await expect(palette).toBeVisible();
+    await expect(palette.getByRole('combobox')).toBeFocused();
+    await expect(page).toHaveURL(/\/home$/);
+    await evidence(page, 'palette-search-recovered');
+  });
+});
+
 test('search results in dark mode (evidence only)', async ({ page }) => {
   test.skip(!process.env.E2E_SCREENSHOTS, 'screenshots only');
   await page.emulateMedia({ colorScheme: 'dark' });
