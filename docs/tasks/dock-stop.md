@@ -14,6 +14,8 @@ accessibility tree had a Stop control until the user opened the transcript.
 
 - Web: `RecordingControls` takes `transcriptOpen`; while it is false, the grouped live controls append
   `RecordingStopButton` at the dock's large size.
+- Stop uses a filled square in the Live red (`text-red-700`, the Live dot's token) on web and desktop, in
+  the dock and the footer, so it reads as Stop at a glance in light and dark mode.
 - Desktop: `RecordingBar` shows Stop in the group whenever a capture is active and no transcript
   footer is mounted, and portals it to the footer when the transcript is open.
 - The open transcript keeps the existing footer layout: waveform and Pause or Resume on the left, Stop

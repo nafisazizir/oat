@@ -251,7 +251,10 @@ export function RecordingBar({
       disabled={cancelStart.pending || (status !== 'starting' && action.pending)}
       onClick={() => void stopAction.run(() => call('recording:stop'))}
     >
-      <IconPlayerStopFilled aria-hidden />
+      <IconPlayerStopFilled
+        aria-hidden
+        className={status === 'error' ? undefined : 'text-red-700'}
+      />
     </RecordingButton>
   );
 

@@ -9,7 +9,7 @@ import {
   IconMicrophone,
   IconPlayerPause,
   IconPlayerPlay,
-  IconPlayerStop,
+  IconPlayerStopFilled,
 } from '@tabler/icons-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -211,7 +211,7 @@ export function RecordingStopButton({
           />
         }
       >
-        <IconPlayerStop aria-hidden />
+        <IconPlayerStopFilled aria-hidden className="text-red-700" />
       </TooltipTrigger>
       <TooltipContent>Stop recording</TooltipContent>
     </Tooltip>
