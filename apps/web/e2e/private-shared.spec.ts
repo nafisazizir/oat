@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
 
+import { createDb, document as documentTable } from '@oat/db';
 import type { Locator, Page } from '@playwright/test';
 
 import type { DocumentDetail, FolderSummary } from '../src/lib/api-types';
 import { readZip } from '../src/server/export/read-zip';
 import { SIGNED_OUT } from './auth-helpers';
 import { expect, test } from './fixtures';
+import { databaseUrlFile } from './paths';
 import {
   company,
   openJoining,
@@ -341,6 +343,80 @@ async function joinFromMenu(person: Person, name: string) {
   await page.waitForURL(/\/home$/);
   await expect(page.getByTestId('workspace-switcher')).toContainText(name);
 }
+
+test('a capped export warns that newer notes were omitted', async ({ browser }, testInfo) => {
+  const { owner, domain, name } = await company(browser, 'light');
+  await openJoining(owner, domain, { testId: 'auto_join', label: 'Join automatically' });
+  const leaver = await signUp(browser, 'leaver', domain);
+  const { page } = leaver;
+  await page.getByRole('button', { name: 'Create my own workspace' }).click();
+  await page.waitForURL(/\/home$/);
+  await joinFromMenu(leaver, name);
+
+  const { workspaceId, ownerId, createdAt } = await createDoc(page, { title: 'First note' });
+  const db = createDb(readFileSync(databaseUrlFile(new URL(page.url()).port), 'utf8').trim());
+  try {
+    await db.insert(documentTable).values(
+      Array.from({ length: 2_000 }, (_, i) => ({
+        workspaceId,
+        ownerId,
+        kind: 'page' as const,
+        title: `Later note ${i + 1}`,
+        createdAt: new Date(new Date(createdAt).getTime() + (i + 1) * 1_000),
+      })),
+    );
+  } finally {
+    await db.$client.end();
+  }
+  await page.getByTestId('workspace-switcher').click();
+  await page.getByRole('menuitem', { name: /^Settings/ }).click();
+  await page.getByRole('link', { name: 'General', exact: true }).click();
+  const content = page.getByTestId('settings-content');
+  const exportButton = content.getByRole('button', { name: 'Export my notes' });
+  const exportDescription = content.getByText(
+    'Download the notes you created here as Markdown in a ZIP file.',
+  );
+  await expect(exportButton).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const initialButton = await exportButton.boundingBox();
+  const initialDescription = await exportDescription.boundingBox();
+  const expected =
+    'Export incomplete. The ZIP contains the first 2,000 notes. Newer notes weren’t included.';
+  const [response, download] = await Promise.all([
+    page.waitForResponse(`**/api/workspaces/${workspaceId}/export`),
+    page.waitForEvent('download'),
+    exportButton.click(),
+  ]);
+  expect(response.status()).toBe(200);
+  expect(response.headers()['x-oat-export-count']).toBe('2000');
+  expect(response.headers()['x-oat-export-truncated']).toBe('1');
+  const files = readZip(readFileSync(await download.path())).map((file) => file.name);
+  expect(files.filter((file) => file.endsWith('.md'))).toHaveLength(2_000);
+  expect(files).toContain('_Not everything was exported.txt');
+  expect(files).not.toContain('Later note 2000.md');
+
+  async function capture(filename: string) {
+    if (!process.env.OAT_EXPORT_SCREENSHOTS) return;
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({
+      path: testInfo.outputPath(filename),
+      style: 'nextjs-portal { display: none !important; }',
+    });
+  }
+
+  const status = content.getByRole('status').filter({ hasText: /notes/ });
+  await expect(status).toBeVisible();
+  await capture('export-notes.png');
+  await expect(status).toHaveText(expected);
+  expect(await exportButton.boundingBox()).toEqual(initialButton);
+  expect(await exportDescription.boundingBox()).toEqual(initialDescription);
+
+  await content.getByRole('button', { name: 'Leave workspace', exact: true }).click();
+  const dialog = page.getByTestId('leave-workspace-dialog');
+  await dialog.getByRole('button', { name: 'Export my notes' }).click();
+  await expect(dialog.getByRole('status')).toContainText(expected);
+  await capture('leave-workspace.png');
+});
 
 for (const theme of ['light', 'dark'] as const) {
   test(`leaving (${theme}): the dialog explains, exports only my notes, and after leaving none of them can be read`, async ({

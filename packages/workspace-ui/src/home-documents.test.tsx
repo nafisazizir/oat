@@ -65,6 +65,7 @@ it('shares empty, pending/recording, title fallback and document opening present
   const open = vi.fn();
   const { rerender } = render(<HomeDocuments documents={[]} onOpen={open} />);
   expect(screen.getByTestId('home-empty')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'No notes yet', level: 2 })).toBeTruthy();
   rerender(
     <HomeDocuments documents={[{ ...meeting, title: '' }]} onOpen={open} recordingMeetingId="m" />,
   );

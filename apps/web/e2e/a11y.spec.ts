@@ -105,6 +105,30 @@ test('the signed-in shell lets keyboard users skip workspace navigation', async 
   await expect(page.getByTestId('document-title')).toBeHidden();
 });
 
+for (const { route, title, section } of [
+  { route: '/home', title: 'Home', section: 'No notes yet' },
+  { route: '/assistant', title: 'Assistant', section: /^Hello, / },
+]) {
+  test(`${route} has one level-one heading followed by a level-two heading`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.goto('/sign-in');
+    await signInWithMagicLink(page, uniqueAddress('e2e-heading-outline'), baseURL!);
+    await page.goto(route);
+    const headings = page.getByRole('main').getByRole('heading');
+    await expect(headings).toHaveText([title, section]);
+    await expect(headings.nth(0).and(page.getByRole('heading', { level: 1 }))).toBeVisible();
+    await expect(headings.nth(1).and(page.getByRole('heading', { level: 2 }))).toBeVisible();
+
+    const { violations } = await new AxeBuilder({ page })
+      .withRules(['page-has-heading-one', 'heading-order'])
+      .exclude('nextjs-portal')
+      .analyze();
+    expect(violations).toEqual([]);
+  });
+}
+
 for (const theme of ['light', 'dark'] as const) {
   test(`note and search routes have no serious/critical axe violations (${theme})`, async ({
     page,

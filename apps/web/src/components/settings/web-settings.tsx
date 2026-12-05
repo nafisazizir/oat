@@ -1,6 +1,7 @@
 'use client';
 
 import { createOatClient, fetchTransport, OatApiError } from '@oat/client';
+import { readNoteExportResult } from '@oat/core/note-export';
 import {
   SettingsPanel,
   SettingsShell,
@@ -38,7 +39,7 @@ export async function downloadWorkspaceNotes(id: string) {
   link.download = name;
   link.click();
   URL.revokeObjectURL(url);
-  return Number(response.headers.get('x-oat-export-count'));
+  return readNoteExportResult(response.headers);
 }
 
 async function connect(provider: Parameters<SettingsServices['connect']>[0], workspaceId: string) {

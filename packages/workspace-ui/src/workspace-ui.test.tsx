@@ -328,7 +328,9 @@ describe('shared workspace shell', () => {
     }
   });
   it.each([4, 0, null])('exports desktop notes through the host (count %s)', async (count) => {
-    const exportNotes = vi.fn().mockResolvedValue(count);
+    const exportNotes = vi
+      .fn()
+      .mockResolvedValue(count === null ? null : { count, truncated: false });
     const { user, host } = setup(
       { ...data, workspaces: [workspace, { ...workspace, id: 'other' }] },
       false,
@@ -366,7 +368,7 @@ describe('shared workspace shell', () => {
       { ...data, workspaces: [workspace, { ...workspace, id: 'other' }] },
       false,
       'web',
-      { exportNotes: vi.fn().mockResolvedValue(3) },
+      { exportNotes: vi.fn().mockResolvedValue({ count: 3, truncated: false }) },
     );
     await user.click(screen.getByRole('button', { name: 'Test leave dialog' }));
     await user.click(screen.getByTestId('export-notes'));

@@ -203,7 +203,7 @@ export function SearchDialog({
         onKeyDown={(event) => {
           if (!matchesAppShortcut(event.nativeEvent, 'palette')) return;
           event.preventDefault();
-          onOpenChange(false);
+          onOpenChange(!open);
         }}
       >
         <CommandInput

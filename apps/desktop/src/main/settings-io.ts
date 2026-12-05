@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 
 import type { InvokeRequest } from '@oat/core/bridge';
+import { readNoteExportResult } from '@oat/core/note-export';
 
 import { ApiError, type createApiRequester } from './api-client';
 import { BridgeError } from './ipc';
@@ -69,7 +70,7 @@ export function createSettingsIo(options: Options) {
           } finally {
             await rm(temp, { force: true });
           }
-          return { count: Number(count) };
+          return readNoteExportResult(response.headers);
         });
       } catch (error) {
         throw asSettingsError(error, 'Couldn’t export your notes. Nothing was saved — try again.');

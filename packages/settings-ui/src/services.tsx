@@ -1,13 +1,14 @@
 'use client';
 
 import { OatApiError, type OatClient } from '@oat/client';
+import type { NoteExportResult } from '@oat/core/note-export';
 import { createContext, useContext, type ReactNode } from 'react';
 
 export interface SettingsServices {
   client: OatClient;
   workspaceId: string;
   recordingActive?: boolean;
-  exportNotes: (id: string) => Promise<number | null>;
+  exportNotes: (id: string) => Promise<NoteExportResult | null>;
   connect: (provider: 'notion' | 'google-calendar', workspaceId: string) => Promise<void>;
   onProfileChanged?: () => void;
   onWorkspaceChanged?: () => void;

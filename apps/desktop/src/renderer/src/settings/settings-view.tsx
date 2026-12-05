@@ -86,8 +86,7 @@ export function SettingsView({
                 client: api,
                 workspaceId: workspace?.id ?? '',
                 recordingActive,
-                exportNotes: async (workspaceId) =>
-                  (await call('settings:export-notes', { workspaceId }))?.count ?? null,
+                exportNotes: (workspaceId) => call('settings:export-notes', { workspaceId }),
                 connect: (provider, workspaceId) =>
                   call('settings:connect', { provider, workspaceId }),
                 onProfileChanged: () => {
