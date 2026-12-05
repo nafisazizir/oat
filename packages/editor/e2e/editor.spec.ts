@@ -87,6 +87,57 @@ const SLASH_CASES = [
   { query: 'callout', title: 'Callout', type: 'callout', selector: '[data-type="callout"]' },
 ] as const;
 
+for (const { query, label } of [
+  { query: '/head', label: 'Insert block' },
+  { query: '@', label: 'Mention a person' },
+]) {
+  test(`${label} uses a combobox only while suggestions are open`, async ({ page }) => {
+    const editor = await openPlayground(page);
+    const textbox = page.getByRole('textbox', { name: 'Note' });
+    const listbox = page.getByRole('listbox', { name: label });
+    const combobox = page.getByRole('combobox', { name: 'Note', expanded: true });
+    const popupAttributes = [
+      'aria-expanded',
+      'aria-haspopup',
+      'aria-autocomplete',
+      'aria-controls',
+      'aria-activedescendant',
+    ];
+
+    await expect(textbox).toHaveAttribute('aria-multiline', 'true');
+    for (const name of popupAttributes) await expect(editor).not.toHaveAttribute(name);
+    await expect(listbox).toHaveCount(0);
+
+    await page.keyboard.type(query);
+    const options = listbox.getByRole('option');
+    await expect(options.nth(1)).toBeVisible();
+    await expect(combobox).toBeFocused();
+    await expect(combobox).not.toHaveAttribute('aria-multiline');
+    await expect(combobox).toHaveAttribute('aria-haspopup', 'listbox');
+    await expect(combobox).toHaveAttribute('aria-autocomplete', 'list');
+    await expect(listbox).toHaveAttribute('id', /\S/);
+    await expect(combobox).toHaveAttribute('aria-controls', (await listbox.getAttribute('id'))!);
+    for (const [index, key] of ['ArrowDown', 'ArrowUp'].entries()) {
+      await page.keyboard.press(key);
+      const activeOption = options.nth(1 - index);
+      await expect(activeOption).toHaveAttribute('aria-selected', 'true');
+      await expect(activeOption).toHaveAttribute('id', /\S/);
+      await expect(combobox).toHaveAttribute(
+        'aria-activedescendant',
+        (await activeOption.getAttribute('id'))!,
+      );
+      await expect(combobox).toBeFocused();
+    }
+
+    await page.keyboard.press('Escape');
+    await expect(listbox).toHaveCount(0);
+    await expect(textbox).toBeFocused();
+    await expect(textbox).toHaveAttribute('aria-multiline', 'true');
+    for (const name of popupAttributes) await expect(textbox).not.toHaveAttribute(name);
+    await expect(textbox).toHaveText(query);
+  });
+}
+
 for (const item of SLASH_CASES) {
   test(`slash menu inserts ${item.title}`, async ({ page }) => {
     const editor = await openPlayground(page);
@@ -123,6 +174,7 @@ test('slash menu inserts a divider and filters with keyboard navigation', async 
   );
   await page.keyboard.press('Enter');
   await expect(editor).not.toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('textbox', { name: 'Note' })).toBeFocused();
   await page.keyboard.type('Third level');
   await expect(editor.locator('h3')).toHaveText('Third level');
 
@@ -133,6 +185,8 @@ test('slash menu inserts a divider and filters with keyboard navigation', async 
 
   await page.keyboard.type('/nothing-matches');
   await expect(page.getByText('No matching blocks')).toBeVisible();
+  await expect(page.getByRole('option', { name: 'No matching blocks' })).toBeDisabled();
+  await expect(editor).not.toHaveAttribute('aria-activedescendant');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('listbox')).toBeHidden();
 });
@@ -143,6 +197,7 @@ test('@ mentions people from the suggestion callback', async ({ page }) => {
   const option = page.getByRole('option', { name: /Priya Natarajan/ });
   await expect(option).toBeVisible();
   await page.keyboard.press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Note' })).toBeFocused();
   await expect(editor.locator('.oat-mention')).toHaveText('@Priya Natarajan');
   const doc = await getJSON(page);
   expect(doc.content![0]!.content).toContainEqual(

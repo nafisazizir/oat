@@ -13,6 +13,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -70,11 +71,7 @@ interface MenuListProps<I> {
   empty: string;
   loading?: boolean;
   handleRef?: Ref<SuggestionMenuHandle>;
-  /**
-   * The element that keeps focus while the menu is open (the editor). It gets the combobox
-   * attributes — aria-expanded, aria-controls, aria-autocomplete, aria-activedescendant — so
-   * screen readers announce the active option.
-   */
+  /** The editor element that keeps focus and acts as a combobox while the menu is open. */
   controller?: HTMLElement;
   className?: string;
 }
@@ -125,20 +122,28 @@ export function MenuList<I>({
     },
   }));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!controller) return;
+    const role = controller.getAttribute('role');
+    const multiline = controller.getAttribute('aria-multiline');
+    controller.removeAttribute('aria-multiline');
+    controller.setAttribute('role', 'combobox');
     controller.setAttribute('aria-expanded', 'true');
+    controller.setAttribute('aria-haspopup', 'listbox');
     controller.setAttribute('aria-controls', listboxId);
     controller.setAttribute('aria-autocomplete', 'list');
     return () => {
-      for (const name of ['aria-expanded', 'aria-controls', 'aria-autocomplete']) {
+      for (const name of ['aria-expanded', 'aria-haspopup', 'aria-controls', 'aria-autocomplete']) {
         controller.removeAttribute(name);
       }
+      if (role === null) controller.removeAttribute('role');
+      else controller.setAttribute('role', role);
+      if (multiline !== null) controller.setAttribute('aria-multiline', multiline);
     };
   }, [controller, listboxId]);
 
   const activeId = items.length > 0 ? optionId(active) : undefined;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!controller) return;
     if (activeId) controller.setAttribute('aria-activedescendant', activeId);
     else controller.removeAttribute('aria-activedescendant');
@@ -163,7 +168,7 @@ export function MenuList<I>({
       )}
     >
       {items.length === 0 ? (
-        <div className="px-2 py-1.5 text-label-14 text-gray-900">
+        <div role="option" aria-disabled="true" className="px-2 py-1.5 text-label-14 text-gray-900">
           {loading ? 'Loading…' : empty}
         </div>
       ) : (

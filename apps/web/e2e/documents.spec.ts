@@ -507,3 +507,13 @@ test('another user’s private page is a plain 404', async ({ page, browser, bas
     await other.close();
   }
 });
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('an empty Home offers New note, which opens the new note', async ({ page }) => {
+    await page.getByTestId('home-empty').getByRole('button', { name: 'New note' }).click();
+    await expect(page).toHaveURL(/\/d\/[0-9a-f-]{36}$/);
+    await expect(page.getByTestId('document-title').filter({ visible: true })).toBeFocused();
+  });
+});

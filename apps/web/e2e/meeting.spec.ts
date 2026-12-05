@@ -39,7 +39,7 @@ const TALK = [
 /** A recorded meeting note: 40 lines over ~13 minutes, one attendee from the calendar. */
 async function seedMeeting(
   page: Page,
-  title = unique('Lakeside pilot sync'),
+  { live = false, title = unique('Lakeside pilot sync') } = {},
 ): Promise<{ doc: DocumentDetail; lines: string[] }> {
   const doc = await apiCreateDocument(page, {
     title,
@@ -53,8 +53,8 @@ async function seedMeeting(
       .insert(meeting)
       .values({
         documentId: doc.id,
-        startedAt: new Date('2026-11-12T15:04:00Z'),
-        endedAt: new Date('2026-11-12T15:34:20Z'),
+        startedAt: live ? new Date() : new Date('2026-11-12T15:04:00Z'),
+        endedAt: live ? null : new Date('2026-11-12T15:34:20Z'),
       })
       .returning();
     await db.insert(participant).values({
@@ -109,7 +109,7 @@ const chips = (page: Page) => page.getByTestId('participant-chip').filter({ visi
 
 for (const outcome of ['success', 'failure'] as const) {
   test(`copy transcript feedback: ${outcome}`, async ({ page, context, baseURL }, testInfo) => {
-    const { doc } = await seedMeeting(page, 'Lakeside rollout');
+    const { doc } = await seedMeeting(page, { title: 'Lakeside rollout' });
     const saved = await apiUpdateDocument(page, doc.id, {
       baseVersion: doc.version,
       contentJson: {
@@ -170,6 +170,51 @@ for (const outcome of ['success', 'failure'] as const) {
     }
   });
 }
+
+test.describe('transcript request failures', () => {
+  test.use({ allowConsoleErrors: true });
+
+  test('closed transcript omits lines from the document and fetches them on demand', async ({
+    page,
+  }) => {
+    const { doc, lines } = await seedMeeting(page);
+    let requests = 0;
+    await page.route(`**/api/documents/${doc.id}/meeting?transcript=1`, async (route) => {
+      requests++;
+      if (requests === 1) await route.fulfill({ status: 503 });
+      else await route.continue();
+    });
+    const response = await page.goto(`/d/${doc.id}`);
+    expect(await response!.text()).not.toContain(lines[0]);
+    await settled(page);
+    const toggle = page.getByTestId('transcript-toggle');
+    await expect(toggle).toHaveAccessibleName('Transcript, 40 lines');
+    await expect(panel(page)).toHaveCount(0);
+    expect(requests).toBe(0);
+
+    await toggle.click();
+    await expect(panel(page).getByRole('alert')).toContainText('Could not load the transcript');
+    await expect(panel(page).getByTestId('transcript-empty')).toHaveCount(0);
+    await panel(page).getByRole('button', { name: 'Retry' }).click();
+    const first = panel(page).locator(`[data-segment-id="${lines[0]}"]`);
+    await expect(first).toBeVisible();
+    expect(requests).toBe(2);
+    await panel(page).getByRole('button', { name: 'Hide transcript' }).click();
+    await toggle.click();
+    await expect(first).toBeVisible();
+    expect(requests).toBe(2);
+  });
+});
+
+test('an in-progress recording still includes the initial transcript with the panel closed', async ({
+  page,
+}) => {
+  const { doc, lines } = await seedMeeting(page, { live: true });
+  const response = await page.goto(`/d/${doc.id}`);
+  expect(await response!.text()).toContain(lines[0]);
+  await expect(page.getByTestId('transcript-toggle')).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
+});
 
 test('meeting header, attendees, transcript sheet (collapse, click → deep link)', async ({
   page,
@@ -288,7 +333,8 @@ test('a ?t= deep link opens the (collapsed) panel at that moment', async ({ page
   await expect(panel(page)).toHaveCount(0);
 
   // 11:45 into the meeting → the line spoken then (line 35 starts at 11:40), far down the list.
-  await page.goto(`/d/${doc.id}?t=705`);
+  const linked = await page.goto(`/d/${doc.id}?t=705`);
+  expect(await linked!.text()).toContain(lines[35]);
   await settled(page);
   const focused = panel(page).locator('[data-focused]');
   await expect(focused).toHaveAttribute('data-segment-id', lines[35]!);
