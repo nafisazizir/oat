@@ -208,6 +208,40 @@ describe('ShareDialog', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Share' }));
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Sharing denied');
   });
+  it('retries a failed sharing load without closing the dialog', async () => {
+    const { Wrapper, host, updateSharing } = fake();
+    const loadSharing = vi.spyOn(host.client.documents, 'sharing');
+    let finish!: (settings: DocumentSharing) => void;
+    const pending = new Promise<DocumentSharing>((resolve) => (finish = resolve));
+    loadSharing
+      .mockRejectedValueOnce(new OatApiError(503, 'unavailable', 'Couldn’t load sharing settings.'))
+      .mockReturnValueOnce(pending);
+    const user = userEvent.setup();
+    render(<ShareDialog documentId={doc.id} />, { wrapper: Wrapper });
+
+    await user.click(screen.getByRole('button', { name: 'Share' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Share' }));
+    expect(await dialog.findByRole('alert')).toHaveProperty(
+      'textContent',
+      'Couldn’t load sharing settings.',
+    );
+    expect(dialog.getByTestId('share-summary').textContent).toBe('Choose who can open this.');
+    await user.click(dialog.getByRole('button', { name: 'Retry' }));
+    const retrying = dialog.getByRole('button', { name: 'Retrying…' });
+    expect(retrying.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(retrying);
+    await user.keyboard('{Enter}');
+    expect(loadSharing.mock.calls).toEqual([[doc.id], [doc.id]]);
+
+    await act(async () => finish(sharing));
+    expect(dialog.queryByRole('alert')).toBeNull();
+    expect(dialog.getByTestId('share-summary').textContent).toBe('Only you can open this.');
+    expect(
+      dialog.getByRole('radio', { name: /Private Only you/ }).getAttribute('aria-checked'),
+    ).toBe('true');
+    expect(document.activeElement).toBe(dialog.getByRole('button', { name: 'Done' }));
+    expect(updateSharing).not.toHaveBeenCalled();
+  });
   it('rolls back a failed visibility change', async () => {
     const { Wrapper, host } = fake('share-update-error');
     render(<ShareDialog documentId={doc.id} />, { wrapper: Wrapper });
