@@ -35,6 +35,7 @@ import {
 } from '@tabler/icons-react';
 import { toast } from 'sonner';
 import { useWorkspaceHost } from './host';
+import { switchWorkspace } from './switch-workspace';
 import type { Workspace } from './tree';
 import { WorkspaceAvatar } from './workspace-avatar';
 import { CreateWorkspaceDialog } from './create-workspace-dialog';
@@ -62,11 +63,10 @@ export function WorkspaceSwitcher({
   const canSwitch = workspaces.length > 1;
   const switchTo = (workspace: Workspace) =>
     startTransition(async () => {
-      showWorkspace(workspace);
       try {
-        if (host.switchWorkspace) await host.switchWorkspace(workspace.id);
-        else await host.client.workspaces.switchActive(workspace.id);
-        host.refresh();
+        await switchWorkspace(host, workspace.id, {
+          onBeforeSwitch: () => startTransition(() => showWorkspace(workspace)),
+        });
       } catch (error) {
         toast.error(error instanceof Error ? error.message : 'Couldn’t switch workspace.');
       }

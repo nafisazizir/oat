@@ -3,12 +3,14 @@
 import type { JSONContent } from '@oat/editor';
 import { OatApiError } from '@oat/client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
 import {
   announceDocumentChange,
   DOCUMENT_CHANGED_EVENT,
   type DocumentChangedDetail,
 } from './document-events';
+import { registerBeforeWorkspaceLeave } from './switch-workspace';
 import type {
   ApiErrorBody,
   DocumentDetail,
@@ -83,7 +85,7 @@ export function useAutosave({
   const versionRef = useRef(version);
   const base = useRef<Snapshot>(initial);
   const pending = useRef<Patch | null>(null);
-  const inFlight = useRef(false);
+  const inFlight = useRef<Promise<void> | null>(null);
   const rebases = useRef(0);
   const firstDirtyAt = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -103,50 +105,53 @@ export function useAutosave({
       const patch = pending.current;
       pending.current = null;
       firstDirtyAt.current = null;
-      inFlight.current = true;
       setState('saving');
       const body = { baseVersion: versionRef.current, ...patch };
       const keepalive = options.keepalive && JSON.stringify(body).length < KEEPALIVE_LIMIT;
       /** Send what's pending right away (edits typed meanwhile, or a rebased patch). */
       let sendNext = false;
-      try {
-        const doc = save
-          ? await save(id, body, keepalive ? { keepalive: true } : {})
-          : await client.documents.update(id, body);
-        versionRef.current = doc.version;
-        base.current = { title: doc.title, contentJson: doc.contentJson };
-        rebases.current = 0;
-        setError(null);
-        // Keeps the sidebar's copy of the version current (renames from there send it).
-        announceDocumentChange(doc);
-        callbacks.current.onSaved?.(doc, patch);
-        if (pending.current) sendNext = true;
-        else setState('saved');
-      } catch (err) {
-        keepUnsaved(pending, patch);
-        const server = isApiError(err, 'stale_version')
-          ? (err.details as ApiErrorBody | undefined)?.document
-          : undefined;
-        if (server && rebases.current < MAX_REBASES && canRebase(patch, base.current, server)) {
-          rebases.current += 1;
-          versionRef.current = server.version;
-          base.current = { title: server.title, contentJson: server.contentJson };
-          sendNext = true;
-        } else if (isApiError(err, 'stale_version')) {
-          stopped.current = true;
-          setState('conflict');
-        } else {
-          // Keep the edits and retry transient failures while the editor is open.
-          setState('error');
-          setError(err instanceof Error ? err.message : 'Couldn’t save.');
-          const transient = isApiError(err) && (err.status === 0 || err.status >= 500);
-          if (transient && !unmounted.current) {
-            timer.current = setTimeout(() => void again.current(), RETRY_MS);
+      const run = (async () => {
+        try {
+          const doc = save
+            ? await save(id, body, keepalive ? { keepalive: true } : {})
+            : await client.documents.update(id, body);
+          versionRef.current = doc.version;
+          base.current = { title: doc.title, contentJson: doc.contentJson };
+          rebases.current = 0;
+          setError(null);
+          // Keeps the sidebar's copy of the version current (renames from there send it).
+          announceDocumentChange(doc);
+          callbacks.current.onSaved?.(doc, patch);
+          if (pending.current) sendNext = true;
+          else setState('saved');
+        } catch (err) {
+          keepUnsaved(pending, patch);
+          const server = isApiError(err, 'stale_version')
+            ? (err.details as ApiErrorBody | undefined)?.document
+            : undefined;
+          if (server && rebases.current < MAX_REBASES && canRebase(patch, base.current, server)) {
+            rebases.current += 1;
+            versionRef.current = server.version;
+            base.current = { title: server.title, contentJson: server.contentJson };
+            sendNext = true;
+          } else if (isApiError(err, 'stale_version')) {
+            stopped.current = true;
+            setState('conflict');
+          } else {
+            // Keep the edits and retry transient failures while the editor is open.
+            setState('error');
+            setError(err instanceof Error ? err.message : 'Couldn’t save.');
+            const transient = isApiError(err) && (err.status === 0 || err.status >= 500);
+            if (transient && !unmounted.current) {
+              timer.current = setTimeout(() => void again.current(), RETRY_MS);
+            }
           }
+        } finally {
+          inFlight.current = null;
         }
-      } finally {
-        inFlight.current = false;
-      }
+      })();
+      inFlight.current = run;
+      await run;
       if (sendNext) void again.current();
     },
     [id, client, save],
@@ -227,18 +232,33 @@ export function useAutosave({
    * enhancing). `false` if edits are still unsaved after a few attempts or saving stopped (conflict).
    */
   const settle = useCallback(async (): Promise<boolean> => {
-    for (let attempt = 0; attempt < 30; attempt++) {
+    for (let attempt = 0; attempt < 10; attempt++) {
       if (stopped.current) return false;
       if (!pending.current && !inFlight.current) return true;
-      if (!inFlight.current) {
+      if (inFlight.current) {
+        await inFlight.current;
+      } else {
         await flush();
         if (pending.current && !inFlight.current) return false; // the save failed; edits kept
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 100));
       }
     }
     return false;
   }, [flush]);
+
+  useEffect(
+    () =>
+      registerBeforeWorkspaceLeave(async () => {
+        if (!pending.current && !inFlight.current) return true;
+        const ok = await settle();
+        if (!ok) {
+          toast.error(
+            'Your latest edits aren’t saved yet. Save or reload before switching workspaces.',
+          );
+        }
+        return ok;
+      }),
+    [settle],
+  );
 
   /** Takes over a version the server wrote itself (e.g. the enhanced body), as the base for later saves. */
   const adopt = useCallback((doc: { version: number; contentJson: JSONContent }) => {

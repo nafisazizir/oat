@@ -12,6 +12,7 @@ import { BlockFocus, OatEditor } from '@oat/editor/react';
 import { NotionExportButton, useDocumentEnhancement } from '@oat/feature-ui/document';
 import { MoreActions } from '@oat/workspace-ui/page-editor';
 import { useWorkspaceHost } from '@oat/workspace-ui/host';
+import { registerBeforeWorkspaceLeave } from '@oat/workspace-ui/switch-workspace';
 import { useShellData } from '@oat/workspace-ui/shell-data';
 import {
   DocumentAssistant,
@@ -414,8 +415,13 @@ function NoteBody({
   // `registerFlush` (pagehide / notes:flush).
   useEffect(() => {
     const unregister = registerFlush(() => autosave.flush());
+    const unregisterLeave = registerBeforeWorkspaceLeave(async () => {
+      await autosave.flush();
+      return true;
+    });
     return () => {
       unregister();
+      unregisterLeave();
       void autosave.flush();
       autosave.dispose();
     };

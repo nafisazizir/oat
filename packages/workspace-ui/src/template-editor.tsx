@@ -33,6 +33,7 @@ import {
   IconTrash,
 } from '@tabler/icons-react';
 import { useWorkspaceHost } from './host';
+import { registerBeforeWorkspaceLeave } from './switch-workspace';
 import { useEffect, useId, useMemo, useRef, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 
@@ -125,12 +126,18 @@ export function TemplateEditor(props: TemplateEditorProps) {
     return counts;
   }, [sections]);
 
-  // Warn before leaving with unsaved edits (tab close / reload).
+  // Warn before leaving with unsaved edits (tab close / reload / workspace switch).
   useEffect(() => {
     if (!dirty || props.mode === 'create') return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+    const unregister = registerBeforeWorkspaceLeave(() =>
+      window.confirm('You have unsaved template changes. Discard them and switch workspaces?'),
+    );
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      unregister();
+    };
   }, [dirty, props.mode]);
 
   function updateSection(key: string, patch: Partial<TemplateSection>) {
