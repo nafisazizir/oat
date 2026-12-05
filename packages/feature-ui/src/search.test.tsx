@@ -216,6 +216,89 @@ describe('SearchDialog', () => {
       expect(value.navigate).toHaveBeenCalledExactlyOnceWith({ kind: 'document', id: 'doc' });
     },
   );
+
+  it('does not select or open stale results while a new query is pending', async () => {
+    const orchidHit = {
+      ...hit,
+      id: 'orchid-doc',
+      title: 'Orchid Planning',
+      titleHtml: '<mark>Orchid</mark> Planning',
+    };
+    let resolveNext!: (response: {
+      query: string;
+      notes: { items: (typeof hit)[]; nextCursor: null };
+    }) => void;
+    const source: SearchSource = {
+      id: 'server',
+      search: (q) =>
+        q === 'Orchid'
+          ? Promise.resolve({
+              query: q,
+              notes: { items: [orchidHit], nextCursor: null },
+            })
+          : new Promise((resolve) => {
+              resolveNext = resolve;
+            }),
+    };
+    const value = adapter([source]);
+    render(<SearchDialog open onOpenChange={vi.fn()} />, { wrapper: wrap(value) });
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'Orchid' } });
+    expect(await screen.findByTestId('search-result-note')).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: 'zzzxxyy' } });
+    expect(screen.queryByTestId('search-result-note')).toBeNull();
+    expect(screen.getByText('Searching…')).toBeTruthy();
+    expect(
+      screen
+        .getByRole('option', { name: 'Search all results for “zzzxxyy”' })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+
+    await userEvent.keyboard('{Enter}');
+    expect(value.navigate).toHaveBeenCalledExactlyOnceWith({ kind: 'search', q: 'zzzxxyy' });
+
+    await act(async () =>
+      resolveNext?.({ query: 'zzzxxyy', notes: { items: [], nextCursor: null } }),
+    );
+  });
+
+  it('keeps local commands selectable on Enter while a new search is pending', async () => {
+    const openSettings = vi.fn();
+    const source: SearchSource = {
+      id: 'server',
+      search: (q) =>
+        q === 'Orchid'
+          ? Promise.resolve({
+              query: q,
+              notes: { items: [hit], nextCursor: null },
+            })
+          : new Promise(() => {}),
+    };
+    const value = adapter([source]);
+    render(
+      <SearchDialog
+        open
+        onOpenChange={vi.fn()}
+        commandGroups={[
+          {
+            heading: 'Go to',
+            items: [{ value: 'Settings', text: 'Settings', icon: null, onSelect: openSettings }],
+          },
+        ]}
+      />,
+      { wrapper: wrap(value) },
+    );
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'Orchid' } });
+    await screen.findByTestId('search-result-note');
+
+    fireEvent.change(input, { target: { value: 'Settings' } });
+    expect(screen.queryByTestId('search-result-note')).toBeNull();
+    await userEvent.keyboard('{Enter}');
+    expect(openSettings).toHaveBeenCalledOnce();
+    expect(value.navigate).not.toHaveBeenCalled();
+  });
 });
 
 describe('SearchView', () => {

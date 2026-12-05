@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, Page, Route } from '@playwright/test';
 
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
 import { apiCreateDocument, apiUpdateDocument } from './docs-helpers';
@@ -312,5 +312,40 @@ test.describe('optimistic sharing', () => {
     await expect(page.getByText('Sharing is down.')).toBeVisible();
     await expect(dialog.getByRole('radio', { name: /Private/ })).toBeChecked();
     await expect(page.getByTestId('share-summary')).toHaveText('Only you can open this.');
+  });
+
+  test('two overlapping changes that both fail leave the access the server kept', async ({
+    page,
+  }) => {
+    const doc = await apiCreateDocument(page, { title: 'Two failed changes' });
+    await page.goto(`/d/${doc.id}`);
+    await expect(page.getByTestId('document-title')).toHaveValue('Two failed changes');
+
+    const held: Route[] = [];
+    await page.route(`**/api/documents/${doc.id}/share`, (route) =>
+      route.request().method() === 'PATCH' ? held.push(route) : route.fallback(),
+    );
+    const unavailable = {
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'unavailable', message: 'Sharing is down.' } }),
+    };
+
+    let dialog = await openShare(page);
+    await dialog.getByText('Workspace', { exact: true }).click();
+    await expect.poll(() => held.length).toBe(1);
+    // Chosen while the first write is still pending; it waits its turn behind it.
+    await dialog.getByText('Anyone with the link', { exact: true }).click();
+    await held[0]!.fulfill(unavailable);
+    await expect.poll(() => held.length).toBe(2);
+    await held[1]!.fulfill(unavailable);
+
+    await expect(dialog.getByRole('radio', { name: /Private/ })).toBeChecked();
+    await expect(page.getByTestId('share-summary')).toHaveText('Only you can open this.');
+    await evidence(page, 'share-dialog-two-failures');
+
+    await page.keyboard.press('Escape');
+    dialog = await openShare(page);
+    await expect(dialog.getByRole('radio', { name: /Private/ })).toBeChecked();
   });
 });

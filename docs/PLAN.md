@@ -1,5 +1,8 @@
 # Oat — Plan & Task Board
 
+- [ ] Launch scout finding 6: bound the web sidebar and Home payload, load Trash on demand,
+  and measure warm navigation in a large workspace. [task](tasks/bound-shell-payload.md)
+
 - [ ] Run integration and web E2E gates on hosted CI alongside the fast tier.
   [task](tasks/ci-full-test-gates.md)
 
@@ -110,6 +113,7 @@ Exit: create/edit pages and meeting notes on desktop and web; content syncs; Mar
 - [x] 3.1 `packages/editor`: TipTap setup, block set from SPEC §4, slash menu, Markdown shortcuts · deps: 1.3
 - [x] 3.2 JSON ↔ Markdown conversion with round-trip tests · deps: 3.1
 - [x] 3.3 Documents CRUD API + folders + sidebar tree · deps: 1.7, 3.1
+  - Follow-up: [failed-save draft recovery across tabs, conflict review, and web navigation](tasks/3.3-documents.md#follow-up-failed-save-drafts).
 - [x] 3.4 Meeting note view: editor + collapsible transcript panel + meeting header (time, attendees) · deps: 2.5, 3.3
 - [x] 3.5 (incl. from 2.6 review: lost-ack false-conflict fix via sent-content hash; subtree backfill when a client first sees a document it gained access to; from 1.5 re-review: statement/idle timeouts vs xmin stalls, deletes on access loss) Desktop sync per D-19: outbox push w/ version acks, cursor pull, 409 → conflicted copy / full resync, SSE invalidation channel + poll backstop, offline property tests · deps: 2.6, 3.3
 - [x] 3.6 Full-text search: Postgres FTS (web/API) + desktop-local SQLite FTS5 (trigram) over notes and segments · deps: 3.3
@@ -192,7 +196,9 @@ Exit: Notion sync works; a post-meeting pipeline runs durably after each meeting
 
 - [x] Human-requested UI redesign PR 4: calm home and note surfaces · [task](tasks/ui-calm-note-surfaces.md)
 
-- [ ] Human-requested design iteration: rounded floating meeting note dock; Stop stays in the transcript footer, with an in-app microphone picker deferred · [task](tasks/ui-note-dock.md)
+- [ ] Human-requested design iteration: rounded floating meeting note dock; Stop is in the transcript footer while it is open, with an in-app microphone picker deferred · [task](tasks/ui-note-dock.md)
+
+- [x] Polish: Stop stays reachable in the note dock while the transcript is closed · [task](tasks/dock-stop.md)
 
 - [x] Human-requested UI redesign PR 3: calm Account / Workspace settings · [task](tasks/ui-calm-settings.md)
 

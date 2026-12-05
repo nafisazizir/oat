@@ -151,6 +151,7 @@ export async function listFolders(
   db: Queryable,
   actor: Actor,
   workspaceId: string,
+  options: { parentId?: string } = {},
 ): Promise<FolderSummary[]> {
   requireMember(actor, workspaceId);
   const rows = await db
@@ -159,6 +160,7 @@ export async function listFolders(
     .where(
       and(
         eq(folder.workspaceId, workspaceId),
+        options.parentId === undefined ? undefined : eq(folder.parentId, options.parentId),
         or(eq(folder.visibility, 'workspace'), eq(folder.ownerId, actor.userId)),
       ),
     )
