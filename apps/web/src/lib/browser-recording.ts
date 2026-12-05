@@ -75,7 +75,7 @@ function mediaRequestMessage(source: 'mic' | 'tab', error: unknown): string {
       return 'No microphone found. Connect a microphone or select an input in your device settings, then retry.';
     case 'NotAllowedError':
     case 'SecurityError':
-      return 'Microphone access is blocked. Allow microphone access for this site in your browser settings, then retry.';
+      return 'Microphone access is blocked. Allow it for this site in your browser settings, and for your browser in your system settings, then retry.';
     case 'NotReadableError':
     case 'AbortError':
       return 'Microphone is unavailable. Close other apps or tabs using the microphone, then retry.';

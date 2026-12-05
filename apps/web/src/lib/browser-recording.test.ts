@@ -328,12 +328,12 @@ describe('browser capture failures', () => {
     const before = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(before);
     expect(before.defaultPrevented).toBe(true);
-    deny(new DOMException('Permission denied', 'NotAllowedError'));
+    deny(new DOMException('Permission denied by system', 'NotAllowedError'));
     await start;
     expect(recording.snapshot()).toMatchObject({
       status: 'idle',
       error:
-        'Microphone access is blocked. Allow microphone access for this site in your browser settings, then retry.',
+        'Microphone access is blocked. Allow it for this site in your browser settings, and for your browser in your system settings, then retry.',
       pending: 0,
     });
     const after = new Event('beforeunload', { cancelable: true });
@@ -345,7 +345,7 @@ describe('browser capture failures', () => {
     ['NotFoundError', 'No microphone found.', 'Connect a microphone'],
     ['OverconstrainedError', 'No microphone found.', 'select an input in your device settings'],
     ['NotAllowedError', 'Microphone access is blocked.', 'in your browser settings'],
-    ['SecurityError', 'Microphone access is blocked.', 'in your browser settings'],
+    ['SecurityError', 'Microphone access is blocked.', 'for your browser in your system settings'],
     ['NotReadableError', 'Microphone is unavailable.', 'Close other apps or tabs'],
     ['AbortError', 'Microphone is unavailable.', 'Close other apps or tabs'],
     ['UnknownError', 'Couldn’t open the microphone.', 'Check that it’s connected and allowed'],
