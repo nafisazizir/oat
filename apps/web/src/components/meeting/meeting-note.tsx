@@ -143,7 +143,11 @@ export function MeetingNote({
     if (!recordingHere || recording.status !== 'ended' || recording.pending) return;
     let cancelled = false;
     void meetingApi
-      .get(doc.id, { transcript: true })
+      .get(doc.id, {
+        transcript: true,
+        ...(focus.seg ? { seg: focus.seg } : {}),
+        ...(focus.t !== undefined ? { t: focus.t } : {}),
+      })
       .then((next) => {
         if (!cancelled) setInfo(next);
       })
@@ -151,7 +155,7 @@ export function MeetingNote({
     return () => {
       cancelled = true;
     };
-  }, [doc.id, recordingHere, recording.status, recording.pending]);
+  }, [doc.id, focus.seg, focus.t, recordingHere, recording.status, recording.pending]);
 
   // Panel open: remembered per browser; a transcript deep link always opens it.
   const [open, setOpen] = useStoredState<boolean>(`${OPEN_KEY}:${user.id}`, false);
