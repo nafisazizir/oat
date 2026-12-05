@@ -21,7 +21,7 @@ import { DocumentActions, DocumentTrashBanner } from './document-actions';
 import { PageContainer } from './page';
 import type { DocumentDetail } from '@oat/services/dto/api-types';
 import { formatDay } from './format';
-import { documentNode } from './tree';
+import { documentNode, titleOf } from './tree';
 import { useWorkspaceHost } from './host';
 import { useShellData } from './shell-data';
 import { type SaveState, type SaveDocument, useAutosave } from './use-autosave';
@@ -169,6 +169,7 @@ export function PageEditorSurface({
   const isMeeting = doc.kind === 'meeting';
   const node = documentNode(doc);
   const canType = editable && !autosave.conflict && !autosave.recoveringConflict;
+  const shownTitle = autosave.conflict?.local.title ?? title;
 
   return (
     <PageContainer className="gap-6">
@@ -191,29 +192,32 @@ export function PageEditorSurface({
         </Actions>
       )}
       <header className="flex flex-col gap-3">
-        <textarea
-          aria-label="Title"
-          data-testid="document-title"
-          value={autosave.conflict?.local.title ?? title}
-          readOnly={!canType}
-          placeholder="Untitled"
-          rows={1}
-          maxLength={200}
-          autoFocus={autoFocusTitle}
-          className="w-full resize-none bg-transparent text-heading-32 text-gray-1000 caret-gray-1000 [field-sizing:content] outline-none placeholder:text-gray-700"
-          onChange={(event) => {
-            if (!canType) return;
-            const next = event.target.value.replace(/\n/g, ' ');
-            setTitle(next);
-            autosave.queue({ title: next });
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              editorRef.current?.commands.focus('start');
-            }
-          }}
-        />
+        {/* Named like the sidebar and tab title: an empty field still gives the page a heading. */}
+        <h1 aria-label={titleOf({ title: shownTitle, kind: doc.kind })}>
+          <textarea
+            aria-label="Title"
+            data-testid="document-title"
+            value={shownTitle}
+            readOnly={!canType}
+            placeholder="Untitled"
+            rows={1}
+            maxLength={200}
+            autoFocus={autoFocusTitle}
+            className="block w-full resize-none bg-transparent text-heading-32 text-gray-1000 caret-gray-1000 [field-sizing:content] outline-none placeholder:text-gray-700"
+            onChange={(event) => {
+              if (!canType) return;
+              const next = event.target.value.replace(/\n/g, ' ');
+              setTitle(next);
+              autosave.queue({ title: next });
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                editorRef.current?.commands.focus('start');
+              }
+            }}
+          />
+        </h1>
         {isMeeting ? (
           // A meeting brings its own header row (`MeetingMetaRow`): access, time, people in one style.
           meta
