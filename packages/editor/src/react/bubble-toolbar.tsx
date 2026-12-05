@@ -14,13 +14,15 @@ import {
   IconStrikethrough,
   IconUnlink,
 } from '@tabler/icons-react';
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 
 import { Button } from '@oat/ui/components/button';
 import { Input } from '@oat/ui/components/input';
 import { Separator } from '@oat/ui/components/separator';
 
 type MarkName = 'bold' | 'italic' | 'strike' | 'code' | 'highlight';
+
+const TOOLBAR_PLUGIN_KEY = 'oatBubbleToolbar';
 
 const MARKS: { name: MarkName; label: string; shortcut: string; icon: React.ComponentType }[] = [
   { name: 'bold', label: 'Bold', shortcut: '⌘B', icon: IconBold },
@@ -39,6 +41,13 @@ export function normalizeHref(raw: string): string {
   }
   if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return `mailto:${value}`;
   return `https://${value}`;
+}
+
+function hasValidWebDestination(href: string): boolean {
+  const url = href.startsWith('//') ? `https:${href}` : href;
+  if (!/^https?:/i.test(url)) return true;
+  // URL parsing alone treats a path as a hostname in inputs like https:///notes.
+  return /^https?:\/\/[^/\\?#\s]/i.test(url) && URL.canParse(url);
 }
 
 function toggleMark(editor: Editor, name: MarkName) {
@@ -64,6 +73,8 @@ function toggleMark(editor: Editor, name: MarkName) {
 export function BubbleToolbar({ editor }: { editor: Editor }) {
   const [linkMode, setLinkMode] = useState(false);
   const [href, setHref] = useState('');
+  const [linkError, setLinkError] = useState('');
+  const linkErrorId = useId();
   // shouldShow is registered with the plugin once; it reads link mode through this ref.
   const linkModeRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -75,6 +86,10 @@ export function BubbleToolbar({ editor }: { editor: Editor }) {
     const frame = requestAnimationFrame(() => inputRef.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [linkMode]);
+
+  useEffect(() => {
+    editor.view.dispatch(editor.state.tr.setMeta(TOOLBAR_PLUGIN_KEY, 'updatePosition'));
+  }, [editor, linkError, linkMode]);
 
   const active = useEditorState({
     editor,
@@ -110,14 +125,19 @@ export function BubbleToolbar({ editor }: { editor: Editor }) {
 
   const closeLink = () => {
     setLinkMode(false);
+    setLinkError('');
     editor.commands.focus();
   };
 
   const applyLink = () => {
     const value = normalizeHref(href);
-    const chain = editor.chain().focus().extendMarkRange('link');
-    if (value) chain.setLink({ href: value }).run();
-    else chain.unsetLink().run();
+    if (!value || !hasValidWebDestination(value)) {
+      setLinkError(value ? 'Enter a valid link URL.' : 'Enter a link URL.');
+      inputRef.current?.focus();
+      return;
+    }
+    editor.chain().focus().extendMarkRange('link').setLink({ href: value }).run();
+    setLinkError('');
     setLinkMode(false);
   };
 
@@ -134,6 +154,7 @@ export function BubbleToolbar({ editor }: { editor: Editor }) {
   return (
     <BubbleMenu
       editor={editor}
+      pluginKey={TOOLBAR_PLUGIN_KEY}
       options={{ placement: 'top', offset: 8, flip: true, shift: { padding: 8 } }}
       shouldShow={({ editor: e, state, from, to, element }) => {
         if (linkModeRef.current) return true;
@@ -147,19 +168,31 @@ export function BubbleToolbar({ editor }: { editor: Editor }) {
       aria-label="Text formatting"
     >
       {linkMode ? (
-        <div className="flex items-center gap-1">
-          <Input
-            ref={inputRef}
-            aria-label="Link URL"
-            placeholder="Paste or type a link…"
-            className="h-8 w-64"
-            value={href}
-            onChange={(event) => setHref(event.target.value)}
-            onKeyDown={onLinkKeyDown}
-          />
-          <Button size="icon-sm" variant="ghost" aria-label="Apply link" onClick={applyLink}>
-            <IconCheck />
-          </Button>
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-1">
+            <Input
+              ref={inputRef}
+              aria-label="Link URL"
+              aria-invalid={!!linkError}
+              aria-describedby={linkError ? linkErrorId : undefined}
+              placeholder="Paste or type a link…"
+              className="h-8 w-64"
+              value={href}
+              onChange={(event) => {
+                setHref(event.target.value);
+                setLinkError('');
+              }}
+              onKeyDown={onLinkKeyDown}
+            />
+            <Button size="icon-sm" variant="ghost" aria-label="Apply link" onClick={applyLink}>
+              <IconCheck />
+            </Button>
+          </div>
+          {linkError && (
+            <p id={linkErrorId} role="alert" className="px-2 pb-1 text-label-12 text-red-900">
+              {linkError}
+            </p>
+          )}
         </div>
       ) : (
         <>
