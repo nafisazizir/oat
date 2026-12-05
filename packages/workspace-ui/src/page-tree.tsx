@@ -1,6 +1,7 @@
 'use client';
 
 import { cn } from '@oat/ui';
+import { Button } from '@oat/ui/components/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -284,9 +285,10 @@ function MoreRows({ depth, load }: { depth: number; load: () => Promise<void> })
   const [pending, setPending] = useState(false);
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton
+      <Button
+        variant="outline"
         disabled={pending}
-        style={{ paddingInlineStart: `calc(0.5rem + ${depth} * 0.875rem)` }}
+        style={{ marginInlineStart: `calc(${depth} * 0.875rem)` }}
         onClick={async () => {
           setPending(true);
           try {
@@ -298,8 +300,9 @@ function MoreRows({ depth, load }: { depth: number; load: () => Promise<void> })
           }
         }}
       >
-        {pending ? 'Loading…' : 'Load more'}
-      </SidebarMenuButton>
+        {pending && <Spinner data-icon="inline-start" />}
+        Load more
+      </Button>
     </SidebarMenuItem>
   );
 }

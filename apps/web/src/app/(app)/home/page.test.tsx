@@ -67,5 +67,6 @@ describe('Home', () => {
     expect(shell.loadHomeNotes).toHaveBeenCalledWith(2);
     expect(html).toContain('href="/home"');
     expect(html).toContain('href="/home?page=3"');
+    expect(html).toMatch(/<a [^>]*href="\/home\?page=3"[^>]*>Load more<\/a>/);
   });
 });

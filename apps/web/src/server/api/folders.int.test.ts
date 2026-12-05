@@ -151,10 +151,10 @@ describe('folders', () => {
     const first = await list(member, 'area=shared&offset=0');
     expect(first.body.nodes).toHaveLength(25);
     expect(first.body.nodes[0]?.id).toBe(shared!.id);
-    expect(first.body.nodes[1]?.id).toBe('sidebar-shared-24');
+    expect(first.body.nodes[1]?.id).toBe('sidebar-shared-0');
     expect(first.body.nextOffset).toBe(24);
     const second = await list(member, 'area=shared&offset=24');
-    expect(second.body.nodes.map((item) => item.id)).toEqual(['sidebar-shared-0']);
+    expect(second.body.nodes.map((item) => item.id)).toEqual(['sidebar-shared-24']);
     expect(second.body.nextOffset).toBeNull();
     const nested = await list(member, `area=shared&offset=0&parentId=${shared!.id}`);
     expect(nested.body.nodes.map((item) => item.id)).toEqual(['sidebar-child']);
@@ -175,6 +175,46 @@ describe('folders', () => {
     expect(homeIds.has('sidebar-child')).toBe(true);
     expect(homeIds.has('sidebar-private-child')).toBe(false);
     expect(homeIds.has('sidebar-trashed')).toBe(false);
+  });
+
+  it('keeps creation and ID order across root and folder page boundaries', async () => {
+    const ws = await h.teamWorkspace(owner, [[member, 'member']]);
+    const [parent] = await h.db
+      .insert(folder)
+      .values({ workspaceId: ws, ownerId: owner.id, name: 'Parent', visibility: 'workspace' })
+      .returning();
+    for (const [branch, folderId] of [
+      ['root', null],
+      ['child', parent!.id],
+    ] as const) {
+      const entries = Array.from({ length: 26 }, (_, n) => ({
+        id: `ordered-${branch}-${String(n).padStart(2, '0')}`,
+        workspaceId: ws,
+        ownerId: owner.id,
+        folderId,
+        kind: 'page' as const,
+        visibility: 'workspace' as const,
+        createdAt: new Date(2026, 0, Math.floor((n + 1) / 2) + 1),
+      }));
+      await h.db.insert(document).values(entries.toReversed());
+      const list = (offset: number) =>
+        call<SidebarPage>(
+          h.api.sidebar.GET,
+          'GET',
+          `/api/sidebar?workspaceId=${ws}&area=shared&offset=${offset}${folderId ? `&parentId=${folderId}` : ''}`,
+          { as: member },
+        );
+      const first = await list(0);
+      const second = await list(24);
+      expect(
+        first.body.nodes.filter((node) => node.kind === 'page').map((node) => node.id),
+      ).toEqual(entries.slice(0, 24).map((entry) => entry.id));
+      expect(first.body.nextOffset).toBe(24);
+      expect(second.body.nodes.map((node) => node.id)).toEqual(
+        entries.slice(24).map((entry) => entry.id),
+      );
+      expect(second.body.nextOffset).toBeNull();
+    }
   });
 
   it('anonymous: 401 everywhere', async () => {

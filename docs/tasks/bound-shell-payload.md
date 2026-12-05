@@ -31,7 +31,8 @@ Keep the signed-in web payload and initial DOM bounded as workspaces grow.
   the shared client; its suite printed `Tests  60 passed (60)` in the green feature gate.
 - Full-gate attempt: web integration reported 370 passing tests. The attempt predates the typecheck fix
   and also hit the audio timeout; it is not a green full-gate run.
-- Focused folders/sidebar integration: `Tests  11 passed (11)`.
+- Focused folders/sidebar integration: `Tests  12 passed (12)`, including creation-time and ID
+  order across page boundaries for roots and folder children.
 - On the 404-live / 400-trashed fixture, Home and Settings returned HTTP 200 with no Trash in the
   decoded HTML and no Trash API reads. Opening Trash sent one GET, returned HTTP 200 and loaded all
   400 rows. The shell's live page queries also exclude deleted documents at the SQL boundary.
@@ -42,6 +43,9 @@ Keep the signed-in web payload and initial DOM bounded as workspaces grow.
 ## Design notes
 
 Home pages by last update. The web sidebar uses SQL limits before sending tree nodes; small workspaces fit in the initial snapshot, and larger ones browse Private and Shared roots and then individual folders. The move picker only reads all folder destinations on demand in a paginated workspace. Folder pages read their own children rather than relying on the sidebar snapshot. Trash still uses the permission-checked document API, but only while the dialog is open.
+
+Sidebar pages keep the original creation order, breaking ties by ID. Home and the sidebar use
+the same outlined “Load more” control as Search; Home uses a link so pagination remains navigable.
 
 ## Review
 
@@ -91,7 +95,7 @@ before command. Final screenshots in `/home/ubuntu/evidence/` use the same 404 l
 fixture and a 1440 × 1320 viewport per side. The originals are joined without resizing or annotations,
 main (`812e3bf`) on the left and the feature branch on the right:
 
-- [Home and sidebar, showing “Older notes” and “Load more”](/home/ubuntu/evidence/home-sidebar-compare.png)
+- [Home and sidebar, showing matching order and outlined “Load more” controls](/home/ubuntu/evidence/home-sidebar-compare.png)
 - [Trash open](/home/ubuntu/evidence/trash-compare.png)
 - [Feature Home and sidebar](/home/ubuntu/evidence/after-home-sidebar-final.png)
 - [Feature Trash](/home/ubuntu/evidence/after-trash-final.png)

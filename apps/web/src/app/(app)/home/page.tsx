@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import Link from 'next/link';
-import { buttonVariants } from '@oat/ui/components/button';
+import { Button } from '@oat/ui/components/button';
 
 import { UpcomingMeetings } from '@/components/calendar/upcoming-meetings';
 import { HomeNotes } from '@/components/document/home-notes';
@@ -28,20 +28,24 @@ export default async function HomePage({
       {(page > 1 || hasMore) && (
         <nav aria-label="Notes pages" className="flex gap-2">
           {page > 1 && (
-            <Link
-              className={buttonVariants({ variant: 'outline' })}
-              href={page === 2 ? '/home' : `/home?page=${page - 1}`}
+            <Button
+              variant="outline"
+              nativeButton={false}
+              role="link"
+              render={<Link href={page === 2 ? '/home' : `/home?page=${page - 1}`} />}
             >
               Newer notes
-            </Link>
+            </Button>
           )}
           {hasMore && (
-            <Link
-              className={buttonVariants({ variant: 'outline' })}
-              href={`/home?page=${page + 1}`}
+            <Button
+              variant="outline"
+              nativeButton={false}
+              role="link"
+              render={<Link href={`/home?page=${page + 1}`} />}
             >
-              Older notes
-            </Link>
+              Load more
+            </Button>
           )}
         </nav>
       )}

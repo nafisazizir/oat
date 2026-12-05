@@ -69,10 +69,7 @@ export async function listSidebarPage(
           under(folder.parentId),
         ),
       )
-      .orderBy(
-        branch.parentId === undefined ? asc(folder.createdAt) : desc(folder.createdAt),
-        asc(folder.id),
-      )
+      .orderBy(asc(folder.createdAt), asc(folder.id))
       .offset(offset)
       .limit(DOCUMENT_PAGE_SIZE + 1),
     db
@@ -86,10 +83,7 @@ export async function listSidebarPage(
           under(document.folderId),
         ),
       )
-      .orderBy(
-        branch.parentId === undefined ? asc(document.createdAt) : desc(document.createdAt),
-        asc(document.id),
-      )
+      .orderBy(asc(document.createdAt), asc(document.id))
       .offset(offset)
       .limit(DOCUMENT_PAGE_SIZE + 1),
   ]);
