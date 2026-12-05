@@ -238,10 +238,36 @@ test('pages folder contents, keeps nested folders and hides private folders from
 
   const tree = page.getByTestId('page-tree');
   await tree.getByRole('button', { name: 'Expand Planning notes' }).click();
+  let releaseReplay!: () => void;
+  const replay = new Promise<void>((resolve) => {
+    releaseReplay = resolve;
+  });
+  const replayRoute = (url: URL) => url.pathname === childrenPath;
+  await page.route(
+    replayRoute,
+    async (route) => {
+      await replay;
+      await route.fulfill({ contentType: 'application/json', body: '{' });
+    },
+    { times: 1 },
+  );
+  const replayRequest = page.waitForRequest((req) => replayRoute(new URL(req.url())));
   await rowAction(page, 'Planning note 3', 'Rename');
   const rename = page.getByRole('textbox', { name: /^Rename/ });
   await rename.fill('Planning note renamed');
   await rename.press('Enter');
+  const main = page.getByRole('main');
+  try {
+    await replayRequest;
+    await expect(main.getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
+    await expect(rows).toHaveCount(26);
+    await expect(rows.last()).toContainText('Planning note 25');
+  } finally {
+    releaseReplay();
+  }
+  await expect(main.getByRole('alert')).toHaveText('Couldn’t refresh folder items. Try again.');
+  await expect(rows).toHaveCount(26);
+  await main.getByRole('button', { name: 'Retry' }).click();
   await expect(contents.getByRole('link', { name: /Planning note renamed/ })).toBeVisible();
   await expect(rows).toHaveCount(26);
   await expect(rows.last()).toContainText('Planning note 25');

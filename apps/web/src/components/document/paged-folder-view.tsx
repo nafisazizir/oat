@@ -35,11 +35,12 @@ export function PagedFolderView({
   const { page, pageCount, status } = list;
   const cursor = page.nextCursor;
   if (list.initial !== initial) {
+    const replay = pageCount > 1 && initial.nextCursor !== null;
     setList({
       initial,
-      page: initial,
+      page: replay ? page : initial,
       pageCount,
-      status: pageCount > 1 && initial.nextCursor !== null ? 'refreshing' : 'idle',
+      status: replay ? 'refreshing' : 'idle',
     });
   }
 
@@ -98,7 +99,7 @@ export function PagedFolderView({
       workspace={workspace}
       children={page.nodes}
       contentsFooter={
-        cursor !== null && (
+        (cursor !== null || status === 'refreshing' || status === 'refresh-error') && (
           <div className="flex flex-col items-center gap-2">
             {(status === 'load-error' || status === 'refresh-error') && (
               <p role="alert" className="text-copy-13 text-gray-900">
