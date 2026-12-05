@@ -27,7 +27,6 @@ import {
   activeSegmentAt,
   playerKey,
 } from '@oat/meeting-ui';
-import { IN_PROGRESS_MAX_MS } from '@oat/meeting-ui/format';
 import { Button } from '@oat/ui/components/button';
 import {
   AlertDialog,
@@ -66,7 +65,8 @@ import type { DocumentDetail } from '@/lib/api-types';
 import {
   appendLines,
   eventLinkError,
-  type MeetingInfo,
+  maybeLive,
+  type MeetingNoteInfo,
   meetingApi,
   participantError,
 } from '@/lib/meeting';
@@ -84,13 +84,6 @@ import type { WorkspaceAudience } from '@/lib/workspace';
 const OPEN_KEY = 'oat.transcript.open';
 const POLL_MS = 5_000;
 
-/** Recorded but not ended, recently: a desktop may still be recording it. */
-function maybeLive(info: MeetingInfo, now: number): boolean {
-  if (!info.startedAt || info.endedAt) return false;
-  const started = Date.parse(info.startedAt);
-  return Number.isFinite(started) && now - started < IN_PROGRESS_MAX_MS;
-}
-
 export function MeetingNote({
   document: doc,
   workspace,
@@ -100,7 +93,7 @@ export function MeetingNote({
 }: {
   document: DocumentDetail;
   workspace: WorkspaceAudience;
-  initial: MeetingInfo;
+  initial: MeetingNoteInfo;
   focus: DeepLinkFocus;
   /** The calendar event the note was started from ("Scheduled … · Join"), streamed in by the page. */
   eventLine?: React.ReactNode;
@@ -112,14 +105,15 @@ export function MeetingNote({
   const [syncedDocId, setSyncedDocId] = useState(doc.id);
   const linkKey = wantsTranscript(focus) ? `${focus.seg ?? ''}|${focus.t ?? ''}` : null;
   const [focusState, setFocusState] = useState<{ key: string; error?: boolean } | null>(() =>
-    linkKey ? { key: linkKey } : null,
+    linkKey && initial.transcript !== undefined ? { key: linkKey } : null,
   );
   if (doc.id !== syncedDocId) {
     setSyncedDocId(doc.id);
     setInfo(initial);
-    setFocusState(linkKey ? { key: linkKey } : null);
+    setFocusState(linkKey && initial.transcript !== undefined ? { key: linkKey } : null);
   }
-  const lines = useMemo(() => info.transcript ?? [], [info.transcript]);
+  const loadedTranscript = info.transcript ?? initial.transcript;
+  const lines = useMemo(() => loadedTranscript ?? [], [loadedTranscript]);
   const editable = doc.access.edit && doc.deletedAt === null;
   const recording = useBrowserRecording();
   const recordingHere = recording.documentId === doc.id;
@@ -159,9 +153,11 @@ export function MeetingNote({
 
   // Panel open: remembered per browser; a transcript deep link always opens it.
   const [open, setOpen] = useStoredState<boolean>(`${OPEN_KEY}:${user.id}`, false);
+  const [transcriptError, setTranscriptError] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const closePanel = () => {
     player.pause();
+    setTranscriptError(false);
     setOpen(false);
     requestAnimationFrame(() => toggleRef.current?.focus({ preventScroll: true }));
   };
@@ -174,8 +170,31 @@ export function MeetingNote({
     if (citationRevision) setOpen(true);
   }, [citationRevision, setOpen]);
 
+  const shouldLoadTranscript = open && loadedTranscript === undefined && !transcriptError;
+  useEffect(() => {
+    if (!shouldLoadTranscript) return;
+    let cancelled = false;
+    void meetingApi
+      .get(doc.id, {
+        transcript: true,
+        ...(focus.seg ? { seg: focus.seg } : {}),
+        ...(focus.t !== undefined ? { t: focus.t } : {}),
+      })
+      .then((next) => {
+        if (cancelled) return;
+        setInfo((current) => (current.transcript === undefined ? next : current));
+        if (linkKey) setFocusState({ key: linkKey });
+      })
+      .catch(() => {
+        if (!cancelled) setTranscriptError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [doc.id, focus.seg, focus.t, linkKey, shouldLoadTranscript]);
+
   // The highlighted line: from the deep link, then whatever the user clicks.
-  const bounds = info.transcriptWindow;
+  const bounds = info.transcript !== undefined ? info.transcriptWindow : initial.transcriptWindow;
   const linked = useMemo(() => focusedLine(lines, focus, bounds), [lines, focus, bounds]);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -277,7 +296,7 @@ export function MeetingNote({
   // Still being recorded somewhere: every few seconds, fetch the lines from the last one on (and times,
   // attendees). Stops once the meeting has ended (or after the in-progress cap, re-checked on every poll).
   const [now, setNow] = useState(() => Date.now());
-  const polling = maybeLive(info, now);
+  const polling = loadedTranscript !== undefined && maybeLive(info, now);
   const lastStart = lines.at(-1)?.startMs ?? 0;
   useEffect(() => {
     if (!polling) return;
@@ -289,7 +308,7 @@ export function MeetingNote({
           if (stop) return;
           setInfo((current) => ({
             ...next,
-            transcript: appendLines(current.transcript ?? [], next.transcript ?? [], lastStart),
+            transcript: appendLines(current.transcript ?? lines, next.transcript ?? [], lastStart),
             ...(next.transcriptWindow
               ? {
                   transcriptWindow: {
@@ -309,7 +328,7 @@ export function MeetingNote({
       stop = true;
       clearTimeout(timer);
     };
-  }, [polling, doc.id, lastStart, now]);
+  }, [polling, doc.id, lastStart, lines, now]);
 
   const items = useMemo<TranscriptItem[]>(() => {
     const merged = new Map<string, TranscriptItem>(
@@ -327,6 +346,7 @@ export function MeetingNote({
     if (recordingHere) for (const segment of recording.segments) merged.set(segment.id, segment);
     return [...merged.values()].sort((a, b) => a.startMs - b.startMs);
   }, [lines, recordingHere, recording.segments]);
+  const recordedLineCount = loadedTranscript?.length ?? initial.transcriptCount ?? 0;
 
   const eventPicker = {
     load: () =>
@@ -395,25 +415,42 @@ export function MeetingNote({
         </p>
       )}
       {local && !browserLive && <PlaybackBar player={player} />}
-      <TranscriptBody
-        items={items}
-        focusId={focusId}
-        focusMissing={
-          linkKey !== null && !loadingFocus && items.length > 0 && focusId === undefined
-        }
-        focusError={focusError}
-        hasBefore={bounds?.hasBefore ?? false}
-        hasAfter={bounds?.hasAfter ?? false}
-        loadingEarlier={loadingEarlier}
-        loadingMore={loadingMore}
-        pageError={pageError}
-        onLoadEarlier={loadEarlier}
-        onLoadMore={loadMore}
-        onSelect={select}
-        live={polling || browserLive}
-        activeId={activeId}
-        playheadKey={local ? player.seekCount : undefined}
-      />
+      {loadedTranscript === undefined && items.length === 0 ? (
+        transcriptError ? (
+          <div className="flex items-center gap-2 px-8 py-6">
+            <p role="alert" className="text-copy-13">
+              Could not load the transcript.
+            </p>
+            <Button variant="outline" size="sm" onClick={() => setTranscriptError(false)}>
+              Retry
+            </Button>
+          </div>
+        ) : !browserLive ? (
+          <p role="status" className="px-8 py-6 text-copy-13 text-gray-900">
+            Loading transcript…
+          </p>
+        ) : null
+      ) : (
+        <TranscriptBody
+          items={items}
+          focusId={focusId}
+          focusMissing={
+            linkKey !== null && !loadingFocus && items.length > 0 && focusId === undefined
+          }
+          focusError={focusError}
+          hasBefore={bounds?.hasBefore ?? false}
+          hasAfter={bounds?.hasAfter ?? false}
+          loadingEarlier={loadingEarlier}
+          loadingMore={loadingMore}
+          pageError={pageError}
+          onLoadEarlier={loadEarlier}
+          onLoadMore={loadMore}
+          onSelect={select}
+          live={polling || browserLive}
+          activeId={activeId}
+          playheadKey={local ? player.seekCount : undefined}
+        />
+      )}
     </div>
   );
 
@@ -504,14 +541,14 @@ export function MeetingNote({
           {(dockContainer) => (
             <RecordingControls
               documentId={doc.id}
-              eligible={editable && !(info.endedAt && lines.length > 0)}
+              eligible={editable && !(info.endedAt && recordedLineCount > 0)}
               transcriptOpen={open}
               dockContainer={dockContainer}
               transcriptToggle={
                 <TranscriptToggle
                   ref={toggleRef}
                   open={open}
-                  count={items.length}
+                  count={Math.max(recordedLineCount, items.length)}
                   recording={recordingHere && recording.status === 'recording'}
                   onClick={(event) => {
                     if (open) closePanel();

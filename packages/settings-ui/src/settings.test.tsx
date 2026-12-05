@@ -51,13 +51,22 @@ const workspace: WorkspaceSettings = {
 
 function show(
   active: SettingsSectionId,
-  options: { canLeave?: boolean; recordingActive?: boolean } = {},
+  options: { canLeave?: boolean; recordingActive?: boolean; profileLoadError?: string } = {},
 ) {
   let settings = { ...workspace, canLeave: options.canLeave ?? workspace.canLeave };
+  let profileLoadError = options.profileLoadError;
   const transport = vi.fn(async ({ path, method, body }: OatRequest) => {
     let result: unknown;
     switch (path) {
       case '/api/profile':
+        if (method === 'GET' && profileLoadError) {
+          const message = profileLoadError;
+          profileLoadError = undefined;
+          return {
+            status: 503,
+            json: async () => ({ error: { code: 'unavailable', message } }),
+          };
+        }
         result = method === 'PUT' ? { ...profile, ...(body as object) } : profile;
         break;
       case '/api/settings/environment':
@@ -142,6 +151,19 @@ it('saves profile fields through the typed client', async () => {
       }),
     ),
   );
+});
+
+it('hides server error details when the profile fails to load and lets the user try again', async () => {
+  const profileLoadError = 'Upstream connection reset by peer';
+  show('profile', { profileLoadError });
+
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain('Couldn’t load these settings.');
+  expect(alert.textContent).not.toContain(profileLoadError);
+
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByLabelText('Name')).toHaveProperty('value', profile.name);
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('shows the shared theme and server environment', async () => {

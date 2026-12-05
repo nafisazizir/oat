@@ -15,6 +15,7 @@ it('covers every non-skipped API route and HTTP method (OAuth redirects use brow
       [
         '/api/health',
         '/api/stt/token',
+        '/api/stt/transcribe',
         '/api/integrations/notion/connect',
         '/api/integrations/notion/callback',
         '/api/settings/consent',

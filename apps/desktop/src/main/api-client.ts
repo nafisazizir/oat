@@ -6,6 +6,7 @@
  * and the token exchange answers with a session cookie we don't want stored anywhere.
  */
 import { AUTH_TOKEN_HEADER, DESKTOP_TOKEN_ENDPOINT } from '@oat/auth/desktop-link';
+import { encodeWav } from '@oat/audio';
 import { type CalendarEvent, CalendarEventSchema } from '@oat/core';
 import {
   type DesktopUser,
@@ -22,9 +23,9 @@ import {
   type SyncPushResponse,
   syncPushResponseSchema,
 } from '@oat/core/sync';
+import { SttBatchError, type SttBatchRequest, type SttBatchResult } from '@oat/stt';
+import type { SttGrant } from '@oat/stt/gateway-live';
 import { z } from 'zod';
-
-import type { SttGrant } from './stt-credentials.ts';
 
 const AUTH_BASE = '/api/auth';
 const STT_TOKEN_PATH = '/api/stt/token';
@@ -55,6 +56,23 @@ const sttGrantSchema = z.object({
   accessToken: z.string().min(1).max(4096),
   expiresIn: z.number().positive().max(86_400),
   listenUrl: z.string().min(1).max(2048),
+  keyterms: z.array(z.string()).default([]),
+});
+const timed = { startMs: z.number().nonnegative(), endMs: z.number().nonnegative() };
+const sttBatchSchema = z.object({
+  durationMs: z.number().nonnegative(),
+  segments: z.array(
+    z.object({
+      ...timed,
+      source: z.enum(['mic', 'system']),
+      text: z.string(),
+      isFinal: z.literal(true),
+      speechFinal: z.literal(true),
+      words: z
+        .array(z.object({ ...timed, word: z.string(), punctuatedWord: z.string() }))
+        .optional(),
+    }),
+  ),
 });
 const upcomingSchema = z.object({
   connected: z.boolean(),
@@ -193,6 +211,63 @@ export function createApiClient({
       const body = sttGrantSchema.safeParse(await res.json().catch(() => undefined));
       if (!body.success) throw new ApiError(502, 'Unexpected transcription token response.');
       return body.data;
+    },
+
+    async sttTranscribe(
+      token: string,
+      audio: SttBatchRequest,
+      fixture?: string,
+    ): Promise<SttBatchResult> {
+      const params = new URLSearchParams({
+        source: audio.source,
+        offsetMs: String(Math.round(audio.offsetMs ?? 0)),
+      });
+      if (audio.language) params.set('language', audio.language);
+      if (fixture) params.set('fixture', fixture);
+      const body = encodeWav({
+        sampleRate: audio.sampleRate,
+        channels: [audio.pcm],
+      }) as Uint8Array<ArrayBuffer>;
+      let res: Response;
+      try {
+        res = await request(`/api/stt/transcribe?${params}`, {
+          method: 'POST',
+          token,
+          body,
+          signal: audio.signal,
+          timeoutMs: 120_000,
+          headers: { 'content-type': 'audio/wav' },
+        });
+      } catch (error) {
+        if (audio.signal?.aborted) throw error;
+        throw new SttBatchError('connection', 'Could not reach the transcription API.', true);
+      }
+      if (!res.ok) {
+        const code =
+          res.status === 401 || res.status === 403
+            ? 'auth'
+            : res.status === 402 || res.status === 429
+              ? 'quota'
+              : res.status >= 400 && res.status < 500
+                ? 'bad_request'
+                : 'connection';
+        throw new SttBatchError(
+          code,
+          `Transcription API returned HTTP ${res.status}.`,
+          res.status === 429 || res.status >= 500,
+          res.status,
+        );
+      }
+      const parsed = sttBatchSchema.safeParse(await res.json().catch(() => undefined));
+      if (!parsed.success)
+        throw new SttBatchError('protocol', 'Unexpected transcription response.', true);
+      return {
+        durationMs: parsed.data.durationMs,
+        segments: parsed.data.segments.map(({ words, ...segment }) => ({
+          ...segment,
+          ...(words ? { words } : {}),
+        })),
+      };
     },
 
     /** `POST /api/sync/push` (D-19): one outbox batch → a result per entry. */

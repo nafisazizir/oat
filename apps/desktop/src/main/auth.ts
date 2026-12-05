@@ -16,10 +16,11 @@ import {
   timingSafeEqualStrings,
 } from '@oat/auth/desktop-link';
 import type { DesktopUser } from '@oat/core/bridge';
+import { SttBatchError, type SttBatchRequest } from '@oat/stt';
+import type { SttGrant } from '@oat/stt/gateway-live';
 
 import { type ApiClient, ApiError, type MeResult } from './api-client.ts';
 import { BridgeError, type Logger } from './ipc.ts';
-import type { SttGrant } from './stt-credentials.ts';
 import type { MainStore } from './store.ts';
 import type { TokenStore } from './token-store.ts';
 
@@ -199,9 +200,26 @@ export class AuthController {
     const token = this.#token;
     if (!token) throw new Error('not signed in');
     try {
-      return await this.#o.api.sttToken(token);
+      const grant = await this.#o.api.sttToken(token);
+      if (this.#token !== token) throw new Error('The signed-in session changed.');
+      return grant;
     } catch (error) {
       if (error instanceof ApiError && error.unauthorized && this.#token === token) {
+        this.#token = null;
+        await this.#o.tokens.clear();
+        this.#setSignedOut(MESSAGES.expired);
+      }
+      throw error;
+    }
+  }
+
+  async sttTranscribe(request: SttBatchRequest, fixture?: string) {
+    const token = this.#token;
+    if (!token) throw new SttBatchError('auth', 'Not signed in.', false);
+    try {
+      return await this.#o.api.sttTranscribe(token, request, fixture);
+    } catch (error) {
+      if (error instanceof SttBatchError && error.status === 401 && this.#token === token) {
         this.#token = null;
         await this.#o.tokens.clear();
         this.#setSignedOut(MESSAGES.expired);

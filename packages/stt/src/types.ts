@@ -37,7 +37,7 @@ export interface SttSegment {
   /** `''` only on a retraction (see above). */
   text: string;
   isFinal: boolean;
-  /** The provider detected the end of an utterance after this final (Deepgram `speech_final`). */
+  /** The provider detected the end of an utterance after this final. */
   speechFinal?: boolean;
   words?: SttWord[];
   confidence?: number;
@@ -105,7 +105,7 @@ export interface SttStream {
   readonly status: SttStatus;
   /**
    * Recording-clock ms up to which the provider has finalized the audio it was sent (speech or silence),
-   * if the adapter knows (Deepgram: end of the last `is_final` result). Audio after it that the stream
+   * if the adapter knows. Audio after it that the stream
    * never finalizes (stopped while offline, fatal error) is a gap to back-fill from the archive (2.7).
    */
   readonly committedMs?: number | undefined;

@@ -2,7 +2,7 @@ import 'server-only';
 
 import { type Db, meeting, transcriptSegment } from '@oat/db';
 import type { TranscriptWindow } from '@oat/services/dto/meeting';
-import { and, asc, desc, eq, gt, gte, lt, lte, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, lt, lte, or } from 'drizzle-orm';
 
 import type { DeepLinkFocus, TranscriptLine } from '@/lib/transcript';
 
@@ -73,6 +73,21 @@ function strictlyAfter(cursor: TranscriptCursor) {
     gt(transcriptSegment.startMs, cursor.startMs),
     and(eq(transcriptSegment.startMs, cursor.startMs), gt(transcriptSegment.id, cursor.id)),
   );
+}
+
+const finalLines = (meetingId: string) =>
+  and(eq(transcriptSegment.meetingId, meetingId), eq(transcriptSegment.isFinal, true));
+
+/** The reader's line count without loading the text (the caller has checked read access). */
+export async function transcriptLineCount(db: Db, meetingId: string): Promise<number> {
+  const slice = db
+    .select({ id: transcriptSegment.id })
+    .from(transcriptSegment)
+    .where(finalLines(meetingId))
+    .limit(MAX_LINES)
+    .as('transcript_slice');
+  const [row] = await db.select({ total: count() }).from(slice);
+  return row?.total ?? 0;
 }
 
 /**

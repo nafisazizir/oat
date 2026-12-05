@@ -4,14 +4,14 @@ import { type Db, meeting, participant, transcriptSegment } from '@oat/db';
 import { and, asc, count, eq, max } from 'drizzle-orm';
 import { z } from 'zod';
 
-import type { MeetingInfo, MeetingParticipant } from '@/lib/meeting';
+import { maybeLive, type MeetingNoteInfo, type MeetingParticipant } from '@/lib/meeting';
 import { type DeepLinkFocus, parseDeepLink, wantsTranscript } from '@/lib/transcript';
 
 import type { Actor } from './actor';
 import { badRequest, forbidden, notFound } from './api/errors';
 import { type ApiDeps, apiRoute, readJson } from './api/route';
 import { getDocument } from './documents';
-import { type TranscriptCursor, transcriptWindow } from './transcript';
+import { type TranscriptCursor, transcriptLineCount, transcriptWindow } from './transcript';
 
 /*
  * The meeting side of a meeting note (3.4): its times and attendees for the document page's header, and the
@@ -58,14 +58,14 @@ export async function loadMeetingInfo(
   documentId: string,
   /** `after`: only lines starting at or after this many ms (live polling fetches what's new). */
   opts: {
-    transcript?: boolean;
+    transcript?: boolean | 'live';
     after?: number;
     focus?: DeepLinkFocus;
     before?: TranscriptCursor;
     afterCursor?: TranscriptCursor;
     recording?: boolean;
   } = {},
-): Promise<MeetingInfo | null> {
+): Promise<MeetingNoteInfo | null> {
   const doc = await getDocument(db, actor, documentId);
   if (doc.kind !== 'meeting') return null;
   const [meet] = await db
@@ -77,18 +77,39 @@ export async function loadMeetingInfo(
     })
     .from(meeting)
     .where(eq(meeting.documentId, doc.id));
-  const participants = meet
-    ? await db
-        .select({
-          id: participant.id,
-          name: participant.name,
-          email: participant.email,
-          source: participant.source,
-        })
-        .from(participant)
-        .where(eq(participant.meetingId, meet.id))
-        .orderBy(asc(participant.createdAt), asc(participant.id))
-    : [];
+  const times = {
+    startedAt: meet?.startedAt?.toISOString() ?? null,
+    endedAt: meet?.endedAt?.toISOString() ?? null,
+  };
+  const includeLines =
+    opts.transcript === true || (opts.transcript === 'live' && maybeLive(times, Date.now()));
+  const [participants, transcriptData] = await Promise.all([
+    meet
+      ? db
+          .select({
+            id: participant.id,
+            name: participant.name,
+            email: participant.email,
+            source: participant.source,
+          })
+          .from(participant)
+          .where(eq(participant.meetingId, meet.id))
+          .orderBy(asc(participant.createdAt), asc(participant.id))
+      : [],
+    includeLines
+      ? (meet
+          ? transcriptWindow(db, meet.id, {
+              ...(opts.after !== undefined ? { afterMs: opts.after } : {}),
+              ...(opts.focus ? { focus: opts.focus } : {}),
+              ...(opts.before ? { before: opts.before } : {}),
+              ...(opts.afterCursor ? { after: opts.afterCursor } : {}),
+            })
+          : Promise.resolve({ lines: [], window: { hasBefore: false, hasAfter: false } })
+        ).then((slice) => ({ transcript: slice.lines, transcriptWindow: slice.window }))
+      : opts.transcript === 'live' && meet
+        ? transcriptLineCount(db, meet.id).then((transcriptCount) => ({ transcriptCount }))
+        : {},
+  ]);
   const [lastSegment] =
     opts.recording && meet
       ? await db
@@ -96,20 +117,9 @@ export async function loadMeetingInfo(
           .from(transcriptSegment)
           .where(eq(transcriptSegment.meetingId, meet.id))
       : [];
-  const transcriptSlice = opts.transcript
-    ? meet
-      ? await transcriptWindow(db, meet.id, {
-          ...(opts.after !== undefined ? { afterMs: opts.after } : {}),
-          ...(opts.focus ? { focus: opts.focus } : {}),
-          ...(opts.before ? { before: opts.before } : {}),
-          ...(opts.afterCursor ? { after: opts.afterCursor } : {}),
-        })
-      : { lines: [], window: { hasBefore: false, hasAfter: false } }
-    : null;
   return {
     meetingId: meet?.id ?? null,
-    startedAt: meet?.startedAt?.toISOString() ?? null,
-    endedAt: meet?.endedAt?.toISOString() ?? null,
+    ...times,
     participants: participants.map(toParticipant),
     ...(opts.recording
       ? {
@@ -119,12 +129,7 @@ export async function loadMeetingInfo(
           },
         }
       : {}),
-    ...(transcriptSlice
-      ? {
-          transcript: transcriptSlice.lines,
-          transcriptWindow: transcriptSlice.window,
-        }
-      : {}),
+    ...transcriptData,
   };
 }
 

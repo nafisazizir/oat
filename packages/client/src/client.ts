@@ -12,6 +12,8 @@ import type {
   MoveFolderInput,
   FolderSummary,
   DeleteFolderResult,
+  SidebarPage,
+  SidebarPageQuery,
   NotionConnectionInfo,
   NotionTargetOption,
   SetNotionTargetInput,
@@ -264,6 +266,15 @@ export function createOatClient(transport: OatTransport) {
       update: endpoint<FolderSummary>()('PATCH', '/api/folders/[id]', withBody<RenameFolderInput>),
       move: endpoint<FolderSummary>()('POST', '/api/folders/[id]/move', withBody<MoveFolderInput>),
       delete: endpoint<DeleteFolderResult>()('DELETE', '/api/folders/[id]', byId),
+    },
+    sidebar: {
+      page: endpoint<SidebarPage>()('GET', '/api/sidebar', queryInput<SidebarPageQuery>),
+      nodes: endpoint<SidebarPage>()(
+        'GET',
+        '/api/sidebar',
+        (workspaceId: string, ids: readonly string[], options: RequestOptions = {}) =>
+          queryInput({ workspaceId, ids: JSON.stringify(ids) }, options),
+      ),
     },
     enhancements: {
       enhance: endpoint<StartEnhanceResult>()(

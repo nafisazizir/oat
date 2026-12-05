@@ -1,5 +1,7 @@
 # Web recording (D-32)
 
+> Historical implementation. For the current STT provider and configuration, see [the AI Gateway migration](stt-ai-gateway.md).
+
 Status: complete · step A review fixes + step B · human-approved.
 Branch: `devin/1795160469-web-recording` (fresh origin/main).
 

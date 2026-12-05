@@ -67,7 +67,8 @@ export default defineConfig({
     env: {
       E2E_PORT: String(port),
       AI_GATEWAY_API_KEY: '',
-      DEEPGRAM_API_KEY: '',
+      VERCEL_OIDC_TOKEN: '',
+      VERCEL: '',
       OAUTH_GOOGLE_ISSUER: 'http://localhost:18089/google',
       OAUTH_GOOGLE_CLIENT_ID: 'oat-dev',
       OAUTH_GOOGLE_CLIENT_SECRET: 'oat-dev-secret',

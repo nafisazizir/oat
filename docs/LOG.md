@@ -470,6 +470,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   original-notes toast timeout on main, despite the note being restored. History success
   messages now get fresh toast IDs so an exiting toast cannot remove the next confirmation.
   Chromium checks active success messages and still verifies restored content and persistence.
+- 2026-12-05 · [Bound the web shell payload](tasks/bound-shell-payload.md) · Paged the sidebar
+  and Home, and deferred Trash until it opens. At 404 live and 400 trashed notes, decoded HTML
+  fell from 2.32 MB to 309 KB on Home and from 1.91 MB to 272 KB on Settings.
 - 2026-12-05 · [Desktop packaging](tasks/9.1-desktop-packaging.md) · The Linux packaging smoke
   test launched the app from its ASAR and verified the configured origin. macOS artifacts are
   verified by the Desktop installer workflow; signing, notarization and auto-update remain deferred.
@@ -492,6 +495,15 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Hosted integration and web E2E gates](tasks/ci-full-test-gates.md) · Kept the fast jobs
   and added migration/integration and two web Playwright shards, each backed by the test Compose stack.
   Hosted verification is tracked in the task file.
+- 2026-12-05 · [Settings load failure copy](tasks/settings-load-error.md) · Reproduced raw 503
+  copy in Settings Profile. The shared alert now explains the failed load in plain language;
+  Chromium verified that Try again loads the form once the request recovers.
 - 2026-12-05 · [Dock Stop](tasks/dock-stop.md) · A recording note with the transcript closed showed
   only the waveform and Pause, so Stop was absent from the page. Web and desktop now show Stop in the
   dock group while the transcript is closed; the open transcript still keeps Stop in its footer.
+- 2026-12-05 · [STT Gateway migration](tasks/stt-ai-gateway.md) · D-44: live transcription and archive backfill moved to AI Gateway; verification tracked in the task file.
+- 2026-12-05 · [STT Gateway review](tasks/stt-ai-gateway.md) · Kept replay-loss warnings visible, preserved timed finals after untimed ones, and added per-account STT request limits.
+- 2026-12-05 · [STT Gateway staging smoke](tasks/stt-ai-gateway.md) · Verified batch with OIDC and realtime with a scoped key; production startup now requires the key for realtime grants.
+- 2026-12-05 · [Defer closed meeting transcripts](tasks/lazy-transcript-payload.md) · The
+  authenticated web note loads transcript lines on open and still sends them for moment links and
+  live recordings. A 5,000-line closed note dropped from 1.63 MB to 64 KB decoded in Chromium.

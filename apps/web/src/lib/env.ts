@@ -4,7 +4,6 @@ import { resolveAiBackend } from '@oat/ai/provider';
 import { isLoopbackUrl } from '@oat/auth';
 import { isRealGoogleCalendar, resolveGoogleCalendarBaseUrl } from '@oat/calendar/google';
 import { type NotionConfig, resolveNotionConfig } from '@oat/integrations-notion/config';
-import { resolveDeepgramEndpoints } from '@oat/stt/deepgram-config';
 import { z } from 'zod';
 
 /**
@@ -57,8 +56,6 @@ const envSchema = z.object({
   AI_BASE_URL: optional.pipe(url.optional()),
   VERCEL: optional,
   VERCEL_OIDC_TOKEN: optional,
-  DEEPGRAM_API_KEY: optional,
-  DEEPGRAM_BASE_URL: optional.pipe(url.optional()),
   /** Google Calendar API origin (blank: Google with a real issuer, else ${MOCKS_URL}/gcal). */
   GOOGLE_CALENDAR_BASE_URL: optional.pipe(url.optional()),
   /** Notion API origin (blank: api.notion.com with a client id, else ${MOCKS_URL}/notion). */
@@ -96,15 +93,8 @@ function productionIssues(source: Record<string, string | undefined>): string[] 
     problems.push('  OAT_LOCAL_MOCKS: only allowed with a loopback BETTER_AUTH_URL');
   }
   if (source.MOCKS_URL?.trim()) problems.push('  MOCKS_URL: unset for production');
-  if (
-    !source.AI_GATEWAY_API_KEY?.trim() &&
-    !source.VERCEL?.trim() &&
-    !source.VERCEL_OIDC_TOKEN?.trim() &&
-    !source.AI_BASE_URL?.trim()
-  ) {
-    problems.push(
-      '  AI_GATEWAY_API_KEY: required unless using Vercel OIDC or an explicit AI_BASE_URL',
-    );
+  if (!source.AI_GATEWAY_API_KEY?.trim()) {
+    problems.push('  AI_GATEWAY_API_KEY: required to mint realtime transcription grants');
   }
   if (source.OAUTH_GOOGLE_ISSUER && !googleIssuer(source.OAUTH_GOOGLE_ISSUER)) {
     problems.push('  OAUTH_GOOGLE_ISSUER: must be https://accounts.google.com in production');
@@ -164,14 +154,9 @@ export function integrationModes(env: ServerEnv) {
     MOCKS_URL: env.MOCKS_URL,
     NODE_ENV: env.NODE_ENV,
   });
-  const stt = resolveDeepgramEndpoints({
-    DEEPGRAM_API_KEY: env.DEEPGRAM_API_KEY,
-    DEEPGRAM_BASE_URL: env.DEEPGRAM_BASE_URL,
-    MOCKS_URL: env.MOCKS_URL,
-  });
   return {
     ai: ai.kind === 'gateway' ? 'real' : 'mock',
-    stt: stt.mock ? 'mock' : 'real',
+    stt: ai.kind === 'gateway' ? 'real' : 'mock',
     oauth: googleIssuer(env.OAUTH_GOOGLE_ISSUER) ? 'real' : 'mock',
     calendar: isRealGoogleCalendar(googleCalendarBaseUrl(env)) ? 'real' : 'mock',
     notion: notionConfig(env)?.mode ?? 'off',

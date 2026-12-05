@@ -2,7 +2,7 @@
 import { createOatClient, type OatRequest, type OatTransport } from '@oat/client';
 import { SidebarProvider } from '@oat/ui/components/sidebar';
 import { ThemeProvider } from '@oat/settings-ui';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
@@ -11,10 +11,10 @@ import { useState } from 'react';
 import { AppSidebar } from './app-sidebar';
 import { WorkspaceHost } from './host';
 import { hrefOf } from './routes';
-import { ShellDataProvider } from './shell-data';
+import { ShellDataProvider, useShellData } from './shell-data';
 import { registerBeforeWorkspaceLeave } from './switch-workspace';
 import { TreeActionsProvider, useTreeActions } from './tree-actions';
-import type { ShellData } from './tree';
+import type { DocumentNode, ShellData } from './tree';
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
@@ -37,6 +37,15 @@ const node = {
   access: { edit: true, delete: true },
 };
 const workspace = { id: 'w', name: 'Workspace', members: 1, role: 'owner' as const };
+const movedPage = {
+  ...node,
+  workspaceId: workspace.id,
+  folderId: 'unloaded',
+  version: 2,
+  createdAt: node.updatedAt,
+  deletedAt: null,
+  contentJson: {},
+};
 const data: ShellData = {
   user: { id: 'u', name: 'User', email: 'user@test.com', image: null },
   workspace,
@@ -48,6 +57,7 @@ const data: ShellData = {
 
 function Actions() {
   const actions = useTreeActions();
+  const { documents } = useShellData();
   const [leaveOpen, setLeaveOpen] = useState(false);
   return (
     <>
@@ -56,6 +66,7 @@ function Actions() {
       <button onClick={actions.openTrash}>Open trash</button>
       <button onClick={() => void actions.newPage()}>Create page</button>
       <button onClick={() => void actions.newFolder({})}>Create folder</button>
+      <button onClick={() => void actions.move(documents[0]!, 'unloaded')}>Move first page</button>
     </>
   );
 }
@@ -65,6 +76,8 @@ function setup(
   fail = false,
   platform: WorkspaceHost['platform'] = 'web',
   overrides: Partial<WorkspaceHost> = {},
+  loadTrash?: () => Promise<DocumentNode[]>,
+  loadSidebarNodes?: (ids: readonly string[], signal: AbortSignal) => Promise<DocumentNode[]>,
 ) {
   const transport = vi.fn<OatTransport>(async (request: OatRequest) => {
     if (fail)
@@ -98,9 +111,9 @@ function setup(
   const create = vi.spyOn(client.documents, 'create');
   const folder = vi.spyOn(client.folders, 'create');
   const restore = vi.spyOn(client.documents, 'restore');
-  render(
+  const shell = (current: ShellData) => (
     <WorkspaceHost value={host}>
-      <ShellDataProvider value={value}>
+      <ShellDataProvider value={current} loadTrash={loadTrash} loadSidebarNodes={loadSidebarNodes}>
         <SidebarProvider>
           <TreeActionsProvider>
             <ThemeProvider>
@@ -110,9 +123,17 @@ function setup(
           </TreeActionsProvider>
         </SidebarProvider>
       </ShellDataProvider>
-    </WorkspaceHost>,
+    </WorkspaceHost>
   );
-  return { host, create, folder, restore, user: userEvent.setup() };
+  const { rerender } = render(shell(value));
+  return {
+    host,
+    create,
+    folder,
+    restore,
+    user: userEvent.setup(),
+    refresh: (current: ShellData) => rerender(shell(current)),
+  };
 }
 
 describe('shared workspace shell', () => {
@@ -398,6 +419,94 @@ describe('shared workspace shell', () => {
     expect(await screen.findByRole('textbox', { name: 'Rename New folder' })).toBeTruthy();
   });
 
+  it('keeps an unloaded new folder available for inline rename after refresh', async () => {
+    const folder: DocumentNode = { ...node, id: 'new-folder', kind: 'folder', title: 'New folder' };
+    const loadSidebarNodes = vi.fn(async () => [folder]);
+    const { user, host, refresh } = setup(data, false, 'web', {}, undefined, loadSidebarNodes);
+    vi.spyOn(host.client.folders, 'update').mockResolvedValue({
+      id: 'new-folder',
+      name: 'Named folder',
+      workspaceId: workspace.id,
+      parentId: null,
+      ownerId: node.ownerId,
+      visibility: 'private',
+      createdAt: node.updatedAt,
+      updatedAt: node.updatedAt,
+      access: node.access,
+    });
+    await user.click(screen.getByRole('button', { name: 'Create folder' }));
+    await screen.findByRole('textbox', { name: 'Rename New folder' });
+    refresh({ ...data });
+    const rename = screen.getByRole('textbox', { name: 'Rename New folder' });
+    await user.clear(rename);
+    await user.type(rename, 'Named folder{Enter}');
+    loadSidebarNodes.mockResolvedValue([{ ...folder, title: 'Named folder' }]);
+    refresh({ ...data });
+    expect(screen.getByRole('link', { name: 'Named folder' })).toBeTruthy();
+    const loaded: DocumentNode = { ...node, id: 'new-folder', kind: 'folder', title: 'From page' };
+    refresh({ ...data, documents: [...data.documents, loaded] });
+    expect(screen.getByRole('link', { name: 'From page' })).toBeTruthy();
+    refresh({ ...data });
+    expect(screen.queryByRole('link', { name: 'Named folder' })).toBeNull();
+  });
+
+  it('keeps a moved page visible until its destination page has been loaded', async () => {
+    const loadSidebarNodes = vi.fn(async () => [{ ...node, parentId: 'unloaded' }]);
+    const { user, host, refresh } = setup(data, false, 'web', {}, undefined, loadSidebarNodes);
+    vi.spyOn(host.client.documents, 'move').mockResolvedValue(movedPage);
+    await user.click(screen.getByRole('button', { name: 'Move first page' }));
+    await waitFor(() => expect(host.refresh).toHaveBeenCalledOnce());
+    refresh({ ...data, documents: data.documents.slice(1) });
+    expect(screen.getByRole('link', { name: node.title })).toBeTruthy();
+    refresh({
+      ...data,
+      documents: [{ ...node, parentId: 'unloaded' }, ...data.documents.slice(1)],
+    });
+    refresh({ ...data, documents: data.documents.slice(1) });
+    expect(screen.queryByRole('link', { name: node.title })).toBeNull();
+  });
+
+  it('uses refreshed sidebar visibility instead of a retained private row', async () => {
+    const loadSidebarNodes = vi.fn(async () => [{ ...node, parentId: 'unloaded' }]);
+    const { user, host, refresh } = setup(data, false, 'web', {}, undefined, loadSidebarNodes);
+    vi.spyOn(host.client.documents, 'move').mockResolvedValue(movedPage);
+    await user.click(screen.getByRole('button', { name: 'Move first page' }));
+    await waitFor(() => expect(host.refresh).toHaveBeenCalledOnce());
+    refresh({ ...data, documents: data.documents.slice(1) });
+    const privateTree = within(screen.getByTestId('tree-section-private'));
+    const sharedTree = within(screen.getByTestId('tree-section-shared'));
+    expect(privateTree.getByRole('link', { name: node.title })).toBeTruthy();
+    refresh({
+      ...data,
+      documents: [{ ...node, visibility: 'workspace' }, ...data.documents.slice(1)],
+    });
+    expect(privateTree.queryByRole('link', { name: node.title })).toBeNull();
+    expect(sharedTree.getByRole('link', { name: node.title })).toBeTruthy();
+  });
+
+  it('drops a retained page trashed by deletion of an ancestor outside its loaded branch', async () => {
+    const ancestor: DocumentNode = { ...node, id: 'ancestor', kind: 'folder', title: 'Ancestor' };
+    const loadSidebarNodes = vi.fn(async () => [{ ...node, parentId: 'unloaded' }]);
+    const { user, host, refresh } = setup(
+      { ...data, documents: [...data.documents, ancestor] },
+      false,
+      'web',
+      {},
+      undefined,
+      loadSidebarNodes,
+    );
+    vi.spyOn(host.client.documents, 'move').mockResolvedValue(movedPage);
+    await user.click(screen.getByRole('button', { name: 'Move first page' }));
+    await waitFor(() => expect(host.refresh).toHaveBeenCalledOnce());
+    refresh({ ...data, documents: [...data.documents.slice(1), ancestor] });
+    expect(screen.getByRole('link', { name: node.title })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Unloaded' })).toBeNull();
+    loadSidebarNodes.mockResolvedValue([]);
+    refresh({ ...data, documents: data.documents.slice(1) });
+    await waitFor(() => expect(screen.queryByRole('link', { name: node.title })).toBeNull());
+    expect(loadSidebarNodes).toHaveBeenLastCalledWith([node.id], expect.any(AbortSignal));
+  });
+
   it('does not create a page if the user cancels leaving the current draft', async () => {
     const confirmNavigation = vi.fn().mockResolvedValue(false);
     const { user, create, host } = setup(data, false, 'web', { confirmNavigation });
@@ -418,6 +527,17 @@ describe('shared workspace shell', () => {
     const { user } = setup({ ...data, documents: [], trash: [] });
     await user.click(screen.getByRole('button', { name: 'Open trash' }));
     expect(await screen.findByText('The trash is empty')).toBeTruthy();
+  });
+  it('reads lazy trash only after the dialog opens and still removes a restored row', async () => {
+    const loadTrash = vi.fn(async () => [...data.trash]);
+    const { user, restore } = setup({ ...data, trash: [] }, false, 'web', {}, loadTrash);
+    expect(loadTrash).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Open trash' }));
+    expect(await screen.findByText('Deleted page')).toBeTruthy();
+    expect(loadTrash).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Restore' }));
+    expect(restore).toHaveBeenCalledWith('t');
+    await waitFor(() => expect(screen.queryByTestId('trash-item')).toBeNull());
   });
   it('rolls back a failed creation and reports the error', async () => {
     const { user, host } = setup(data, true);

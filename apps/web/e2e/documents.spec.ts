@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { createDb, document, folder as folderTable } from '@oat/db';
 import type { Page } from '@playwright/test';
 
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
@@ -12,7 +14,7 @@ import {
   runCommand,
 } from './docs-helpers';
 import { expect, test } from './fixtures';
-import { STORAGE_STATE } from './paths';
+import { databaseUrlFile, STORAGE_STATE } from './paths';
 
 /**
  * Task 3.3 in the browser: real documents and folders through the API, the sidebar tree and the
@@ -30,6 +32,94 @@ test.beforeEach(async ({ page, baseURL }) => {
 const editor = (page: Page) => page.getByRole('textbox', { name: 'Note' });
 const saved = (page: Page) =>
   expect(page.getByTestId('save-status')).toHaveAttribute('data-state', 'saved');
+
+test('pages Home and the sidebar, expands folders, and reads trash only when opened', async ({
+  page,
+}) => {
+  const folder = await apiCreateFolder(page, { name: 'Long project' });
+  const db = createDb(readFileSync(databaseUrlFile(new URL(page.url()).port), 'utf8').trim());
+  try {
+    await db.insert(document).values(
+      Array.from({ length: 55 }, (_, i) => ({
+        workspaceId: folder.workspaceId,
+        ownerId: folder.ownerId,
+        folderId: i >= 28 && i < 54 ? folder.id : null,
+        kind: 'page' as const,
+        title: i === 54 ? 'Already deleted' : `Project note ${i}`,
+        createdAt: new Date(2026, 0, i + 1),
+        updatedAt: new Date(2026, 0, i + 1),
+        deletedAt: i === 54 ? new Date() : null,
+      })),
+    );
+  } finally {
+    await db.$client.end();
+  }
+
+  const trashReads: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/documents' && url.searchParams.has('trash')) {
+      trashReads.push(request.url());
+    }
+  });
+  const home = await page.goto('/home');
+  expect(await home!.text()).not.toContain('Already deleted');
+  await expect(page.getByTestId('home-note-row')).toHaveCount(24);
+  const tree = page.getByTestId('page-tree');
+  await expect(tree.getByTestId('tree-item')).toHaveCount(25);
+  await expect(tree.getByRole('link', { name: 'Project note 0', exact: true })).toBeVisible();
+  await expect(tree.getByRole('link', { name: 'Project note 24', exact: true })).toHaveCount(0);
+  await tree.getByRole('button', { name: 'Load more' }).click();
+  await expect(tree.getByRole('link', { name: 'Project note 24', exact: true })).toBeVisible();
+  await tree.getByRole('button', { name: 'Expand Long project' }).click();
+  await expect(tree.getByRole('link', { name: 'Project note 28', exact: true })).toBeVisible();
+  await expect(tree.getByRole('link', { name: 'Project note 53', exact: true })).toHaveCount(0);
+  await tree.getByRole('button', { name: 'Load more' }).click();
+  await expect(tree.getByRole('link', { name: 'Project note 53', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Load more' }).click();
+  await expect(page).toHaveURL(/\/home\?page=2$/);
+  await expect(page.getByTestId('home-note-row').first()).toContainText('Project note 29');
+  expect(trashReads).toHaveLength(0);
+  await runCommand(page, 'Trash');
+  await expect(page.getByTestId('trash-item')).toHaveText(/Already deleted/);
+  expect(trashReads).toHaveLength(1);
+});
+
+test('finds an unloaded folder in the command palette without fetching it before open', async ({
+  page,
+}) => {
+  const first = await apiCreateFolder(page, { name: 'First folder' });
+  const hiddenId = 'hidden-palette-folder';
+  const db = createDb(readFileSync(databaseUrlFile(new URL(page.url()).port), 'utf8').trim());
+  try {
+    await db.insert(folderTable).values(
+      Array.from({ length: 25 }, (_, i) => ({
+        id: i === 24 ? hiddenId : `palette-folder-${i}`,
+        workspaceId: first.workspaceId,
+        ownerId: first.ownerId,
+        name: i === 24 ? 'Quarterly project archive' : `Project folder ${i}`,
+        visibility: 'private' as const,
+        createdAt: new Date(2026, 0, i + 1),
+      })),
+    );
+  } finally {
+    await db.$client.end();
+  }
+  const folderReads: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/folders') {
+      folderReads.push(request.url());
+    }
+  });
+  await page.goto('/home');
+  const tree = page.getByTestId('page-tree');
+  await expect(tree.getByRole('button', { name: 'Load more' })).toBeVisible();
+  await expect(tree.getByRole('link', { name: 'Quarterly project archive' })).toHaveCount(0);
+  expect(folderReads).toHaveLength(0);
+  await runCommand(page, 'Quarterly project archive');
+  await expect(page).toHaveURL(`/d/${hiddenId}`);
+  expect(folderReads).toHaveLength(1);
+});
 
 test('creates a page, writes with the slash menu, and it persists across a reload', async ({
   page,
