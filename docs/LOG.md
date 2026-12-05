@@ -531,3 +531,5 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Page large web folders](tasks/folder-pagination.md) · The 1,000-note folder
   now mounts 24 rows initially and sends 117,808 rather than 1,882,854 decoded HTML bytes in
   the local Chromium benchmark. Continuation checks the folder and each child's visibility.
+- 2026-12-05 · [Copy the full transcript](tasks/full-transcript-copy.md) · Chromium copied all
+  5,001 initial-window and 5,002 centered-window segments without changing the reader window.

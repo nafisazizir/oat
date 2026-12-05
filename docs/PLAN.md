@@ -1,5 +1,7 @@
 # Oat — Plan & Task Board
 
+- [ ] Eighth scout finding 2: copy the full transcript. [task](tasks/full-transcript-copy.md)
+
 - [ ] Page desktop Trash using the shared cursor API. [task](tasks/desktop-trash-pagination.md)
 
 - [ ] Fifth scout finding 3: page the web Trash dialog. [task](tasks/trash-pagination.md)
