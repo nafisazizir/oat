@@ -37,8 +37,10 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(header.getByRole('button', { name: 'Search' })).toHaveCount(0);
     await expect(header.getByTestId('theme-menu')).toHaveCount(0);
     await sidebar.getByRole('button', { name: 'Search' }).click();
-    await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
+    const palette = page.getByRole('dialog', { name: 'Command palette', includeHidden: true });
+    await expect(palette).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(palette).toHaveCount(0);
 
     await runCommand(page, 'Templates');
     await expect(page).toHaveURL(/\/templates$/);
