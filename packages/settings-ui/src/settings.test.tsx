@@ -65,6 +65,7 @@ function show(
       connection: NotionConnectionInfo;
       targets: NotionTargetOption[];
       search: (query: string) => Promise<NotionTargetOption[]>;
+      autoSend?: boolean;
     };
   } = {},
 ) {
@@ -90,7 +91,10 @@ function show(
         result = { ai: 'mock', stt: 'mock', calendar: 'mock', notion: 'mock', oauth: 'mock' };
         break;
       case '/api/settings/pipeline':
-        result = { autoEnhance: method === 'PUT', autoSendToNotion: null };
+        result = {
+          autoEnhance: method === 'PUT',
+          autoSendToNotion: options.notion?.autoSend ?? null,
+        };
         break;
       case '/api/calendar/google':
         result = { connected: false, email: null, connectedAt: null, hasCalendarScope: false };
@@ -348,6 +352,40 @@ it.each(['pointer', 'keyboard'])(
         ...write,
         body: { workspaceId: 'team', type: 'page', id: 'meetings' },
       }),
+    );
+  },
+);
+
+it.each([false, true])(
+  'disables Notion auto-send without a target (saved: %s)',
+  async (autoSend) => {
+    const { transport } = show('integrations', {
+      notion: {
+        connection: {
+          workspaceId: 'team',
+          notionWorkspaceName: 'Notion workspace',
+          notionWorkspaceIcon: null,
+          connectedAt: '2026-01-01T00:00:00.000Z',
+          needsReconnect: false,
+          target: null,
+        },
+        targets: [],
+        search: async () => [],
+        autoSend,
+      },
+    });
+    const toggle = await screen.findByRole('switch', { name: 'Auto-send meeting notes to Notion' });
+
+    expect(toggle.getAttribute('aria-disabled')).toBe('true');
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByText('Choose a Notion page or database to enable auto-send.')).toBeTruthy();
+    expect(
+      screen.queryByText('When a meeting ends, its notes go to the page or database above.'),
+    ).toBeNull();
+
+    await userEvent.click(toggle);
+    expect(transport).not.toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'PUT', path: '/api/settings/pipeline' }),
     );
   },
 );

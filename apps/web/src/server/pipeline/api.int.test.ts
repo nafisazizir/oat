@@ -539,4 +539,24 @@ describe('settings', () => {
     // The editor has no connection of their own: theirs is still "not connected".
     expect((await getSettings(editor, team)).body.autoSendToNotion).toBeNull();
   });
+
+  it('rejects enabling Notion auto-send without a destination but allows turning it off', async () => {
+    await h.db.insert(integration).values({
+      workspaceId: ownerOwnWs,
+      userId: owner.id,
+      provider: 'notion',
+      settingsJson: { targetType: null, targetId: null, autoPush: true },
+    });
+
+    const refused = await putSettings(owner, {
+      workspaceId: ownerOwnWs,
+      autoSendToNotion: true,
+    });
+    expect(refused.status).toBe(409);
+    expect(refused.error?.code).toBe('notion_no_target');
+
+    const off = await putSettings(owner, { workspaceId: ownerOwnWs, autoSendToNotion: false });
+    expect(off.status).toBe(200);
+    expect(off.body.autoSendToNotion).toBe(false);
+  });
 });
