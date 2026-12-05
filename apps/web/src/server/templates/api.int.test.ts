@@ -170,7 +170,10 @@ describe('built-ins', () => {
     expect((await get(users.member, general.id, otherTeamId)).body.canDuplicate).toBe(false);
 
     for (const as of [users.owner, users.member]) {
-      const edit = await patch(as, general.id, { name: 'Mine now' });
+      const edit = await patch(as, general.id, {
+        name: 'Mine now',
+        expectedUpdatedAt: res.body.template.updatedAt,
+      });
       expect(edit.status).toBe(403);
       expect(edit.error?.code).toBe('builtin_read_only');
       expect((await remove(as, general.id)).error?.code).toBe('builtin_read_only');
@@ -240,7 +243,14 @@ describe('custom templates', () => {
     );
     expect((await list(users.outsider)).status).toBe(404);
     expect((await get(users.outsider, created.id)).status).toBe(404);
-    expect((await patch(users.outsider, created.id, { name: 'x' })).status).toBe(404);
+    expect(
+      (
+        await patch(users.outsider, created.id, {
+          name: 'x',
+          expectedUpdatedAt: created.updatedAt,
+        })
+      ).status,
+    ).toBe(404);
     expect((await remove(users.outsider, created.id)).status).toBe(404);
     expect((await get(users.member, newId())).status).toBe(404);
   });
@@ -249,7 +259,14 @@ describe('custom templates', () => {
     const res = await get(users.viewer, created.id);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ canEdit: false, canDuplicate: false });
-    expect((await patch(users.viewer, created.id, { name: 'x' })).status).toBe(403);
+    expect(
+      (
+        await patch(users.viewer, created.id, {
+          name: 'x',
+          expectedUpdatedAt: res.body.template.updatedAt,
+        })
+      ).status,
+    ).toBe(403);
     expect((await remove(users.viewer, created.id)).status).toBe(403);
   });
 
@@ -258,6 +275,7 @@ describe('custom templates', () => {
     const res = await patch(users.owner, created.id, {
       name: '  Sprint retro ',
       sections: reordered,
+      expectedUpdatedAt: created.updatedAt,
     });
     expect(res.status).toBe(200);
     expect(res.body.template).toMatchObject({
@@ -266,6 +284,50 @@ describe('custom templates', () => {
       sections: reordered,
     });
     expect((await get(users.member, created.id)).body.template.sections).toEqual(reordered);
+  });
+
+  it('rejects a stale full-form save after a different field changes', async () => {
+    const { id } = (await create(users.member, { workspaceId: teamId, ...retro })).body.template;
+    const first = (await get(users.owner, id)).body.template;
+    const second = (await get(users.member, id)).body.template;
+    const saved = await patch(users.owner, id, {
+      ...retro,
+      name: 'Retro decisions',
+      expectedUpdatedAt: first.updatedAt,
+    });
+    expect(saved.status).toBe(200);
+
+    const stale = await patch(users.member, id, {
+      ...retro,
+      sections: [{ heading: 'Went well', instructions: 'Keep decisions and owners.' }],
+      expectedUpdatedAt: second.updatedAt,
+    });
+    expect.soft(stale.status).toBe(409);
+    expect.soft(stale.error?.code).toBe('stale_version');
+    expect((await get(users.member, id)).body.template).toMatchObject({
+      name: 'Retro decisions',
+      sections: retro.sections,
+    });
+  });
+
+  it('requires the expected revision', async () => {
+    const res = await patch(users.member, created.id, { name: 'Without a revision' });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ field: 'expectedUpdatedAt' });
+  });
+
+  it('accepts only one concurrent save of the same revision', async () => {
+    const { id } = (await create(users.member, { workspaceId: teamId, ...retro })).body.template;
+    const { updatedAt } = (await get(users.member, id)).body.template;
+    const saves = await Promise.all(
+      ['First save', 'Second save'].map((name) =>
+        patch(users.member, id, { name, expectedUpdatedAt: updatedAt }),
+      ),
+    );
+    expect(saves.map((save) => save.status).sort()).toEqual([200, 409]);
+    const winner = saves.find((save) => save.status === 200)!.body.template;
+    expect(winner.updatedAt).not.toBe(updatedAt);
+    expect((await get(users.member, id)).body.template).toEqual(winner);
   });
 
   it.each([
@@ -283,7 +345,10 @@ describe('custom templates', () => {
     ],
     ['a long name', { name: 'x'.repeat(81) }, /80 characters/],
   ])('rejects %s with 400', async (_label, body, message) => {
-    const res = await patch(users.member, created.id, body);
+    const res = await patch(users.member, created.id, {
+      ...body,
+      expectedUpdatedAt: created.updatedAt,
+    });
     expect(res.status).toBe(400);
     expect(res.error?.message).toMatch(message);
   });
