@@ -1,7 +1,9 @@
 import { mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-import { createDb, meeting } from '@oat/db';
+import { account, createDb, meeting, user } from '@oat/db';
 import { type Page } from '@playwright/test';
+import { and, eq } from 'drizzle-orm';
 
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
 import { apiCreateDocument, unique } from './docs-helpers';
@@ -239,6 +241,125 @@ test('connect Google Calendar → upcoming meetings on Home → disconnect', asy
     connected: boolean;
   };
   expect(after.connected).toBe(false);
+});
+
+test('reconnect a broken Google Calendar grant without disconnecting', async ({
+  page,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const email = uniqueAddress('e2e-gcal-reconnect');
+  const settings = '/settings/integrations';
+  const authorized = /\/settings\/integrations\?connected=google-calendar$/;
+  async function authorize(button: string) {
+    await page.getByRole('button', { name: button, exact: true }).click();
+    await page.waitForURL(/localhost:18089\/google\/authorize/);
+    const params = new URL(page.url()).searchParams;
+    expect(params.get('scope')).toContain('https://www.googleapis.com/auth/calendar.readonly');
+    expect(params.get('access_type')).toBe('offline');
+    return params;
+  }
+  async function finishConsent() {
+    await page.getByLabel('Email', { exact: true }).fill(email);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.waitForURL(authorized);
+  }
+  async function screenshot(name: string) {
+    const dir = process.env.OAT_CALENDAR_EVIDENCE_DIR;
+    if (!dir) return;
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({
+      path: join(dir, `${name}.png`),
+      style: 'nextjs-portal { display: none !important; }',
+    });
+  }
+
+  await page.goto('/sign-in');
+  await signInWithMagicLink(page, email, baseURL!);
+  await page.goto(settings);
+  await authorize('Connect Google Calendar');
+  await finishConsent();
+
+  const port = new URL(baseURL!).port || '3000';
+  const db = createDb(readFileSync(databaseUrlFile(port), 'utf8').trim(), { max: 1 });
+  try {
+    const [actor] = await db.select({ id: user.id }).from(user).where(eq(user.email, email));
+    const grant = and(eq(account.userId, actor!.id), eq(account.providerId, 'google-calendar'));
+    const [broken] = await db
+      .update(account)
+      .set({ accessToken: null, refreshToken: null, accessTokenExpiresAt: new Date(0) })
+      .where(grant)
+      .returning({ id: account.id, scope: account.scope });
+    expect(broken?.scope).toContain('https://www.googleapis.com/auth/calendar.readonly');
+
+    await page.goto('/home');
+    const notice = page.getByTestId('upcoming-reconnect').filter({ visible: true });
+    await expect(notice).toContainText('Google Calendar needs reconnecting');
+    await screenshot('home');
+    await notice.getByRole('link', { name: 'Reconnect', exact: true }).click();
+    await expect(page).toHaveURL(/\/settings\/integrations$/);
+    const status = page.getByTestId('google-calendar-status');
+    await expect(status).toBeVisible();
+    await expect(page.getByRole('switch', { name: 'Auto-enhance after meetings' })).toBeVisible();
+    await screenshot('settings');
+    await expect(status).toHaveText('Needs reconnecting');
+    await expect(page.getByTestId('google-calendar-account')).toHaveText(email);
+    await page.reload();
+    await expect(status).toHaveText('Needs reconnecting');
+
+    const params = await authorize('Connect again');
+    expect(params.get('prompt')).toBe('consent');
+    await screenshot('oauth');
+    await finishConsent();
+    await expect(status).toHaveText('Connected');
+    const [repaired] = await db.select({ id: account.id }).from(account).where(grant);
+    expect(repaired?.id).toBe(broken!.id);
+
+    await page.goto('/home');
+    await expect(page.getByTestId('upcoming-meeting').filter({ visible: true })).toHaveCount(5);
+    await expect(notice).toHaveCount(0);
+    await screenshot('home-restored');
+  } finally {
+    await db.$client.end();
+  }
+});
+
+test.describe('Google Calendar outage', () => {
+  test.use({ allowConsoleErrors: true });
+
+  test('a transient Calendar API failure does not prompt for consent', async ({
+    page,
+    baseURL,
+  }) => {
+    const port = new URL(baseURL!).port || '3000';
+    const mocksUrl = readFileSync(mocksUrlFile(port), 'utf8').trim();
+    const email = uniqueAddress('e2e-gcal-unavailable');
+    const setUnavailable = async (unavailable: boolean) => {
+      const response = await page.request.post(`${mocksUrl}/gcal/_mock/unavailable`, {
+        data: { subject: email, unavailable },
+      });
+      expect(response.ok()).toBe(true);
+    };
+    await setUnavailable(true);
+    try {
+      await page.goto('/sign-in');
+      await signInWithMagicLink(page, email, baseURL!);
+      await page.goto('/settings/integrations');
+      await page.getByRole('button', { name: 'Connect Google Calendar' }).click();
+      await page.waitForURL(/localhost:18089\/google\/authorize/);
+      await page.getByLabel('Email', { exact: true }).fill(email);
+      await page.getByRole('button', { name: 'Sign in' }).click();
+      await page.waitForURL(/\/settings\/integrations\?connected=google-calendar$/);
+      await expect(page.getByTestId('google-calendar-status')).toHaveText('Connected');
+      await expect(page.getByRole('button', { name: 'Connect again' })).toHaveCount(0);
+
+      await page.goto('/home');
+      await expect(page.getByTestId('upcoming-error').filter({ visible: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Reconnect' })).toHaveCount(0);
+    } finally {
+      await setUnavailable(false);
+    }
+  });
 });
 
 test('a Google account with another email is refused with a clear message', async ({
