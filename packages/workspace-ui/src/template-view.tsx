@@ -1,6 +1,6 @@
 'use client';
 
-import type { TemplateDetail, TemplateList } from '@oat/services/dto/templates';
+import type { TemplateDetail } from '@oat/services/dto/templates';
 import { Badge } from '@oat/ui/components/badge';
 import { IconChevronLeft, IconEye, IconLock } from '@tabler/icons-react';
 import { useCallback } from 'react';
@@ -14,7 +14,6 @@ import { TemplateLoading, useTemplateResource } from './template-resource';
 
 type Workspace = { id: string; name: string };
 type InitialDetail = TemplateDetail & { workspace?: Workspace };
-type InitialNew = Pick<TemplateList, 'canCreate'> & { workspace?: Workspace };
 
 function TemplatesBackLink() {
   const { Link } = useWorkspaceHost();
@@ -40,7 +39,8 @@ export function TemplateView({
   const workspace = initialData?.workspace ?? shell.workspace;
   return (
     <Detail
-      key={`${workspace.id}:${templateId}`}
+      key={`${shell.user.id}:${workspace.id}:${templateId}`}
+      accountId={shell.user.id}
       templateId={templateId}
       initialData={initialData}
       workspace={workspace}
@@ -49,10 +49,12 @@ export function TemplateView({
 }
 
 function Detail({
+  accountId,
   templateId,
   initialData,
   workspace,
 }: {
+  accountId: string;
   templateId: string;
   initialData?: InitialDetail;
   workspace: Workspace;
@@ -81,6 +83,7 @@ function Detail({
         <TemplateEditor
           key={template.id}
           mode="edit"
+          accountId={accountId}
           workspaceId={template.workspaceId!}
           templateId={template.id}
           updatedAt={template.updatedAt}
@@ -161,47 +164,21 @@ function Detail({
 
 const BLANK = { name: '', instructions: '', sections: [{ heading: 'Summary', instructions: '' }] };
 
-export function NewTemplateView({ initialData }: { initialData?: InitialNew }) {
-  const shell = useShellData();
-  const workspace = initialData?.workspace ?? shell.workspace;
+/** The shell already knows the caller's role; the server checks it again on create. */
+export function NewTemplateView() {
+  const { user, workspace } = useShellData();
   return (
-    <NewTemplate
-      key={`${shell.user.id}:${workspace.id}`}
-      accountId={shell.user.id}
-      initialData={initialData}
-      workspace={workspace}
-    />
-  );
-}
-
-function NewTemplate({
-  accountId,
-  initialData,
-  workspace,
-}: {
-  accountId: string;
-  initialData?: InitialNew;
-  workspace: Workspace;
-}) {
-  const { client } = useWorkspaceHost();
-  const load = useCallback(() => client.templates.list(workspace.id), [client, workspace.id]);
-  const { data, error, retry } = useTemplateResource<Pick<TemplateList, 'canCreate'>>(
-    initialData,
-    load,
-  );
-  if (!data) return <TemplateLoading error={error} retry={retry} />;
-  return (
-    <PageContainer className="gap-6">
+    <PageContainer key={`${user.id}:${workspace.id}`} className="gap-6">
       <h1 className="sr-only">New template</h1>
       <div className="flex items-center gap-2 text-label-13 text-gray-900">
         <TemplatesBackLink />
         <span aria-hidden>·</span>
         <span>New in {workspace.name}</span>
       </div>
-      {data.canCreate ? (
+      {workspace.role !== 'viewer' ? (
         <TemplateEditor
           mode="create"
-          accountId={accountId}
+          accountId={user.id}
           workspaceId={workspace.id}
           initial={BLANK}
         />

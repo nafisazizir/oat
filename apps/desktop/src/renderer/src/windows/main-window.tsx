@@ -395,6 +395,7 @@ function SignedInShell({
       snapshot={workspaces.snapshot}
       setActiveWorkspace={workspaces.setActive}
       lastSyncedAt={sync.lastSyncedAt}
+      pullRevision={sync.pullRevision}
       route={route}
       navigate={navigate}
       recordingMeetingId={recording ? activeMeetingId : null}

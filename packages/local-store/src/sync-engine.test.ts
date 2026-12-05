@@ -195,6 +195,54 @@ const seg = (id: string, text: string): Parameters<LocalStore['saveSegment']>[0]
 });
 
 describe('SyncEngine', () => {
+  it('advances the pull revision only for a new cursor or changed workspace membership', async () => {
+    const pages: SyncPullResponse[] = [
+      server.pull(null),
+      { changes: [], cursor: '1', workspaceIds: ['ws'], hasMore: false },
+      // Folder writes advance the cursor but do not return a local-store row.
+      { changes: [], cursor: '2', workspaceIds: ['ws'], hasMore: false },
+      { changes: [], cursor: '2', workspaceIds: [], hasMore: false },
+    ];
+    let now = 0;
+    const e = engine({
+      now: () => now,
+      transport: { ...transport(), pull: async () => pages.shift()! },
+    });
+    e.start();
+    for (const [time, pullRevision] of [
+      [1, 1],
+      [2, 1],
+      [3, 2],
+      [4, 3],
+    ] as const) {
+      now = time;
+      expect(await e.syncNow()).toMatchObject({ lastSyncedAt: time, pullRevision });
+    }
+  });
+
+  it('publishes an applied page after a later page fails and a retry completes', async () => {
+    const first = server.pull(null);
+    const responses = [
+      { ...first, hasMore: true },
+      new SyncTransportError(0, 'offline'),
+      { ...first, changes: [] },
+    ];
+    const e = engine({
+      transport: {
+        ...transport(),
+        pull: async () => {
+          const response = responses.shift()!;
+          if (response instanceof Error) throw response;
+          return response;
+        },
+      },
+    });
+    e.start();
+    expect(await e.syncNow()).toMatchObject({ state: 'offline', pullRevision: 0 });
+    expect(store.pullCursor()).toBe(first.cursor);
+    expect(await e.syncNow()).toMatchObject({ state: 'idle', pullRevision: 1 });
+  });
+
   it('pushes the outbox, pulls, and goes idle with the interval scheduled', async () => {
     const e = engine({ intervalMs: 30_000 });
     await bootstrap(e);
