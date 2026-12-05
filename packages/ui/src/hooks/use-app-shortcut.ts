@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
 export type AppShortcut = 'palette' | 'sidebar' | 'assistant' | 'settings';
 const KEYS: Record<AppShortcut, string> = {
@@ -9,6 +9,21 @@ const KEYS: Record<AppShortcut, string> = {
   assistant: 'j',
   settings: ',',
 };
+
+const subscribe = () => () => {};
+
+export function useShortcutModifier() {
+  return useSyncExternalStore(
+    subscribe,
+    () => (/^Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'),
+    () => undefined,
+  );
+}
+
+export function useAppShortcutLabel(shortcut: AppShortcut) {
+  const modifier = useShortcutModifier();
+  return modifier ? modifier + KEYS[shortcut].toUpperCase() : undefined;
+}
 
 export function matchesAppShortcut(event: KeyboardEvent, shortcut: AppShortcut): boolean {
   if (
