@@ -513,6 +513,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
    live recordings. A 5,000-line closed note dropped from 1.63 MB to 64 KB decoded in Chromium.
 - 2026-12-05 · [Copy transcript feedback](tasks/copy-transcript-feedback.md) · Added a confirmation
   beside Copy and an error toast for clipboard failure. Verified both paths in the web app.
+- 2026-12-05 · [Saved-chat load retry](tasks/saved-chat-retry.md) · Added an in-place Retry for
+  saved conversations. Chromium recovered the same thread after an injected 503 without resending
+  a prompt. The missing-conversation fallback remains New chat.
 - 2026-12-05 · [Browser shortcut hints](tasks/platform-shortcut-hints.md) · The web label regressions
   went from two failures to three passing platform cases. Signed-in Linux Chromium runs captured the
   before and after sidebar and verified Ctrl+K and Ctrl+, still open the intended views.

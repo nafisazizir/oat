@@ -53,7 +53,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
   const [data, shell, meetingInfo, link] = await Promise.all([
     loadDocumentPage(docId),
     getShellData(),
-    focus.then((link) => loadDocumentMeeting(docId, wantsTranscript(link))),
+    focus.then((link) => loadDocumentMeeting(docId, wantsTranscript(link) ? link : undefined)),
     focus,
   ]);
   if (!data) notFound();
@@ -69,7 +69,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
     const meeting = doc.kind === 'meeting' ? meetingInfo : null;
     const transcript =
       !meeting && doc.kind === 'meeting' && wantsTranscript(link)
-        ? await loadDocumentTranscript(doc.id)
+        ? await loadDocumentTranscript(doc.id, link)
         : null;
     return (
       <>

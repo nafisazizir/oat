@@ -20,6 +20,7 @@ import { redirect } from 'next/navigation';
 import { cache } from 'react';
 
 import type { DocumentDetail, DocumentSummary, FolderSummary } from '@/lib/api-types';
+import { type DeepLinkFocus, wantsTranscript } from '@/lib/transcript';
 import {
   childrenOf,
   type Area,
@@ -225,10 +226,14 @@ export async function listRecentPages(limit: number): Promise<DocumentNode[]> {
  * A meeting note's times and attendees (plus the transcript for moment links or live recordings);
  * `null` for a page, a folder or anything the user can't read. Safe to start alongside `loadDocumentPage`.
  */
-export async function loadDocumentMeeting(id: string, openAtMoment: boolean) {
+export async function loadDocumentMeeting(id: string, focus?: DeepLinkFocus) {
   const { db, actor } = await getContext();
+  const openAtMoment = Boolean(focus && wantsTranscript(focus));
   try {
-    return await loadMeetingInfo(db, actor, id, { transcript: openAtMoment ? true : 'live' });
+    return await loadMeetingInfo(db, actor, id, {
+      transcript: openAtMoment ? true : 'live',
+      ...(openAtMoment ? { focus } : {}),
+    });
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;
@@ -256,7 +261,7 @@ export async function loadMeetingCalendarEvent(id: string): Promise<CalendarEven
 }
 
 /** The meeting transcript of a document the user can read (the `/d/[id]?t=…&seg=…` reader, 6.4). */
-export async function loadDocumentTranscript(id: string) {
+export async function loadDocumentTranscript(id: string, focus?: DeepLinkFocus) {
   const { db, actor } = await getContext();
-  return loadTranscript(db, actor, id);
+  return loadTranscript(db, actor, id, focus);
 }

@@ -37,15 +37,35 @@ export function maybeLive(info: Pick<MeetingInfo, 'startedAt' | 'endedAt'>, now:
 const enc = encodeURIComponent;
 
 export const meetingApi = {
-  /** `after`: only transcript lines starting at or after it (ms). */
+  /** `after`: live-polling offset (ms); `seg`/`t`: center on a deep link; `before*`/`after*`: page cursors. */
   get: (
     documentId: string,
-    opts: { transcript?: boolean; after?: number; recording?: boolean } = {},
+    opts: {
+      transcript?: boolean;
+      after?: number;
+      seg?: string;
+      t?: number;
+      beforeMs?: number;
+      beforeId?: string;
+      afterMs?: number;
+      afterId?: string;
+      recording?: boolean;
+    } = {},
   ) => {
     const query = new URLSearchParams();
     if (opts.transcript) {
       query.set('transcript', '1');
       if (opts.after) query.set('after', String(Math.floor(opts.after)));
+      if (opts.seg) query.set('seg', opts.seg);
+      if (opts.t !== undefined) query.set('t', String(opts.t));
+      if (opts.beforeMs !== undefined && opts.beforeId) {
+        query.set('beforeMs', String(Math.floor(opts.beforeMs)));
+        query.set('beforeId', opts.beforeId);
+      }
+      if (opts.afterMs !== undefined && opts.afterId) {
+        query.set('afterMs', String(Math.floor(opts.afterMs)));
+        query.set('afterId', opts.afterId);
+      }
     }
     if (opts.recording) query.set('recording', '1');
     return request<MeetingInfo>(

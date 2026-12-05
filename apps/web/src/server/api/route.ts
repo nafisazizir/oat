@@ -101,8 +101,8 @@ export async function readJson<S extends z.ZodType>(
   const parsed = schema.safeParse(json);
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!;
-    const path = issue.path.length ? `${issue.path.join('.')}: ` : '';
-    throw badRequest(`${path}${issue.message}`);
+    const field = issue.path.length ? issue.path.join('.') : undefined;
+    throw badRequest(issue.message, field);
   }
   return parsed.data;
 }
