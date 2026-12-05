@@ -13,14 +13,31 @@ import { Field, FieldLabel } from '@oat/ui/components/field';
 import { Input } from '@oat/ui/components/input';
 import { Spinner } from '@oat/ui/components/spinner';
 import { IconBrandGoogle } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { authClient, GOOGLE_PROVIDER_ID } from '@/lib/auth-client';
 import { useHydrated } from '@/lib/use-hydrated';
 
+const RESEND_COOLDOWN_SECONDS = 30;
+
+type Resend = { step: 'sending' | 'sent' } | { step: 'error'; message: string };
 type State =
   | { step: 'form'; pending: 'email' | 'google' | null; error: string | null }
-  | { step: 'sent'; email: string };
+  | {
+      step: 'sent';
+      email: string;
+      resend: Resend | null;
+      cooldown: { until: number; seconds: number } | null;
+    };
+
+function startCooldown(seconds = RESEND_COOLDOWN_SECONDS) {
+  return { until: Date.now() + seconds * 1000, seconds };
+}
+
+function formatCooldown(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
+}
 
 /**
  * Magic link (email → "check your email") and Google (redirects to the provider; the mock issuer in
@@ -41,14 +58,62 @@ export function SignInForm({
   const pending = state.step === 'form' ? state.pending : null;
   // Until hydrated, a click would do nothing / submit the form natively (see useHydrated).
   const disabled = !useHydrated() || pending !== null;
+  const cooldownUntil = state.step === 'sent' ? state.cooldown?.until : undefined;
+
+  useEffect(() => {
+    if (cooldownUntil === undefined) return;
+    const timer = window.setInterval(() => {
+      const seconds = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+      setState((current) => {
+        if (current.step !== 'sent' || current.cooldown?.until !== cooldownUntil) return current;
+        if (current.cooldown.seconds === seconds) return current;
+        return { ...current, cooldown: seconds ? { until: cooldownUntil, seconds } : null };
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldownUntil]);
 
   async function sendLink(email: string) {
-    setState({ step: 'form', pending: 'email', error: null });
-    const { error } = await authClient.signIn.magicLink({
-      email,
-      callbackURL: next,
-      errorCallbackURL: '/sign-in',
-    });
+    if (state.step === 'sent') {
+      if (state.cooldown || state.resend?.step === 'sending') return;
+      setState({ ...state, resend: { step: 'sending' } });
+    } else {
+      if (disabled) return;
+      setState({ step: 'form', pending: 'email', error: null });
+    }
+
+    let retryAfter = RESEND_COOLDOWN_SECONDS;
+    const { error } = await authClient.signIn
+      .magicLink(
+        { email, callbackURL: next, errorCallbackURL: '/sign-in' },
+        {
+          onResponse: ({ response }) => {
+            if (response.status !== 429) return;
+            const seconds = Number(response.headers.get('retry-after'));
+            if (Number.isSafeInteger(seconds) && seconds > 0) retryAfter = seconds;
+          },
+        },
+      )
+      .catch(() => ({ error: { status: 0 } }));
+
+    if (state.step === 'sent') {
+      setState({
+        ...state,
+        resend: error
+          ? {
+              step: 'error',
+              message: error.status === 429 ? 'Too many attempts.' : 'Couldn’t resend the link.',
+            }
+          : { step: 'sent' },
+        cooldown: error
+          ? error.status === 429
+            ? startCooldown(retryAfter)
+            : null
+          : startCooldown(),
+      });
+      return;
+    }
+
     if (error) {
       setState({
         step: 'form',
@@ -60,7 +125,7 @@ export function SignInForm({
       });
       return;
     }
-    setState({ step: 'sent', email });
+    setState({ step: 'sent', email, resend: null, cooldown: startCooldown() });
   }
 
   async function continueWithGoogle() {
@@ -81,6 +146,11 @@ export function SignInForm({
   }
 
   if (state.step === 'sent') {
+    const resending = state.resend?.step === 'sending';
+    const resendError = state.resend?.step === 'error' ? state.resend.message : null;
+    const feedback = resending
+      ? 'Sending…'
+      : (resendError ?? (state.resend?.step === 'sent' && state.cooldown ? 'New link sent' : null));
     return (
       <AuthPanel data-testid="magic-link-sent">
         <AuthHeader>
@@ -95,10 +165,40 @@ export function SignInForm({
         <AuthContent className="items-center">
           <Button
             type="button"
+            disabled={resending}
             onClick={() => setState({ step: 'form', pending: null, error: null })}
           >
             Use a different email
           </Button>
+          <div className="flex min-h-8 flex-wrap items-center justify-center gap-x-1.5 text-center text-copy-13 text-gray-900">
+            <span
+              role="status"
+              className={resendError ? 'empty:absolute text-red-900' : 'empty:absolute'}
+            >
+              {feedback}
+            </span>
+            {state.cooldown ? (
+              <>
+                {feedback && <span aria-hidden="true">·</span>}
+                <span className="tabular-nums">
+                  Resend in {formatCooldown(state.cooldown.seconds)}
+                </span>
+              </>
+            ) : !resending ? (
+              <>
+                {!resendError && <span>Didn’t get it?</span>}
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="px-0 text-copy-13 underline"
+                  onClick={() => void sendLink(state.email)}
+                >
+                  Resend link
+                </Button>
+              </>
+            ) : null}
+          </div>
           {mailpitUrl && (
             <a
               href={mailpitUrl}
