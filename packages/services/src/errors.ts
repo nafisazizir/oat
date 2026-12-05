@@ -31,7 +31,8 @@ export const notFound = (what = 'Document') => new ApiError(404, 'not_found', `$
 export const forbidden = (message = 'You don’t have permission to do that.') =>
   new ApiError(403, 'forbidden', message);
 
-export const badRequest = (message: string) => new ApiError(400, 'bad_request', message);
+export const badRequest = (message: string, field?: string) =>
+  new ApiError(400, 'bad_request', message, field ? { field } : {});
 
 export const invalidContent = (message: string) =>
   new ApiError(400, 'invalid_content', `Invalid document content: ${message}`);

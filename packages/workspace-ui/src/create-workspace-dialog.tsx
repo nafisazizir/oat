@@ -1,5 +1,6 @@
 'use client';
 
+import { WorkspaceName } from '@oat/services/dto/workspaces';
 import { Button } from '@oat/ui/components/button';
 import {
   Dialog,
@@ -30,20 +31,26 @@ export function CreateWorkspaceDialog({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
+  function handleOpenChange(next: boolean) {
+    if (!next) setError(null);
+    onOpenChange(next);
+  }
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) setError(null);
-        onOpenChange(next);
-      }}
-    >
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent data-testid="create-workspace-dialog" className="sm:max-w-[22.5rem]">
         <form
           className="contents"
           onSubmit={(event) => {
             event.preventDefault();
-            const name = String(new FormData(event.currentTarget).get('name') ?? '');
+            const parsed = WorkspaceName.safeParse(
+              String(new FormData(event.currentTarget).get('name') ?? ''),
+            );
+            if (!parsed.success) {
+              setError(parsed.error.issues[0]?.message ?? 'Give the workspace a name.');
+              return;
+            }
+            const name = parsed.data;
             startTransition(async () => {
               if (!(await prepareWorkspaceLeave())) return;
               try {
@@ -55,9 +62,8 @@ export function CreateWorkspaceDialog({
               if (host.confirmNavigation) host.navigate({ view: 'home' }, { confirmed: true });
               else host.navigate({ view: 'home' });
               host.refresh();
-              setError(null);
-              onOpenChange(false);
-              toast.success(`Created ${name.trim()}`);
+              handleOpenChange(false);
+              toast.success(`Created ${name}`);
             });
           }}
         >
@@ -77,13 +83,16 @@ export function CreateWorkspaceDialog({
               required
               autoFocus
               disabled={pending}
+              onChange={() => {
+                if (error) setError(null);
+              }}
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? 'workspace-name-error' : undefined}
             />
             {error && <FieldError id="workspace-name-error">{error}</FieldError>}
           </Field>
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="ghost" onClick={() => handleOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={pending}>
