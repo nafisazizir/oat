@@ -418,6 +418,11 @@ function NotionPanel({
               setting="autoSendToNotion"
               initial={autoSend}
               label="Auto-send meeting notes to Notion"
+              unavailableReason={
+                connection.target
+                  ? undefined
+                  : 'Choose a Notion page or database to enable auto-send.'
+              }
               description={{
                 on: 'When a meeting ends, its notes go to the page or database above.',
                 off: 'Send notes yourself with “Send to Notion” on the note.',

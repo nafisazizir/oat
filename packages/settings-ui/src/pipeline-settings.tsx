@@ -22,14 +22,17 @@ export function PipelineSwitch({
   initial,
   label,
   description,
+  unavailableReason,
 }: {
   workspaceId: string;
   setting: Key;
   initial: boolean;
   label: string;
   description: { on: string; off: string };
+  unavailableReason?: string | undefined;
 }) {
   const id = useId();
+  const descriptionId = `${id}-description`;
   const { client } = useSettings();
   const remember = useSettingsCacheWrite();
   const [checked, setChecked] = useState(initial);
@@ -40,6 +43,7 @@ export function PipelineSwitch({
     setLoaded(initial);
     if (!pending) setChecked(initial);
   }
+  const active = unavailableReason === undefined && checked;
 
   async function change(next: boolean) {
     setChecked(next);
@@ -63,15 +67,16 @@ export function PipelineSwitch({
     <div className={ROW}>
       <div className="flex flex-col gap-0.5">
         <Label htmlFor={id}>{label}</Label>
-        <span className="text-copy-13 text-gray-900">
-          {checked ? description.on : description.off}
+        <span id={descriptionId} className="text-copy-13 text-gray-900">
+          {unavailableReason ?? (active ? description.on : description.off)}
         </span>
       </div>
       <Switch
         id={id}
         data-testid={`pipeline-${setting}`}
-        checked={checked}
-        disabled={pending}
+        aria-describedby={descriptionId}
+        checked={active}
+        disabled={pending || unavailableReason !== undefined}
         onCheckedChange={(next) => void change(next)}
       />
     </div>

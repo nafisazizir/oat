@@ -805,6 +805,36 @@ export async function updatePipelineSettings(
   input: UpdatePipelineSettingsInput,
 ): Promise<PipelineSettingsDto> {
   requireMember(actor, input.workspaceId);
+  if (input.autoSendToNotion !== undefined) {
+    const notion = await notionConnection(db, actor.userId, input.workspaceId);
+    if (!notion) {
+      throw new ApiError(
+        409,
+        'notion_not_connected',
+        'Connect Notion in Settings → Integrations first.',
+      );
+    }
+    const { targetType, targetId } = notion.settingsJson;
+    if (
+      input.autoSendToNotion &&
+      ((targetType !== 'page' && targetType !== 'database') ||
+        typeof targetId !== 'string' ||
+        !targetId)
+    ) {
+      throw new ApiError(
+        409,
+        'notion_no_target',
+        'Choose a Notion page or database to send notes to in Settings → Integrations.',
+      );
+    }
+    // One key, merged in SQL: concurrent target/reconnect writes keep their fields.
+    await db
+      .update(integration)
+      .set({
+        settingsJson: sql`${integration.settingsJson} || jsonb_build_object('autoPush', ${input.autoSendToNotion}::boolean)`,
+      })
+      .where(eq(integration.id, notion.id));
+  }
   if (input.autoEnhance !== undefined) {
     await db
       .insert(pipelineSetting)
@@ -817,23 +847,6 @@ export async function updatePipelineSettings(
         target: [pipelineSetting.workspaceId, pipelineSetting.userId],
         set: { autoEnhance: input.autoEnhance, updatedAt: new Date() },
       });
-  }
-  if (input.autoSendToNotion !== undefined) {
-    const notion = await notionConnection(db, actor.userId, input.workspaceId);
-    if (!notion) {
-      throw new ApiError(
-        409,
-        'notion_not_connected',
-        'Connect Notion in Settings → Integrations first.',
-      );
-    }
-    // One key, merged in SQL: concurrent target/reconnect writes keep their fields.
-    await db
-      .update(integration)
-      .set({
-        settingsJson: sql`${integration.settingsJson} || jsonb_build_object('autoPush', ${input.autoSendToNotion}::boolean)`,
-      })
-      .where(eq(integration.id, notion.id));
   }
   return getPipelineSettings(db, actor, input.workspaceId);
 }
