@@ -173,6 +173,53 @@ function stream() {
 }
 
 describe('AssistantChat', () => {
+  it('keeps loaded history and its continuation after saving a follow-up', async () => {
+    const reply = stream();
+    const older = { ...thread, id: 'th0', title: 'Older chat' };
+    const oldest = { ...thread, id: 'th-oldest', title: 'Oldest chat' };
+    const refreshed = { ...thread, title: 'Updated planning chat' };
+    let saved = false;
+    const env = setup(async (request) => {
+      if (request.path === '/api/chat') return reply.response(request.signal);
+      if (request.path === '/api/chat/threads') {
+        if (request.query?.cursor === 'page-2')
+          return json({ threads: [older], nextCursor: 'page-3' });
+        if (request.query?.cursor === 'page-3')
+          return json({ threads: [oldest], nextCursor: null });
+        return json({ threads: [saved ? refreshed : thread], nextCursor: 'page-2' });
+      }
+      const history = detail();
+      if (saved)
+        history.messages.push({
+          id: 'stream-a',
+          role: 'assistant',
+          parts: [{ type: 'text', text: 'Follow-up answer' }],
+          createdAt: thread.createdAt,
+        });
+      return json(history);
+    });
+    render(
+      <AssistantChat scope={scope} workspaceId="w" layout="page" selectedThreadId="th1" />,
+      env,
+    );
+    await screen.findByTestId('chat-answer');
+    await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    await screen.findByRole('button', { name: /Older chat/ });
+    await send('What should we do next?');
+    await act(async () => {
+      saved = true;
+      reply.start({ threadId: 'th1' });
+      reply.text('Follow-up answer');
+      reply.finish();
+    });
+    await screen.findByRole('button', { name: /Updated planning chat/ });
+    expect(screen.getAllByRole('button', { name: /Planning chat/i })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /Older chat/ })).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('button', { name: /Oldest chat/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
   it.each(['page', 'panel'] as const)(
     'sizes the %s greeting without changing its accessible name',
     (layout) => {

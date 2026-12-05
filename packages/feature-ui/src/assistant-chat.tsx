@@ -55,7 +55,7 @@ type Active =
   | { state: 'loading'; key: string }
   | { state: 'error'; key: string; message: string };
 
-type History = ChatThreadList & { workspaceId: string; documentId?: string };
+type History = ChatThreadList & { workspaceId: string; documentId?: string; loadedMore?: true };
 type ThreadPagination = { loadingMore: boolean; loadMore?: () => void };
 
 const NOTE_SUGGESTIONS = [
@@ -123,7 +123,7 @@ export function AssistantChat({
   }
 
   const loadThreads = useCallback(
-    (cursor?: string) => {
+    (cursor?: string, unavailableId?: string) => {
       listRequest.current?.abort();
       const controller = new AbortController();
       listRequest.current = controller;
@@ -135,12 +135,24 @@ export function AssistantChat({
           (result) => {
             if (signal.aborted) return;
             setHistory((current) => {
-              if (!cursor || !current) return { ...scope, ...result };
+              if (current?.workspaceId !== workspaceId || current.documentId !== documentId)
+                return { ...scope, ...result };
+              if (!cursor) {
+                if (!current.loadedMore) return { ...scope, ...result };
+                const freshIds = new Set(result.threads.map(({ id }) => id));
+                const older = current.threads.filter(
+                  ({ id }) => id !== unavailableId && !freshIds.has(id),
+                );
+                return older.length
+                  ? { ...current, threads: [...result.threads, ...older] }
+                  : { ...scope, ...result };
+              }
               const ids = new Set(current.threads.map(({ id }) => id));
               return {
                 ...scope,
                 threads: [...current.threads, ...result.threads.filter(({ id }) => !ids.has(id))],
                 nextCursor: result.nextCursor,
+                loadedMore: true,
               };
             });
             setThreadError(null);
@@ -242,7 +254,7 @@ export function AssistantChat({
             ? 'This conversation is no longer available.'
             : describeChatError(error).message,
         });
-        if (isApiError(error, 'not_found')) void loadThreads();
+        if (isApiError(error, 'not_found')) void loadThreads(undefined, id);
       },
     );
     return () => controller.abort();
