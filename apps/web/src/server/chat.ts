@@ -367,24 +367,83 @@ export async function getThread(
 
 const SOURCE_TEXT_CHARS = 280;
 const MAX_SOURCE_IDS = 500;
-const MAX_CANDIDATE_DOCUMENTS = 50;
 
 const capText = (text: string) => {
   const line = text.replace(/\s+/g, ' ').trim();
   return line.length > SOURCE_TEXT_CHARS ? `${line.slice(0, SOURCE_TEXT_CHARS - 1)}…` : line;
 };
 
-/** `documentId` strings anywhere in stored parts (tool inputs and outputs): where cited blocks can live. */
-function documentIdsIn(value: unknown, out: Set<string>, depth = 0): void {
-  if (depth > 12 || out.size >= MAX_CANDIDATE_DOCUMENTS) return;
+function registerBlockDocuments(
+  value: unknown,
+  out: Map<string, Set<string>>,
+  wanted: ReadonlySet<string>,
+  depth = 0,
+): void {
+  if (depth > 12) return;
   if (Array.isArray(value)) {
-    for (const v of value) documentIdsIn(v, out, depth + 1);
+    for (const item of value) registerBlockDocuments(item, out, wanted, depth + 1);
   } else if (value !== null && typeof value === 'object') {
-    for (const [key, v] of Object.entries(value)) {
-      if (key === 'documentId' && typeof v === 'string' && v.length <= 100) out.add(v);
-      else documentIdsIn(v, out, depth + 1);
+    const { documentId } = value as { documentId?: unknown };
+    if (typeof documentId === 'string' && documentId.length <= 100) {
+      const registry = new CitationRegistry();
+      registry.addFromOutput(value);
+      for (const id of registry.blocks) {
+        if (!wanted.has(id)) continue;
+        const docs = out.get(id) ?? new Set<string>();
+        docs.add(documentId);
+        out.set(id, docs);
+      }
+    } else {
+      for (const item of Object.values(value)) registerBlockDocuments(item, out, wanted, depth + 1);
     }
   }
+}
+
+async function blockDocuments(
+  db: Db,
+  thread: ThreadRow,
+  rows: Awaited<ReturnType<typeof threadMessages>>,
+  wanted: ReadonlySet<string>,
+): Promise<Map<string, Set<string>>> {
+  const oldest = rows[0];
+  const candidates = new Map<string, Set<string>>();
+  if (!oldest || wanted.size === 0) return candidates;
+  // The first answers can cite tool results from the model history before this page.
+  const history = await threadMessages(db, thread.id, CHAT_LIMITS.historyMessages - 1, [
+    oldest.timestamp,
+    oldest.id,
+  ]);
+  const contextRows = [...history.reverse(), ...rows];
+  const toolsByRow = contextRows.map((row) => {
+    const docs = new Map<string, Set<string>>();
+    if (row.role === 'assistant') {
+      for (const part of row.partsJson as UIMessage['parts']) {
+        if (
+          part.type.startsWith('tool-') &&
+          'output' in part &&
+          part.state === 'output-available'
+        ) {
+          registerBlockDocuments(part.output, docs, wanted);
+        }
+      }
+    }
+    return docs;
+  });
+  for (let i = history.length; i < contextRows.length; i++) {
+    const row = contextRows[i]!;
+    if (row.role !== 'assistant') continue;
+    const context = (row.contextJson ?? {}) as StoredContext;
+    for (const { kind, id } of context.citations ?? []) {
+      if (kind !== 'block' || !wanted.has(id)) continue;
+      const docs = candidates.get(id) ?? new Set<string>();
+      if (thread.documentId) docs.add(thread.documentId);
+      for (let j = i; j >= 0 && i - j < CHAT_LIMITS.historyMessages; j--) {
+        for (const documentId of toolsByRow[j]!.get(id) ?? []) docs.add(documentId);
+      }
+      candidates.set(id, docs);
+    }
+  }
+  return candidates;
 }
 
 /** Plain text of every block with an id (TipTap JSON), by id. */
@@ -418,8 +477,8 @@ function blockTexts(doc: unknown): Map<string, string> {
 /**
  * Resolves a thread's citations and proposal targets for display. Everything is re-checked against the
  * reader's access *now*: a segment or block in a note they can no longer read (or that was deleted) is simply
- * absent, and the chip shows as unavailable. Blocks are looked up only in documents the thread itself
- * touched (its note, documents named in tool calls/results, proposal targets), never workspace-wide.
+ * absent, and the chip shows as unavailable. Blocks are looked up in the thread's note or in tool
+ * results that supplied the cited block, never workspace-wide.
  */
 async function resolveSources(
   db: Db,
@@ -430,28 +489,15 @@ async function resolveSources(
   const segIds = new Set<string>();
   const blockIds = new Set<string>();
   const proposalDocs = new Set<string>();
-  const candidates = new Set<string>(thread.documentId ? [thread.documentId] : []);
   for (const row of rows) {
     if (row.role !== 'assistant') continue;
     const context = (row.contextJson ?? {}) as StoredContext;
     for (const c of context.citations ?? []) (c.kind === 'seg' ? segIds : blockIds).add(c.id);
-    for (const p of context.proposals ?? []) {
-      proposalDocs.add(p.documentId);
-      candidates.add(p.documentId);
-    }
-    documentIdsIn(row.partsJson, candidates);
+    for (const p of context.proposals ?? []) proposalDocs.add(p.documentId);
   }
-  const oldest = rows[0];
-  if (blockIds.size > 0 && oldest && candidates.size < MAX_CANDIDATE_DOCUMENTS) {
-    // The first messages on a page may cite blocks from tool results in their model history.
-    const history = await threadMessages(db, thread.id, CHAT_LIMITS.historyMessages - 1, [
-      oldest.timestamp,
-      oldest.id,
-    ]);
-    for (const row of history.reverse()) {
-      if (row.role === 'assistant') documentIdsIn(row.partsJson, candidates);
-    }
-  }
+  const wantedBlocks = new Set([...blockIds].slice(0, MAX_SOURCE_IDS));
+  const candidates = await blockDocuments(db, thread, rows, wantedBlocks);
+  const blockDocs = [...new Set([...candidates.values()].flatMap((docs) => [...docs]))];
 
   const segments =
     segIds.size === 0
@@ -470,7 +516,7 @@ async function resolveSources(
           .where(inArray(transcriptSegment.id, [...segIds].slice(0, MAX_SOURCE_IDS)));
 
   const wanted = [
-    ...new Set([...segments.map((s) => s.documentId), ...candidates, ...proposalDocs]),
+    ...new Set([...segments.map((s) => s.documentId), ...blockDocs, ...proposalDocs]),
   ];
   // Access fields only: no note bodies are read here (blocks are extracted in SQL below).
   type AccessRow = Pick<
@@ -511,10 +557,10 @@ async function resolveSources(
       text: capText(s.text),
     };
   }
-  const blockDocs = [...candidates].filter((id) => readable.has(id));
-  if (blockIds.size > 0 && blockDocs.length > 0) {
+  const readableBlockDocs = blockDocs.filter((id) => readable.has(id));
+  if (readableBlockDocs.length > 0) {
     // Only the cited blocks come back from Postgres (jsonpath over the body), not whole documents.
-    const ids = JSON.stringify([...blockIds].slice(0, MAX_SOURCE_IDS));
+    const ids = JSON.stringify([...wantedBlocks]);
     const rows = await db
       .select({
         id: document.id,
@@ -523,24 +569,29 @@ async function resolveSources(
         >`jsonb_path_query_array(${document.contentJson}, 'strict $.** ? (@.attrs.id == $ids[*])', jsonb_build_object('ids', ${ids}::jsonb))`,
       })
       .from(document)
-      .where(inArray(document.id, blockDocs));
-    // Candidate order decides which document a (duplicated) block id resolves to.
-    rows.sort((a, b) => blockDocs.indexOf(a.id) - blockDocs.indexOf(b.id));
+      .where(inArray(document.id, readableBlockDocs));
+    const found = new Map<string, Map<string, string>>();
     for (const row of rows) {
-      const doc = readable.get(row.id)!;
       for (const block of row.blocks ?? []) {
         const blockId = (block as { attrs?: { id?: unknown } }).attrs?.id;
-        if (typeof blockId !== 'string' || !blockIds.has(blockId)) continue;
-        const key = `block:${blockId}`;
-        if (citations[key]) continue;
-        citations[key] = {
-          kind: 'block',
-          id: blockId,
-          documentId: doc.id,
-          title: title(doc),
-          text: blockTexts(block).get(blockId) ?? '',
-        };
+        if (typeof blockId !== 'string' || !candidates.get(blockId)?.has(row.id)) continue;
+        const byDocument = found.get(blockId) ?? new Map<string, string>();
+        if (!byDocument.has(row.id)) byDocument.set(row.id, blockTexts(block).get(blockId) ?? '');
+        found.set(blockId, byDocument);
       }
+    }
+    for (const [id, docs] of candidates) {
+      const byDocument = found.get(id);
+      if (!byDocument) continue;
+      const documentId = [...docs].find((doc) => byDocument.has(doc));
+      if (!documentId) continue;
+      citations[`block:${id}`] = {
+        kind: 'block',
+        id,
+        documentId,
+        title: title(readable.get(documentId)!),
+        text: byDocument.get(documentId)!,
+      };
     }
   }
 
