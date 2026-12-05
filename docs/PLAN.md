@@ -1,5 +1,8 @@
 # Oat — Plan & Task Board
 
+- [ ] Third scout finding 6: retry opening a saved chat in place after a load failure.
+  [task](tasks/saved-chat-retry.md)
+
 - [ ] Second scout finding 10: show the result of copying a transcript.
   [task](tasks/copy-transcript-feedback.md)
 

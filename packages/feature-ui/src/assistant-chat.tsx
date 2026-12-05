@@ -53,7 +53,7 @@ type Active =
       sources?: ChatSources;
     }
   | { state: 'loading'; key: string }
-  | { state: 'error'; key: string; message: string };
+  | { state: 'error'; key: string; unavailable: boolean };
 
 type History = ChatThreadList & { workspaceId: string; documentId?: string; loadedMore?: true };
 type ThreadPagination = { loadingMore: boolean; loadMore?: () => void };
@@ -247,14 +247,10 @@ export function AssistantChat({
       },
       (error) => {
         if (controller.signal.aborted) return;
-        setActive({
-          state: 'error',
-          key: id,
-          message: isApiError(error, 'not_found')
-            ? 'This conversation is no longer available.'
-            : describeChatError(error).message,
-        });
-        if (isApiError(error, 'not_found')) void loadThreads(undefined, id);
+        const unavailable =
+          isApiError(error) && (error.status === 404 || error.code === 'not_found');
+        setActive({ state: 'error', key: id, unavailable });
+        if (unavailable) void loadThreads(undefined, id);
       },
     );
     return () => controller.abort();
@@ -305,10 +301,22 @@ export function AssistantChat({
       <div className="p-4">
         <Alert role="alert">
           <IconAlertCircle />
-          <AlertDescription>{active.message}</AlertDescription>
+          <AlertDescription>
+            {active.unavailable
+              ? 'This conversation is no longer available.'
+              : "Couldn't load this chat."}
+          </AlertDescription>
           <AlertAction>
-            <Button size="sm" variant="outline" onClick={newChat}>
-              New chat
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={
+                active.unavailable
+                  ? newChat
+                  : () => setActive({ state: 'loading', key: active.key })
+              }
+            >
+              {active.unavailable ? 'New chat' : 'Retry'}
             </Button>
           </AlertAction>
         </Alert>
