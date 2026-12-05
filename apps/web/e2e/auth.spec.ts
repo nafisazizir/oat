@@ -198,6 +198,52 @@ test.describe('magic link', () => {
     await evidence(page, 'sign-in-link-used');
   });
 
+  test('a used sign-in link sends you back to sign in for the same destination', async ({
+    page,
+    baseURL,
+  }) => {
+    // An invitation (any page) remembered as `next` survives the dead link: its recovery routes keep it.
+    const invite = '/invite/e2e-used-link-invitation';
+    const email = uniqueAddress('e2e-used-next');
+    await page.goto(`/sign-in?next=${encodeURIComponent(invite)}`);
+    const link = await signInWithMagicLink(page, email, baseURL!);
+    await expect(page).toHaveURL(new RegExp(`${invite}$`));
+
+    await page.context().clearCookies();
+    await page.goto(link);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'This link has expired' }),
+    ).toBeVisible();
+    const back = page.getByRole('link', { name: 'Back to sign in' });
+    await expect(back).toHaveAttribute('href', `/sign-in?next=${encodeURIComponent(invite)}`);
+    await back.click();
+    await expect(page).toHaveURL(/\/sign-in\?next=%2Finvite%2F/);
+    await signInWithMagicLink(page, email, baseURL!);
+    await expect(page).toHaveURL(new RegExp(`${invite}$`));
+
+    // The same dead token posted from a stale confirm tab keeps the destination on the error screen too.
+    await page.context().clearCookies();
+    const reused = await page.request.post('/api/sign-in/magic-link', {
+      form: { token: new URL(link).searchParams.get('token')!, next: invite },
+      headers: { origin: baseURL! },
+      maxRedirects: 0,
+    });
+    expect(reused.status()).toBe(303);
+    const location = new URL(reused.headers().location!, baseURL);
+    expect(location.pathname).toBe('/sign-in');
+    expect(location.searchParams.get('next')).toBe(invite);
+    expect(location.searchParams.get('error')).toBe('INVALID_TOKEN');
+
+    // A destination that isn't a same-origin path is still dropped.
+    for (const next of ['//evil.test/x', 'https://evil.test', '/.//evil.test']) {
+      await page.goto(`/sign-in/confirm?token=e2e-not-a-token&next=${encodeURIComponent(next)}`);
+      await expect(page.getByRole('link', { name: 'Back to sign in' })).toHaveAttribute(
+        'href',
+        '/sign-in',
+      );
+    }
+  });
+
   test('signing in again keeps one workspace', async ({ page, baseURL }) => {
     const email = uniqueAddress('e2e-again');
     for (let i = 0; i < 2; i++) {
