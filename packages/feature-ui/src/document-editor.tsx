@@ -66,6 +66,7 @@ export function DocumentEditorSurface({
   useRegisterOpenDocument(doc.id, {
     settle,
     editor: () => editorRef.current,
+    isConflictLocked: autosave.isConflictLocked,
     adopt: (next) => {
       autosave.adopt(next);
       setUpdatedAt(new Date().toISOString());

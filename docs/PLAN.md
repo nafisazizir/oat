@@ -3,6 +3,8 @@
 - [ ] Run integration and web E2E gates on hosted CI alongside the fast tier.
   [task](tasks/ci-full-test-gates.md)
 
+- [x] Web production startup config and site-wide security headers. [task](tasks/web-prod-config.md)
+
 - [ ] Launch scout Finding 4: Tasks fetch failures must show an error and retry without carrying
   across results from other queries. [task](tasks/tasks-fetch-error.md)
 
