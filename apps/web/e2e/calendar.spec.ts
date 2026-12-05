@@ -6,7 +6,7 @@ import { type Page } from '@playwright/test';
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
 import { apiCreateDocument, unique } from './docs-helpers';
 import { expect, test } from './fixtures';
-import { databaseUrlFile, EVIDENCE_7_3, EVIDENCE_7_4 } from './paths';
+import { databaseUrlFile, EVIDENCE_7_3, EVIDENCE_7_4, mocksUrlFile } from './paths';
 
 /**
  * 7.4: connect Google Calendar (mock OIDC issuer for consent, the in-process gcal mock from
@@ -15,6 +15,8 @@ import { databaseUrlFile, EVIDENCE_7_3, EVIDENCE_7_4 } from './paths';
  * first Monday after now, so the list is the same whenever this runs.
  */
 test.use({ storageState: SIGNED_OUT, viewport: { width: 1280, height: 800 } });
+// Tests share one in-process mock Google Calendar; keep them serial so inserted events don't race.
+test.describe.configure({ mode: 'serial' });
 
 /** A meeting note recorded at `startedAt` for half an hour (recordings come from the desktop: written directly). */
 async function seedRecordedNote(page: Page, title: string, startedAt: Date): Promise<string> {
@@ -258,4 +260,69 @@ test('a Google account with another email is refused with a clear message', asyn
   ).toBeVisible();
   await expect(page.getByTestId('google-calendar-status')).toHaveText('Not connected');
   await evidence(page, 'integrations-email-mismatch');
+});
+
+test('Home Coming up switches a meeting to Now on start and removes it when it ends', async ({
+  page,
+  baseURL,
+}) => {
+  const port = new URL(baseURL!).port || '3000';
+  const mocksUrl = readFileSync(mocksUrlFile(port), 'utf8').trim();
+  const email = uniqueAddress('e2e-gcal-live');
+
+  await page.goto('/sign-in');
+  await signInWithMagicLink(page, email, baseURL!);
+  await expect(page).toHaveURL(/\/home$/);
+
+  await page.goto('/settings/integrations');
+  await page.getByRole('button', { name: 'Connect Google Calendar' }).click();
+  await page.waitForURL(/localhost:18089\/google\/authorize/);
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.waitForURL(/\/settings\/integrations\?connected=google-calendar$/, {
+    waitUntil: 'load',
+  });
+
+  const startMs = Date.now() + 5_000;
+  const endMs = startMs + 6_000;
+  const created = (await (
+    await fetch(`${mocksUrl}/gcal/calendar/v3/calendars/primary/events`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        summary: 'Quick check-in',
+        start: { dateTime: new Date(startMs).toISOString() },
+        end: { dateTime: new Date(endMs).toISOString() },
+      }),
+    })
+  ).json()) as { id: string };
+
+  try {
+    await page.goto('/home');
+    const upcoming = page.getByRole('region', { name: 'Coming up' });
+    const row = upcoming.getByTestId('upcoming-meeting').filter({ hasText: 'Quick check-in' });
+    await expect(row).toBeVisible();
+    await expect(row.getByText('Now', { exact: true })).toHaveCount(0);
+
+    // Without reloading, Now appears once the meeting starts.
+    await expect(row.getByText('Now', { exact: true })).toBeVisible({ timeout: 15_000 });
+
+    // Without reloading, the ended meeting disappears and the 5-item list refills from the server.
+    await expect(row).toHaveCount(0, { timeout: 15_000 });
+    await expect(upcoming.getByTestId('upcoming-meeting-title')).toHaveText(
+      [
+        'Release window',
+        'Daily standup',
+        'Product review: onboarding flow',
+        'Lunch',
+        'Daily standup',
+      ],
+      { timeout: 15_000 },
+    );
+  } finally {
+    await fetch(`${mocksUrl}/gcal/calendar/v3/calendars/primary/events/${created.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer test-token' },
+    });
+  }
 });
