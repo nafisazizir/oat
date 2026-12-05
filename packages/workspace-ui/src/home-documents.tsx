@@ -14,6 +14,7 @@ export function HomeDocuments({
   timeZone,
   recordingMeetingId,
   emptyMessage = 'No notes yet',
+  emptyAction,
 }: {
   documents: readonly HomeDocument[];
   Link?: ComponentType<HomeLinkProps>;
@@ -21,6 +22,8 @@ export function HomeDocuments({
   timeZone?: string;
   recordingMeetingId?: string | null;
   emptyMessage?: string;
+  /** What the empty state offers to do next (e.g. "New note" when the shell's own is out of sight). */
+  emptyAction?: ReactNode;
 }) {
   const [now] = useState(() => Date.now());
   const time = new Intl.DateTimeFormat('en', {
@@ -35,7 +38,9 @@ export function HomeDocuments({
           icon={IconNotebook}
           title={emptyMessage}
           description="Create a note or start a meeting to capture what matters."
-        />
+        >
+          {emptyAction}
+        </EmptyState>
       </div>
     );
   return (
