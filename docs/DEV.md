@@ -278,6 +278,15 @@ Every integration is selected by env: a base URL plus a key. With the key blank,
 Real credentials are human checkpoints (FACTORY §7) and never go in `.env.example`. Real-provider smoke
 tests run only when their key is set.
 
+Production web startup validates Postgres, Redis, Better Auth, SMTP and Google OAuth settings, plus
+Deepgram and an AI backend (AI Gateway key, Vercel OIDC, or an explicit OpenAI-compatible `AI_BASE_URL`).
+Leave `MOCKS_URL` unset, and either omit Notion or supply both OAuth credentials. Production config is
+checked at startup, without connecting to providers; the standalone image can be built without secrets.
+The local Compose app and production-build Playwright tests explicitly opt into mocks
+(`OAT_LOCAL_MOCKS=1`, accepted only with a loopback `BETTER_AUTH_URL`).
+If you override the browser-facing Deepgram websocket or Notion API origin, set
+`DEEPGRAM_BASE_URL` or `NOTION_BASE_URL` at build time too so the Content Security Policy allows it.
+
 **Who reads the root `.env`.** Integration tests do: `vitest.shared.ts` loads it in `--mode int` (variables
 already exported in the shell win). `apps/web` does in `next dev`/`next build` (`next.config.ts`). Compose uses
 it only for interpolation: the `web` container takes the provider keys and Google issuer/client from it, and

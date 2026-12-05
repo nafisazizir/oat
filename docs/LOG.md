@@ -470,3 +470,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   original-notes toast timeout on main, despite the note being restored. History success
   messages now get fresh toast IDs so an exiting toast cannot remove the next confirmation.
   Chromium checks active success messages and still verifies restored content and persistence.
+- 2026-12-05 · [Web production configuration](tasks/web-prod-config.md) · Production startup
+  validates provider settings, and the web app sends a site-wide security policy. Verified
+  exit 1 with missing config and a 200 response with all configured headers in a mock-free setup.

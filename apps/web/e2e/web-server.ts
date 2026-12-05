@@ -113,6 +113,7 @@ console.log(
 
 const serverEnv = {
   ...process.env,
+  ...(prod ? { OAT_LOCAL_MOCKS: '1' } : {}),
   DATABASE_URL: db.url,
   // Own rate-limit counters: parallel e2e servers share one dev Redis and all clients are 127.0.0.1.
   OAT_RATE_LIMIT_NAMESPACE: `e2e-${db.name}`,

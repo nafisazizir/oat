@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { resolveDeepgramEndpoints } from '@oat/stt/deepgram-config';
 import type { NextConfig } from 'next';
 import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
 
@@ -29,9 +30,66 @@ function loadRootEnv(phase: string) {
   else if (phase === PHASE_DEVELOPMENT_SERVER && existsSync(example)) process.loadEnvFile(example);
 }
 
+function originOf(value: string | undefined, protocols: string[]): string | undefined {
+  try {
+    const url = new URL(value ?? '');
+    if (protocols.includes(url.protocol)) return url.origin;
+  } catch {
+    // Startup env validation reports malformed URLs; never put raw env values in a response.
+  }
+}
+
+function securityHeaders(dev: boolean) {
+  const localMocks = dev || process.env.OAT_LOCAL_MOCKS === '1';
+  const { listenUrl } = resolveDeepgramEndpoints(process.env);
+  const stt = new Set([
+    'wss://api.deepgram.com',
+    ...(!localMocks && !process.env.DEEPGRAM_BASE_URL
+      ? []
+      : [originOf(listenUrl, localMocks ? ['ws:', 'wss:'] : ['wss:'])]),
+  ]);
+  const formTargets = new Set([
+    'https://api.notion.com',
+    originOf(process.env.NOTION_BASE_URL, localMocks ? ['http:', 'https:'] : ['https:']),
+    ...(localMocks
+      ? [originOf(process.env.MOCKS_URL ?? 'http://localhost:14010', ['http:', 'https:'])]
+      : []),
+  ]);
+  const csp = [
+    "default-src 'self'",
+    // Static Next/React bootstrap + the theme initializer are inline; the recorder uses a blob AudioWorklet.
+    `script-src 'self' 'unsafe-inline' blob:${dev ? " 'unsafe-eval'" : ''}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https://lh3.googleusercontent.com",
+    "font-src 'self' data:",
+    `connect-src 'self' ${[...stt].filter(Boolean).join(' ')}${dev ? ' ws: wss:' : ''}`,
+    "media-src 'self' blob:",
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    `form-action 'self' ${[...formTargets].filter(Boolean).join(' ')}`,
+    "frame-ancestors 'none'",
+  ].join('; ');
+
+  return [
+    { key: 'Content-Security-Policy', value: csp },
+    ...(!dev ? [{ key: 'Strict-Transport-Security', value: 'max-age=31536000' }] : []),
+    { key: 'X-Content-Type-Options', value: 'nosniff' },
+    { key: 'X-Frame-Options', value: 'DENY' },
+    { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+    {
+      key: 'Permissions-Policy',
+      value: 'camera=(), geolocation=(), microphone=(self), display-capture=(self)',
+    },
+  ];
+}
+
 export default function config(phase: string): NextConfig {
   loadRootEnv(phase);
   return {
+    async headers() {
+      return [{ source: '/:path*', headers: securityHeaders(phase === PHASE_DEVELOPMENT_SERVER) }];
+    },
     // 1.9: `next build` also emits `.next/standalone` (server.js + only the traced node_modules), which the
     // Docker image ships. Tracing starts at the monorepo root so workspace packages and pnpm's
     // `node_modules/.pnpm` store are included. `next dev` and Vercel ignore it.

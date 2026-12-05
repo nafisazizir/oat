@@ -41,6 +41,7 @@ COPY agents/ agents/
 # Ground-truth JSON that @oat/mocks imports (audio binaries are excluded by .dockerignore).
 COPY fixtures/ fixtures/
 COPY apps/web/ apps/web/
+ARG OAT_LOCAL_MOCKS
 RUN pnpm --filter @oat/web build
 
 FROM node:24.22.3-alpine AS migrate-deps
