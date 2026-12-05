@@ -33,18 +33,22 @@ export function PageHeader({
   description,
   eyebrow,
   children,
+  wrapActions,
 }: {
   title: string;
   description?: React.ReactNode;
   eyebrow?: React.ReactNode;
   children?: React.ReactNode;
+  wrapActions?: boolean;
 }) {
   return (
     <header className="flex flex-col gap-2">
       {eyebrow && (
         <div className="flex items-center gap-2 text-label-13 text-gray-900">{eyebrow}</div>
       )}
-      <div className="flex items-end justify-between gap-4">
+      <div
+        className={cn('flex items-end justify-between gap-x-4 gap-y-2', wrapActions && 'flex-wrap')}
+      >
         <h1 className="text-heading-32 text-gray-1000">{title}</h1>
         {children}
       </div>

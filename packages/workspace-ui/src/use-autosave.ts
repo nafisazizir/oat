@@ -43,10 +43,16 @@ export type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'con
 
 type Patch = { title?: string; contentJson?: JSONContent };
 type Snapshot = { title: string; contentJson: JSONContent };
+type SaveConflict = { local: Snapshot; remote: DocumentDetail | null };
+
+const staleDocument = (error: unknown) =>
+  isApiError(error, 'stale_version')
+    ? (error.details as ApiErrorBody | undefined)?.document
+    : undefined;
 
 /** Puts a failed patch back in front of anything typed since (newer values win). */
 function keepUnsaved(pending: { current: Patch | null }, failed: Patch) {
-  pending.current = { ...failed, ...pending.current };
+  return (pending.current = { ...failed, ...pending.current });
 }
 
 /**
@@ -55,10 +61,10 @@ function keepUnsaved(pending: { current: Patch | null }, failed: Patch) {
  * at a time, newer edits queue behind it.
  *
  * On a 409 the server copy is compared with what this editor last saved (`base`): if nobody touched the
- * fields this patch writes (e.g. the page was only renamed from the sidebar while the body was edited),
- * the patch is re-sent on the new version. Otherwise saving stops and the state becomes `conflict` (the
- * page offers a reload; 3.5 adds conflicted copies). Network/server errors keep the edits and retry while
- * the editor is open; leaving the page flushes what's pending once.
+ * fields the pending patch writes (e.g. the page was only renamed while the body was edited),
+ * the patch is re-sent on the new version. Otherwise saving pauses with both versions for recovery.
+ * Network/server errors keep the edits and retry while the editor is open; leaving the page
+ * flushes what's pending once.
  */
 export function useAutosave({
   id,
@@ -66,6 +72,7 @@ export function useAutosave({
   initial,
   enabled,
   onSaved,
+  onResolved,
   onExternalChange,
   save,
 }: {
@@ -75,6 +82,7 @@ export function useAutosave({
   initial: Snapshot;
   enabled: boolean;
   onSaved?: (doc: DocumentDetail, patch: Patch) => void;
+  onResolved?: (doc: DocumentDetail, savedPatch?: Patch) => void;
   /** Same-tab change from elsewhere in the app (e.g. a sidebar rename) — already applied server-side. */
   onExternalChange?: (change: DocumentChangedDetail) => void;
   save?: SaveDocument;
@@ -82,6 +90,9 @@ export function useAutosave({
   const { client } = useWorkspaceHost();
   const [state, setState] = useState<SaveState>('idle');
   const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<SaveConflict | null>(null);
+  const [resolving, setResolving] = useState(false);
+  const recoveryInFlight = useRef(false);
   const versionRef = useRef(version);
   const base = useRef<Snapshot>(initial);
   const pending = useRef<Patch | null>(null);
@@ -91,9 +102,9 @@ export function useAutosave({
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const stopped = useRef(false);
   const unmounted = useRef(false);
-  const callbacks = useRef({ onSaved, onExternalChange });
+  const callbacks = useRef({ onSaved, onResolved, onExternalChange });
   useEffect(() => {
-    callbacks.current = { onSaved, onExternalChange };
+    callbacks.current = { onSaved, onResolved, onExternalChange };
   });
 
   /** `flush` itself, for retries and follow-up saves scheduled from inside it. */
@@ -106,6 +117,7 @@ export function useAutosave({
       pending.current = null;
       firstDirtyAt.current = null;
       setState('saving');
+      const sentBase = base.current;
       const body = { baseVersion: versionRef.current, ...patch };
       const keepalive = options.keepalive && JSON.stringify(body).length < KEEPALIVE_LIMIT;
       /** Send what's pending right away (edits typed meanwhile, or a rebased patch). */
@@ -125,17 +137,17 @@ export function useAutosave({
           if (pending.current) sendNext = true;
           else setState('saved');
         } catch (err) {
-          keepUnsaved(pending, patch);
-          const server = isApiError(err, 'stale_version')
-            ? (err.details as ApiErrorBody | undefined)?.document
-            : undefined;
-          if (server && rebases.current < MAX_REBASES && canRebase(patch, base.current, server)) {
+          const unsaved = keepUnsaved(pending, patch);
+          const server = staleDocument(err);
+          if (server && rebases.current < MAX_REBASES && canRebase(unsaved, sentBase, server)) {
             rebases.current += 1;
             versionRef.current = server.version;
             base.current = { title: server.title, contentJson: server.contentJson };
             sendNext = true;
           } else if (isApiError(err, 'stale_version')) {
             stopped.current = true;
+            setConflict({ local: { ...sentBase, ...unsaved }, remote: server ?? null });
+            setError(null);
             setState('conflict');
           } else {
             // Keep the edits and retry transient failures while the editor is open.
@@ -187,7 +199,7 @@ export function useAutosave({
   useEffect(() => {
     const listener = (event: Event) => {
       const detail = (event as CustomEvent<DocumentChangedDetail>).detail;
-      if (detail.id !== id || detail.version <= versionRef.current) return;
+      if (stopped.current || detail.id !== id || detail.version <= versionRef.current) return;
       versionRef.current = detail.version;
       base.current = { ...base.current, title: detail.title };
       callbacks.current.onExternalChange?.(detail);
@@ -200,7 +212,6 @@ export function useAutosave({
   useEffect(() => {
     unmounted.current = false;
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      // Includes edits kept after a conflict, unless the user chose Reload (`discard`).
       if (pending.current || inFlight.current) event.preventDefault();
     };
     const hidden = () => {
@@ -219,13 +230,6 @@ export function useAutosave({
   }, [flush]);
 
   const retry = useCallback(() => void flush(), [flush]);
-
-  /** Drops unsaved edits and stops saving (the user chose to reload the server copy). */
-  const discard = useCallback(() => {
-    stopped.current = true;
-    pending.current = null;
-    clearTimeout(timer.current);
-  }, []);
 
   /**
    * Saves everything pending and waits until nothing is in flight (before a server-side write such as
@@ -262,7 +266,7 @@ export function useAutosave({
 
   /** Takes over a version the server wrote itself (e.g. the enhanced body), as the base for later saves. */
   const adopt = useCallback((doc: { version: number; contentJson: JSONContent }) => {
-    if (doc.version <= versionRef.current) return;
+    if (stopped.current || doc.version <= versionRef.current) return;
     versionRef.current = doc.version;
     base.current = { ...base.current, contentJson: doc.contentJson };
   }, []);
@@ -270,17 +274,71 @@ export function useAutosave({
   /** The version the next save is based on (e.g. a restore's `baseVersion`). */
   const currentVersion = useCallback(() => versionRef.current, []);
 
-  const reset = useCallback((doc: DocumentDetail) => {
-    clearTimeout(timer.current);
-    pending.current = null;
-    stopped.current = false;
-    rebases.current = 0;
-    firstDirtyAt.current = null;
-    versionRef.current = doc.version;
-    base.current = { title: doc.title, contentJson: doc.contentJson };
-    setState('idle');
-    setError(null);
-  }, []);
+  const resolveConflict = useCallback(
+    async (choice: 'latest' | 'local') => {
+      if (!conflict || !stopped.current || recoveryInFlight.current || !pending.current) return;
+      const savedPatch = choice === 'local' ? pending.current : undefined;
+      const remote = conflict.remote;
+      if (savedPatch && !remote) return;
+      recoveryInFlight.current = true;
+      setResolving(true);
+      setError(null);
+      try {
+        const doc =
+          savedPatch && remote
+            ? await (save ?? client.documents.update)(id, {
+                baseVersion: remote.version,
+                ...savedPatch,
+              })
+            : await client.documents.get(id);
+        if (unmounted.current) return;
+        callbacks.current.onResolved?.(doc, savedPatch);
+        pending.current = null;
+        stopped.current = false;
+        rebases.current = 0;
+        firstDirtyAt.current = null;
+        versionRef.current = doc.version;
+        base.current = { title: doc.title, contentJson: doc.contentJson };
+        setConflict(null);
+        setState(savedPatch ? 'saved' : 'idle');
+        announceDocumentChange(doc);
+      } catch (err) {
+        if (isApiError(err, 'stale_version')) {
+          setConflict({ ...conflict, remote: staleDocument(err) ?? null });
+          setError(
+            'The note changed again. Review the latest saved version before keeping your edits.',
+          );
+        } else {
+          setError(
+            savedPatch
+              ? 'Couldn’t save your edits. Try again.'
+              : 'Couldn’t load the latest version. Try again.',
+          );
+        }
+      } finally {
+        recoveryInFlight.current = false;
+        setResolving(false);
+      }
+    },
+    [client, conflict, id, save],
+  );
+  const loadLatest = useCallback(() => resolveConflict('latest'), [resolveConflict]);
+  const keepLocal = useCallback(() => resolveConflict('local'), [resolveConflict]);
+  const isConflictLocked = useCallback(() => stopped.current, []);
 
-  return { state, error, queue, retry, flush, discard, settle, adopt, currentVersion, reset };
+  return {
+    state,
+    error,
+    conflict,
+    resolving,
+    queue,
+    retry,
+    flush,
+    settle,
+    adopt,
+    currentVersion,
+    loadLatest,
+    keepLocal,
+    isConflictLocked,
+  };
 }

@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
+    "package": "pnpm run build && node src/build/package.ts",
     "preview": "electron-vite preview",
     "typecheck": "tsc",
     "lint": "eslint .",
@@ -53,6 +54,7 @@
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "electron": "catalog:",
+    "electron-builder": "^26.18.0",
     "electron-vite": "catalog:",
     "eslint-plugin-react-hooks": "catalog:",
     "globals": "catalog:",

@@ -239,6 +239,10 @@ export function parseWebUrl(raw: string, name = 'OAT_WEB_URL'): string {
   return url.origin;
 }
 
+export function buildWebOrigin(raw: string | undefined): string {
+  return raw?.trim() ? parseWebUrl(raw.trim(), 'OAT_SERVER_URL') : DEFAULT_WEB_URL;
+}
+
 export function desktopConfigFromEnv(
   env: Record<string, string | undefined>,
   { isPackaged, bakedWebUrl = DEFAULT_WEB_URL }: { isPackaged: boolean; bakedWebUrl?: string },

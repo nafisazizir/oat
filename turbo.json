@@ -16,6 +16,11 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**", "out/**", ".next/**", "!.next/cache/**"]
     },
+    "@oat/desktop#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", "out/**"],
+      "env": ["OAT_SERVER_URL"]
+    },
     "typecheck": {
       "dependsOn": ["transit"],
       "outputs": []
