@@ -2,15 +2,7 @@
 
 import { createContext, useContext } from 'react';
 
-import type { Area, DocumentNode } from './tree';
-
-export type TreePage = { nodes: DocumentNode[]; nextOffset: number | null };
-
-export type LoadTreePage = (
-  area: Area,
-  parentId: string | null,
-  offset: number,
-) => Promise<TreePage>;
+import type { Area } from './tree';
 
 export type TreePagination = {
   nextOffset(area: Area, parentId: string | null): number | null;

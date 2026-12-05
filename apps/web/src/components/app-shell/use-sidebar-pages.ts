@@ -1,29 +1,20 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { OatClient } from '@oat/client';
+import type { SidebarPage, SidebarPageQuery } from '@oat/services/dto/api-types';
 import type { Area, DocumentNode } from '@/lib/tree';
-import type { TreePage, TreePagination } from '@oat/workspace-ui/tree-pagination';
+import type { TreePagination } from '@oat/workspace-ui/tree-pagination';
 
-type Branch = { area: Area; parentId: string | null; offset: number };
-type LoadedPage = { branch: Branch; page: TreePage; initial: readonly DocumentNode[] };
+type Branch = Omit<SidebarPageQuery, 'workspaceId'>;
+type LoadedPage = { branch: Branch; page: SidebarPage; initial: readonly DocumentNode[] };
 
 const branchKey = (area: Area, parentId: string | null) => JSON.stringify([area, parentId]);
 const pageKey = (branch: Branch) =>
   JSON.stringify([branchKey(branch.area, branch.parentId), branch.offset]);
 
-async function requestPage(
-  workspaceId: string,
-  { area, parentId, offset }: Branch,
-  signal?: AbortSignal,
-): Promise<TreePage> {
-  const query = new URLSearchParams({ workspaceId, area, offset: String(offset) });
-  if (parentId !== null) query.set('parentId', parentId);
-  const response = await fetch(`/api/sidebar?${query}`, { signal });
-  if (!response.ok) throw new Error('Couldn’t load the sidebar.');
-  return response.json() as Promise<TreePage>;
-}
-
 export function useSidebarPages(
+  client: OatClient,
   workspaceId: string,
   initial: readonly DocumentNode[],
   roots: Record<Area, number | null> | null,
@@ -42,7 +33,10 @@ export function useSidebarPages(
       void Promise.allSettled(
         branches.map(async (branch) => ({
           branch,
-          page: await requestPage(workspaceId, branch, controller.signal),
+          page: await client.sidebar.page(
+            { workspaceId, ...branch },
+            { signal: controller.signal },
+          ),
           initial,
         })),
       ).then((results) => {
@@ -63,7 +57,7 @@ export function useSidebarPages(
       });
     }
     return () => controller.abort();
-  }, [initial, paginated, workspaceId]);
+  }, [client, initial, paginated, workspaceId]);
 
   const current = pages.filter((entry) => entry.initial === initial);
   const documents = useMemo(
@@ -93,7 +87,7 @@ export function useSidebarPages(
       if (offset === null) return;
       const branch = { area, parentId, offset };
       const key = pageKey(branch);
-      const page = await requestPage(workspaceId, branch);
+      const page = await client.sidebar.page({ workspaceId, ...branch });
       requested.current.set(key, { workspaceId, branch });
       setPages((previous) => [
         ...previous.filter((entry) => entry.initial === initial && pageKey(entry.branch) !== key),

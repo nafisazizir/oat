@@ -11,8 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listDocumentPage } from '@oat/services/document-pages';
 import { loadActor } from '@oat/services/actor';
 
-import type { DocumentDetail, FolderSummary } from '@/lib/api-types';
-import type { TreePage } from '@oat/workspace-ui/tree-pagination';
+import type { DocumentDetail, FolderSummary, SidebarPage } from '@/lib/api-types';
 
 import { call, createHarness, denies, type Harness, type TestUser } from './test-harness';
 
@@ -144,7 +143,9 @@ describe('folders', () => {
       },
     ]);
     const list = (as: TestUser, query: string) =>
-      call<TreePage>(h.api.sidebar.GET, 'GET', `/api/sidebar?workspaceId=${ws}&${query}`, { as });
+      call<SidebarPage>(h.api.sidebar.GET, 'GET', `/api/sidebar?workspaceId=${ws}&${query}`, {
+        as,
+      });
     expect((await list(outsider, 'area=shared&offset=0')).status).toBe(404);
     expect((await list(member, `area=private&offset=0&parentId=${secret!.id}`)).status).toBe(404);
     const first = await list(member, 'area=shared&offset=0');

@@ -1,6 +1,7 @@
 import { DocumentKindSchema, DocumentVisibilitySchema, FolderVisibilitySchema } from '@oat/core';
 import { z } from 'zod';
 import { listSidebarPage } from '@oat/services/document-pages';
+import type { SidebarPage } from '@oat/services/dto/api-types';
 import { documentNode, folderNode } from '@/lib/tree';
 
 import {
@@ -126,7 +127,7 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
         return {
           nodes: [...page.folders.map(folderNode), ...page.documents.map(documentNode)],
           nextOffset: page.nextOffset,
-        };
+        } satisfies SidebarPage;
       }),
     },
     /** `/api/documents` */

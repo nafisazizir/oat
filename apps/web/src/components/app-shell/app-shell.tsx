@@ -93,6 +93,7 @@ export function AppShell({
   const search = useSearchParams();
   const client = useMemo(() => createOatClient(fetchTransport()), []);
   const { documents, pagination } = useSidebarPages(
+    client,
     data.workspace.id,
     data.documents,
     data.sidebarOffsets,
