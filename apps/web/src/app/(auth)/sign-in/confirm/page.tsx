@@ -9,10 +9,10 @@ import {
   AuthTitle,
 } from '@oat/ui/components/auth-layout';
 import { IconLogin } from '@tabler/icons-react';
-import type { Metadata } from 'next';
+import type { Metadata, Route } from 'next';
 import Link from 'next/link';
 
-import { safeNextPath } from '@/lib/redirect';
+import { safeNextPath, signInPath } from '@/lib/redirect';
 import { getDb } from '@/server/db';
 
 export const metadata: Metadata = {
@@ -52,7 +52,7 @@ export default async function ConfirmSignInPage({
           <Button
             role="link"
             nativeButton={false}
-            render={<Link href="/sign-in" />}
+            render={<Link href={signInPath(next) as Route} />}
             size="lg"
             className="w-full"
           >

@@ -54,13 +54,18 @@ export function magicLinkConfirmUrl(baseURL: string, verifyUrl: string): string 
 }
 
 /**
- * The Better Auth verify URL for a confirmed token. `next` must already be a sanitised same-origin
- * path; failures land on `/sign-in?error=…`.
+ * The Better Auth verify URL for a confirmed token. `next` and `errorCallbackURL` must already be
+ * sanitised same-origin paths; failures land on `errorCallbackURL` with `error=…` added.
  */
-export function magicLinkVerifyUrl(baseURL: string, token: string, next: string): string {
+export function magicLinkVerifyUrl(
+  baseURL: string,
+  token: string,
+  next: string,
+  errorCallbackURL = '/sign-in',
+): string {
   const url = new URL(MAGIC_LINK_VERIFY_PATH, baseURL);
   url.searchParams.set('token', token);
   url.searchParams.set('callbackURL', next);
-  url.searchParams.set('errorCallbackURL', '/sign-in');
+  url.searchParams.set('errorCallbackURL', errorCallbackURL);
   return url.toString();
 }

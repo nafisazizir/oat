@@ -1,6 +1,6 @@
 import { magicLinkVerifyUrl } from '@oat/auth';
 
-import { safeNextPath } from '@/lib/redirect';
+import { safeNextPath, signInPath } from '@/lib/redirect';
 import { getAuth, getAuthConfig } from '@/server/auth';
 
 /** Request headers worth passing to Better Auth's verify call (cookies, client hints for the session). */
@@ -47,7 +47,7 @@ export async function POST(request: Request) {
     if (value) headers.set(name, value);
   }
   const verified = await getAuth().handler(
-    new Request(magicLinkVerifyUrl(baseURL, token, next), { headers }),
+    new Request(magicLinkVerifyUrl(baseURL, token, next, signInPath(next)), { headers }),
   );
 
   // Better Auth answers 302 + Location (+ Set-Cookie on success). Re-issue as 303 so the browser

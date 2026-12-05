@@ -44,4 +44,12 @@ describe('magic link URLs', () => {
       `${BASE}/api/auth/magic-link/verify?token=t%261&callbackURL=%2Fsettings&errorCallbackURL=%2Fsign-in`,
     );
   });
+
+  it('sends a failed verify back to the given sign-in URL, keeping its destination', () => {
+    const url = new URL(
+      magicLinkVerifyUrl(BASE, 't', '/invite/abc', '/sign-in?next=%2Finvite%2Fabc'),
+    );
+    expect(url.searchParams.get('callbackURL')).toBe('/invite/abc');
+    expect(url.searchParams.get('errorCallbackURL')).toBe('/sign-in?next=%2Finvite%2Fabc');
+  });
 });
