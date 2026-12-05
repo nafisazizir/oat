@@ -71,6 +71,7 @@ export function DesktopWorkspaceHost({
   notes,
   snapshot,
   lastSyncedAt,
+  pullRevision,
   route,
   navigate,
   children,
@@ -82,6 +83,7 @@ export function DesktopWorkspaceHost({
   notes: readonly MeetingNoteSummary[] | null;
   snapshot: WorkspacesSnapshot | null;
   lastSyncedAt: number | null;
+  pullRevision: number;
   route: AppRoute;
   navigate: WorkspaceHost['navigate'];
   children: ReactNode;
@@ -90,7 +92,7 @@ export function DesktopWorkspaceHost({
   setActiveWorkspace: (workspaceId: string) => Promise<void>;
 }) {
   const fullScreen = useMainState()?.fullScreen;
-  const shell = useDesktopShellData(user, notes, snapshot, lastSyncedAt);
+  const shell = useDesktopShellData(user, notes, snapshot, lastSyncedAt, pullRevision);
   const host = useMemo<WorkspaceHost>(
     () => ({
       platform: 'desktop',

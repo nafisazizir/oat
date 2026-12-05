@@ -11,6 +11,7 @@ const s = (
   pending,
   parked,
   lastSyncedAt: null,
+  pullRevision: 0,
   error: null,
 });
 

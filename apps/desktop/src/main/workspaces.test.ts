@@ -268,7 +268,7 @@ describe('in no workspace at all', () => {
     expect(noNoteWorkspaceReason(joined)).toBe('none');
     expect(
       joined.applyPull({ changes: [], cursor: 'c3', hasMore: false, workspaceIds: ['w2'] }, 'c2'),
-    ).toEqual({ restart: true });
+    ).toEqual({ restart: true, workspaceIdsChanged: true });
     expect(joined.workspaces()).toEqual([]);
     expect(joined.hasPulled()).toBe(false);
     expect(noNoteWorkspaceReason(joined)).toBe('unknown');

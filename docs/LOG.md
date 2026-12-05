@@ -522,3 +522,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   before and after sidebar and verified Ctrl+K and Ctrl+, still open the intended views.
 - 2026-12-05 · [Trash pagination](tasks/trash-pagination.md) · The web Trash requests up to 24
   notes on open and appends older notes on demand. Desktop keeps its existing list contract.
+- 2026-12-05 · [Desktop sidebar idle sync](tasks/idle-sync-sidebar-reload.md) · The Linux Electron benchmark
+  went from five sidebar GETs and 210,194 decoded bytes per idle pull to one join check and 30 bytes.
+  Remote note and folder changes still appeared via live sync.

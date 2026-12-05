@@ -1,7 +1,7 @@
 import type { DesktopUser, MeetingNoteSummary, WorkspacesSnapshot } from '@oat/core/bridge';
 import { loadShellData, type ShellData, type DocumentNode } from '@oat/workspace-ui';
 import { homeDocuments, type HomeDocument } from '@oat/workspace-ui/home-model';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call } from '../bridge';
 import { api } from '../lib/api';
 import { useApiOnline } from './api-status';
@@ -59,16 +59,20 @@ export function useDesktopShellData(
   notes: readonly MeetingNoteSummary[] | null,
   snapshot: WorkspacesSnapshot | null,
   lastSyncedAt: number | null,
+  pullRevision: number,
 ) {
   const [loaded, setLoaded] = useState<{
-    data: ShellData;
+    data: Omit<ShellData, 'canJoin'>;
     requestedWorkspaceId: string | null | undefined;
   } | null>(null);
-  const remote = loaded?.data ?? null;
+  const [canJoin, setCanJoin] = useState(false);
+  const remote = useMemo(() => (loaded ? { ...loaded.data, canJoin } : null), [loaded, canJoin]);
   const { id, name, email } = user;
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   const [appOrigin, setAppOrigin] = useState('');
+  const needsRetry = useRef(false);
+  const pendingLoad = useRef<AbortController | null>(null);
   const apiOnline = useApiOnline();
   const localWorkspaceId = snapshot?.activeId;
   const refresh = useCallback(() => setRevision((v) => v + 1), []);
@@ -81,26 +85,47 @@ export function useDesktopShellData(
       .then((info) => setAppOrigin(info.appOrigin))
       .catch(() => {});
   }, []);
-  useEffect(() => {
-    let active = true;
+  const load = useCallback(() => {
+    pendingLoad.current?.abort();
+    const attempt = new AbortController();
+    pendingLoad.current = attempt;
+    needsRetry.current = false;
     void loadShellData(
       api,
       { id, name: name || email, email, image: null },
       localWorkspaceId ?? undefined,
     ).then(
       (data) => {
-        if (!active) return;
+        if (attempt.signal.aborted) return;
         setLoaded({ data, requestedWorkspaceId: localWorkspaceId });
         setFailed(false);
       },
       () => {
-        if (active) setFailed(true);
+        if (attempt.signal.aborted) return;
+        needsRetry.current = true;
+        setFailed(true);
       },
+    );
+  }, [id, name, email, localWorkspaceId]);
+  useEffect(() => {
+    load();
+    return () => pendingLoad.current?.abort();
+  }, [load, pullRevision, revision]);
+  useEffect(() => {
+    if (lastSyncedAt !== null && needsRetry.current) load();
+  }, [lastSyncedAt, load]);
+  useEffect(() => {
+    let active = true;
+    void api.workspaces.joinable().then(
+      (choices) => {
+        if (active) setCanJoin(choices.invites.length > 0 || choices.workspaces.length > 0);
+      },
+      () => {},
     );
     return () => {
       active = false;
     };
-  }, [id, name, email, localWorkspaceId, lastSyncedAt, revision]);
+  }, [id, lastSyncedAt, revision]);
   const remoteWorkspaceId = remote?.workspace.id;
   const requestedWorkspaceId = loaded?.requestedWorkspaceId;
   const knownWorkspace = snapshot?.workspaces.some((w) => w.id === remoteWorkspaceId);
