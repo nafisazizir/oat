@@ -113,6 +113,13 @@
       "when": 1795297056759,
       "tag": "0015_invite_email_lower",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796443013808,
+      "tag": "0016_chat_thread_history",
+      "breakpoints": true
     }
   ]
 }

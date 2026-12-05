@@ -178,7 +178,12 @@ export const chatThread = pgTable(
     ...timestamps(),
   },
   (t) => [
-    index('chat_thread_user_workspace_updated_idx').on(t.userId, t.workspaceId, t.updatedAt.desc()),
+    index('chat_thread_user_workspace_updated_idx').on(
+      t.userId,
+      t.workspaceId,
+      t.updatedAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
+    ),
     index('chat_thread_document_id_idx').on(t.documentId),
     check('chat_thread_scope_ck', sql`(${t.scope} = 'document') = (${t.documentId} is not null)`),
   ],

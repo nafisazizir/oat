@@ -43,7 +43,7 @@ export function ChatsSection() {
             .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
             .slice(0, RECENT_LIMIT),
         );
-        setHasMore(result.threads.length > RECENT_LIMIT);
+        setHasMore(result.threads.length > RECENT_LIMIT || Boolean(result.nextCursor));
       },
       () => {
         if (controller.signal.aborted) return;

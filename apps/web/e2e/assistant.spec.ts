@@ -1,9 +1,10 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 
-import { createDb, meeting, transcriptSegment } from '@oat/db';
+import { chatThread, createDb, meeting, transcriptSegment } from '@oat/db';
 import { indexDocument } from '@oat/indexing/indexer';
 import { hashEmbedding } from '@oat/mocks';
 import type { Page } from '@playwright/test';
+import { eq } from 'drizzle-orm';
 
 import type { DocumentDetail } from '../src/lib/api-types';
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
@@ -442,6 +443,64 @@ test.describe('with expected HTTP errors', () => {
     await expect(page).toHaveURL(/\/assistant$/);
     await expect(page.getByTestId('chat-empty')).toBeVisible();
   });
+});
+
+test('View all opens a saved chat older than the first 100', async ({ page }) => {
+  const title = 'What should we remember from the kickoff?';
+  const screenshots = process.env.OAT_CHAT_HISTORY_SCREENSHOTS;
+  const capture = async (name: string) => {
+    if (screenshots)
+      await page.screenshot({ path: `${screenshots}/chat-history-after-${name}.png` });
+  };
+  await page.getByTestId('nav-assistant').click();
+  await ask(page, title);
+  await expect(page.getByTestId('thread-list')).toContainText(title);
+  const id = new URL(page.url()).searchParams.get('thread')!;
+  const db = createDb(readFileSync(databaseUrlFile(new URL(page.url()).port), 'utf8').trim(), {
+    max: 1,
+  });
+  try {
+    const [oldest] = await db.select().from(chatThread).where(eq(chatThread.id, id));
+    await db.insert(chatThread).values(
+      Array.from({ length: 100 }, (_, i) => ({
+        workspaceId: oldest!.workspaceId,
+        userId: oldest!.userId,
+        scope: 'workspace' as const,
+        title: `Project check-in ${String(i + 1).padStart(3, '0')}`,
+        updatedAt: new Date(oldest!.updatedAt.getTime() + 60_000 * (i + 1)),
+      })),
+    );
+  } finally {
+    await db.$client.end();
+  }
+
+  await page.goto('/home');
+  const chats = page.getByTestId('chats-section');
+  await chats.getByRole('link', { name: 'View all', exact: true }).click();
+  const list = page.getByTestId('thread-list');
+  const loadMore = list.getByRole('button', { name: 'Load more' });
+  const oldest = list.getByRole('button').filter({ hasText: title });
+  await expect(list.getByRole('listitem').filter({ hasNotText: 'Load more' })).toHaveCount(100);
+  await expect(oldest).toHaveCount(0);
+  await loadMore.scrollIntoViewIfNeeded();
+  await capture('load-more');
+  await loadMore.click();
+  await expect(list.getByRole('listitem')).toHaveCount(101);
+  await expect(loadMore).toHaveCount(0);
+  await oldest.click();
+  await expect(page).toHaveURL(new RegExp(`/assistant\\?thread=${id}$`));
+  await expect(lastAnswer(page)).toBeVisible();
+  await capture('loaded');
+
+  if (screenshots) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/assistant');
+    await page.getByRole('button', { name: 'Previous chats' }).click();
+    await page.getByRole('menuitem', { name: 'Load more' }).click();
+    const oldestMenuItem = page.getByRole('menuitem').filter({ hasText: title });
+    await oldestMenuItem.scrollIntoViewIfNeeded();
+    await capture('mobile');
+  }
 });
 
 test('a multiline Ask draft keeps the dock controls visible in a short window', async ({
