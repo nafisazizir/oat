@@ -1,6 +1,7 @@
 'use client';
 
 import { OatApiError } from '@oat/client';
+import { readNoteExportResult } from '@oat/core/note-export';
 import { LeaveWorkspaceDialog as SharedDialog } from '@oat/settings-ui';
 import { useWorkspaceHost } from './host';
 
@@ -39,7 +40,7 @@ export function LeaveWorkspaceDialog({
       link.download = name;
       link.click();
       URL.revokeObjectURL(url);
-      return Number(response.headers.get('x-oat-export-count'));
+      return readNoteExportResult(response.headers);
     } catch (error) {
       if (error instanceof OatApiError)
         throw new Error(error.status === 429 ? error.message : EXPORT_FAILED, { cause: error });

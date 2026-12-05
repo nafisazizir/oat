@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { createOatClient, type OatRequest } from '@oat/client';
-import type { ProfileDto } from '@oat/services/dto/profile';
+import { PROFILE_LIMITS, type ProfileDto } from '@oat/services/dto/profile';
 import type { WorkspaceSettings } from '@oat/services/dto/workspaces';
 import { TooltipProvider } from '@oat/ui/components/tooltip';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { SettingsPanel, type SettingsSectionId } from './index';
+import { SettingsPanel, type SettingsSectionId, type SettingsServices } from './index';
 
 const profile: ProfileDto = {
   name: 'Ada',
@@ -110,7 +110,10 @@ function show(
     return { status: 200, json: async () => result };
   });
   const connect = vi.fn(async () => {});
-  const exportNotes = vi.fn<() => Promise<number | null>>(async () => 2);
+  const exportNotes = vi.fn<SettingsServices['exportNotes']>(async () => ({
+    count: 2,
+    truncated: false,
+  }));
   render(
     <TooltipProvider>
       <SettingsPanel
@@ -165,6 +168,61 @@ it('saves profile fields through the typed client', async () => {
         method: 'PUT',
         path: '/api/profile',
         body: expect.objectContaining({ name: 'Ada Lovelace' }),
+      }),
+    ),
+  );
+});
+
+const vocabularyAtLimit = Array.from({ length: PROFILE_LIMITS.vocabularyTerms }, (_, i) =>
+  i === 0 ? 'x'.repeat(PROFILE_LIMITS.vocabularyTermLength) : `Term ${i}`,
+);
+
+it.each([
+  {
+    violation: 'too many terms',
+    terms: [...vocabularyAtLimit, 'Extra term'],
+    message: 'Keep the list to 100 terms or fewer.',
+  },
+  {
+    violation: 'a term that is too long',
+    terms: ['x'.repeat(PROFILE_LIMITS.vocabularyTermLength + 1), ...vocabularyAtLimit.slice(1)],
+    message: 'Keep each term to 60 characters or fewer.',
+  },
+  {
+    violation: 'both limits exceeded',
+    terms: ['x'.repeat(PROFILE_LIMITS.vocabularyTermLength + 1), ...vocabularyAtLimit],
+    message: 'Keep the list to 100 terms or fewer.',
+  },
+])('blocks invalid vocabulary until it is corrected ($violation)', async ({ terms, message }) => {
+  const { transport } = show('profile');
+  const vocabulary = await screen.findByLabelText('Names and terms');
+  const save = screen.getByTestId('profile-save');
+  const draft = terms.join('\n');
+
+  fireEvent.change(vocabulary, { target: { value: draft } });
+
+  expect(vocabulary).toHaveProperty('value', draft);
+  expect(vocabulary.getAttribute('aria-invalid')).toBe('true');
+  const alert = screen.getByRole('alert');
+  expect(alert.textContent).toBe(message);
+  expect(vocabulary.getAttribute('aria-describedby')?.split(' ')).toContain(alert.id);
+  expect(save).toHaveProperty('disabled', true);
+
+  fireEvent.submit(screen.getByTestId('profile-form'));
+  expect(transport).not.toHaveBeenCalledWith(expect.objectContaining({ method: 'PUT' }));
+
+  fireEvent.change(vocabulary, { target: { value: vocabularyAtLimit.join('\n') } });
+
+  expect(vocabulary.hasAttribute('aria-invalid')).toBe(false);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(save).toHaveProperty('disabled', false);
+  await userEvent.click(save);
+  await waitFor(() =>
+    expect(transport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'PUT',
+        path: '/api/profile',
+        body: expect.objectContaining({ vocabulary: vocabularyAtLimit }),
       }),
     ),
   );
@@ -296,7 +354,7 @@ it.each([false, true])(
 
 it('handles empty, cancelled and failed standalone exports', async () => {
   const { exportNotes } = show('workspace', { canLeave: false });
-  exportNotes.mockResolvedValueOnce(0);
+  exportNotes.mockResolvedValueOnce({ count: 0, truncated: false });
   const button = await screen.findByRole('button', { name: 'Export my notes' });
   await userEvent.click(button);
   expect(await screen.findByText(/file is empty/)).toBeTruthy();

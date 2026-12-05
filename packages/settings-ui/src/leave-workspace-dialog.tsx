@@ -1,5 +1,7 @@
 'use client';
 
+import type { NoteExportResult } from '@oat/core/note-export';
+import { cn } from '@oat/ui';
 import { Alert, AlertDescription } from '@oat/ui/components/alert';
 import {
   AlertDialog,
@@ -15,7 +17,12 @@ import { Spinner } from '@oat/ui/components/spinner';
 import { IconAlertCircle, IconDownload } from '@tabler/icons-react';
 import { useState, useTransition } from 'react';
 
-type Exporting = { state: 'idle' | 'working' } | { state: 'done' | 'failed'; message: string };
+import { noteExportMessage } from './note-export-message';
+
+type Exporting =
+  | { state: 'idle' | 'working' }
+  | { state: 'done'; result: NoteExportResult }
+  | { state: 'failed'; message: string };
 
 const EXPORT_FAILED = 'Couldn’t export your notes. Nothing was downloaded — try again.';
 
@@ -40,7 +47,7 @@ export function LeaveWorkspaceDialog({
   blockedReason?: string;
   onOpenChange: (open: boolean) => void;
   onLeave: () => Promise<{ ok: true } | { ok: false; error: string }>;
-  download: () => Promise<number | null>;
+  download: () => Promise<NoteExportResult | null>;
   downloadLocation?: 'downloads' | 'file';
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -52,18 +59,8 @@ export function LeaveWorkspaceDialog({
   async function exportNotes() {
     setExporting({ state: 'working' });
     try {
-      const count = await download();
-      if (count === null) {
-        setExporting({ state: 'idle' });
-        return;
-      }
-      setExporting({
-        state: 'done',
-        message:
-          count === 0
-            ? 'You have no notes of your own here, so the file is empty.'
-            : `Saved ${count === 1 ? '1 note' : `${count} notes`} to ${downloadLocation === 'downloads' ? 'your downloads' : 'a ZIP file'}. Check the file before you leave.`,
-      });
+      const result = await download();
+      setExporting(result === null ? { state: 'idle' } : { state: 'done', result });
     } catch (error) {
       setExporting({
         state: 'failed',
@@ -112,8 +109,19 @@ export function LeaveWorkspaceDialog({
             Export my notes
           </Button>
           {/* Says what happened, only once it is known: saved, or why not. */}
-          <p role="status" className="text-copy-13 text-gray-900 empty:hidden">
-            {exporting.state === 'done' ? exporting.message : null}
+          <p
+            role="status"
+            className={cn(
+              'text-copy-13 empty:hidden',
+              exporting.state === 'done' && exporting.result.truncated
+                ? 'text-amber-900'
+                : 'text-gray-900',
+            )}
+          >
+            {exporting.state === 'done'
+              ? noteExportMessage(exporting.result, downloadLocation) +
+                (exporting.result.count > 0 ? ' Check the file before you leave.' : '')
+              : null}
           </p>
           {exporting.state === 'failed' && (
             <p role="alert" className="text-copy-13 text-red-900" data-testid="export-error">

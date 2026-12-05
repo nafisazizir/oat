@@ -1,6 +1,7 @@
 'use client';
 
 import type { OatClient } from '@oat/client';
+import type { NoteExportResult } from '@oat/core/note-export';
 import { createContext, useContext, type ComponentType, type ComponentProps } from 'react';
 import type { AppRoute } from './routes';
 
@@ -17,7 +18,7 @@ export type WorkspaceHost = {
   refresh(): void;
   online: boolean;
   switchWorkspace?(workspaceId: string): Promise<void>;
-  exportNotes?(workspaceId: string): Promise<number | null>;
+  exportNotes?(workspaceId: string): Promise<NoteExportResult | null>;
   workspaceExitBlockedReason?: string;
 };
 

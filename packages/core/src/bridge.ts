@@ -25,6 +25,7 @@ import { onboardingInvokeChannels, onboardingSubscribeChannels } from './bridge-
 import { playbackInvokeChannels } from './bridge-playback.ts';
 import { storageInvokeChannels, storageSubscribeChannels } from './bridge-storage.ts';
 import { transcriptInvokeChannels } from './bridge-transcript.ts';
+import { noteExportResultSchema } from './note-export.ts';
 
 export * from './bridge-auto-stop.ts';
 export * from './bridge-api.ts';
@@ -343,7 +344,7 @@ export const bridgeContract = {
     },
     'settings:export-notes': {
       request: z.strictObject({ workspaceId: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/) }),
-      response: z.object({ count: z.number().int().nonnegative() }).nullable(),
+      response: noteExportResultSchema.nullable(),
     },
     'auth:cancel-sign-in': { request: none, response: none },
     /**
