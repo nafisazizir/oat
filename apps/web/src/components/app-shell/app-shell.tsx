@@ -1,5 +1,6 @@
 'use client';
 
+import { buttonVariants } from '@oat/ui/components/button';
 import { DropdownMenuSeparator } from '@oat/ui/components/dropdown-menu';
 import { SidebarInset, SidebarMenuItem, SidebarMenuButton } from '@oat/ui/components/sidebar';
 import { IconEdit } from '@tabler/icons-react';
@@ -207,8 +208,16 @@ export function AppShell({
             <ShellSidebarProvider defaultOpen={defaultOpen}>
               <TreeActionsProvider>
                 <CommandMenuProvider>
+                  <a
+                    href="#main-content"
+                    className={buttonVariants({
+                      className: 'fixed -top-16 start-2 z-50 focus-visible:top-2',
+                    })}
+                  >
+                    Skip to content
+                  </a>
                   <WebSidebar />
-                  <SidebarInset>
+                  <SidebarInset id="main-content" tabIndex={-1}>
                     <TopBarProvider>
                       <BrowserRecordingBanner />
                       <div className="flex min-h-0 flex-1 flex-col">{children}</div>

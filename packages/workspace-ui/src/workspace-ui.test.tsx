@@ -184,6 +184,8 @@ describe('shared workspace shell', () => {
   });
   it('shares aligned navigation and an account menu with reachable settings', async () => {
     setup();
+    const navigation = screen.getByRole('navigation', { name: 'Workspace' });
+    expect(navigation.contains(screen.getByRole('link', { name: 'Oat' }))).toBe(true);
     expect(screen.getByTestId('sidebar-header-trigger')).toBeTruthy();
     expect(screen.getByTestId('workspace-switcher').textContent).toContain('Workspace');
     expect(screen.getByRole('button', { name: 'Workspace' })).toBeTruthy();
