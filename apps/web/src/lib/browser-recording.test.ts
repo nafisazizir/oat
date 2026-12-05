@@ -66,6 +66,10 @@ describe('browser capture failures', () => {
     'failed signout',
     'replay overflow',
     'microphone disconnect',
+    'failed pause',
+    'failed resume',
+    'failed archive restart',
+    'failed resume rollback',
   ])('stops tracks and sockets and finalizes the archive on %s', async (reason) => {
     vi.stubGlobal('window', new EventTarget());
     const persisted = new Map<string, string>();
@@ -97,13 +101,16 @@ describe('browser capture failures', () => {
       disconnect = disconnect;
     }
     const closeContext = vi.fn(async () => {});
+    const resume = vi.fn(async () => {});
+    const suspend = vi.fn(async () => {});
     vi.stubGlobal(
       'AudioContext',
       class {
         currentTime = 1;
         destination = new Node();
         audioWorklet = { addModule: async () => {} };
-        resume = async () => {};
+        resume = resume;
+        suspend = suspend;
         close = closeContext;
         createGain = () => new Node();
         createMediaStreamSource = () => new Node();
@@ -176,6 +183,7 @@ describe('browser capture failures', () => {
     const recording = new BrowserRecording();
     await recording.start('document', false, 'alice');
     expect(recording.snapshot().status).toBe('recording');
+    expect(recording.snapshot().captureChangeError).toBeNull();
     if (reason === 'microphone disconnect') track.dispatchEvent(new Event('ended'));
     if (reason === 'replay overflow' || reason === 'microphone disconnect') {
       const error = listeners.mock.calls.find(([event]) => event === 'error')?.[1] as (
@@ -212,6 +220,48 @@ describe('browser capture failures', () => {
       { ifAvailable: true },
       expect.any(Function),
     );
+    if (reason === 'failed pause') {
+      suspend.mockRejectedValueOnce(new Error('Pause rejected'));
+      await recording.pause();
+      expect(recording.snapshot().status).toBe('recording');
+      expect(recording.snapshot().captureChangeError).toContain('Could not pause');
+      expect(finalize).not.toHaveBeenCalled();
+      await recording.pause();
+      expect(recording.snapshot()).toMatchObject({ status: 'paused', captureChangeError: null });
+      expect(finalize).toHaveBeenCalledOnce();
+      expect(finalize).toHaveBeenCalledWith(0, false);
+    }
+    if (reason === 'failed resume') {
+      await recording.pause();
+      expect(recording.snapshot().status).toBe('paused');
+      expect(finalize).toHaveBeenCalledWith(0, false);
+      resume.mockRejectedValueOnce(new Error('Resume rejected'));
+      await recording.pause();
+      expect(recording.snapshot().status).toBe('paused');
+      expect(recording.snapshot().captureChangeError).toContain('Could not resume');
+      expect(archiveStart).toHaveBeenCalledOnce();
+      await recording.pause();
+      expect(recording.snapshot().status).toBe('recording');
+      expect(recording.snapshot().captureChangeError).toBeNull();
+      expect(archiveStart).toHaveBeenCalledTimes(2);
+    }
+    if (reason === 'failed archive restart' || reason === 'failed resume rollback') {
+      await recording.pause();
+      archiveStart.mockRejectedValueOnce(new Error('Archive restart failed'));
+      const rollbackFails = reason === 'failed resume rollback';
+      if (rollbackFails) suspend.mockRejectedValueOnce(new Error('Rollback rejected'));
+      await recording.pause();
+      expect(suspend).toHaveBeenCalledTimes(2);
+      expect(archiveStart.mock.invocationCallOrder[1]!).toBeLessThan(
+        suspend.mock.invocationCallOrder[1]!,
+      );
+      expect(recording.snapshot()).toMatchObject({
+        status: rollbackFails ? 'recording' : 'paused',
+        captureChangeError: expect.stringContaining(
+          rollbackFails ? 'Audio capture may still be active' : 'Could not resume',
+        ),
+      });
+    }
     await recording.sessionChanged('alice');
     expect(stop).not.toHaveBeenCalled();
     if (reason === 'account change') await recording.sessionChanged('bob');
@@ -234,6 +284,7 @@ describe('browser capture failures', () => {
       status: 'idle',
       documentId: null,
       segments: [],
+      captureChangeError: null,
     });
     if (reason === 'sign out' || reason === 'shell unmount')
       expect(pushed).toContainEqual(

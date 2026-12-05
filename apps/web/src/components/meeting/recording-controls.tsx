@@ -221,18 +221,19 @@ export function RecordingStopButton({
 export function RecordingFeedback({ documentId }: { documentId: string }) {
   const state = useBrowserRecording();
   if (state.documentId !== documentId) return null;
+  const stopAndSave = state.micInterrupted || state.captureChangeError !== null;
   return (
     <>
-      {(state.micInterrupted || state.error) && (
-        <Alert className={state.micInterrupted ? 'has-data-[slot=alert-action]:pr-32' : undefined}>
+      {(stopAndSave || state.error) && (
+        <Alert className={stopAndSave ? 'has-data-[slot=alert-action]:pr-32' : undefined}>
           <AlertTitle className="text-red-900">Recording needs attention</AlertTitle>
           <AlertDescription>
             {state.micInterrupted
               ? 'The microphone stopped. You can save the audio and transcript captured so far.'
-              : state.error}
+              : (state.captureChangeError ?? state.error)}
           </AlertDescription>
           <AlertAction>
-            {state.micInterrupted ? (
+            {stopAndSave ? (
               <Button
                 variant="secondary"
                 size="sm"

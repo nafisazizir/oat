@@ -41,10 +41,3 @@ export const loadTemplate = cache(
     }
   },
 );
-
-/** `/templates/new`: may the caller create templates in the active workspace? */
-export async function loadNewTemplate() {
-  const { db, ctx, workspace } = await caller();
-  const { canCreate } = await listTemplates(db, ctx, workspace.id);
-  return { canCreate, workspace };
-}

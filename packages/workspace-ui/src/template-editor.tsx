@@ -130,6 +130,7 @@ export type TemplateEditorProps =
  */
 export function TemplateEditor(props: TemplateEditorProps) {
   const host = useWorkspaceHost();
+  const { registerNavigationGuard } = host;
   const ids = useId();
   const [saved, setSaved] = useState<TemplateFields>(props.initial);
   const [expectedUpdatedAt, setExpectedUpdatedAt] = useState(
@@ -199,19 +200,22 @@ export function TemplateEditor(props: TemplateEditorProps) {
     return counts;
   }, [sections]);
 
-  // Warn before leaving with unsaved edits (tab close / reload / workspace switch).
   useEffect(() => {
     if (!dirty || props.mode === 'create') return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener('beforeunload', onBeforeUnload);
-    const unregister = registerBeforeWorkspaceLeave(() =>
+    const unregisterNavigation = registerNavigationGuard?.(async () =>
+      window.confirm('You have unsaved template changes. Discard them and leave?'),
+    );
+    const unregisterWorkspace = registerBeforeWorkspaceLeave(() =>
       window.confirm('You have unsaved template changes. Discard them and switch workspaces?'),
     );
     return () => {
       window.removeEventListener('beforeunload', onBeforeUnload);
-      unregister();
+      unregisterNavigation?.();
+      unregisterWorkspace();
     };
-  }, [dirty, props.mode]);
+  }, [dirty, props.mode, registerNavigationGuard]);
 
   function updateSection(key: string, patch: Partial<TemplateSection>) {
     setSections((list) => list.map((s) => (s.key === key ? { ...s, ...patch } : s)));
@@ -354,7 +358,7 @@ export function TemplateEditor(props: TemplateEditorProps) {
           fromTemplateId: props.templateId,
         });
         toast.success(`Created ${template.name}`);
-        host.navigate({ view: 'template', id: template.id });
+        host.navigate({ view: 'template', id: template.id }, { confirmed });
         host.refresh();
       } catch (error) {
         toast.error((error as Error).message);

@@ -25,6 +25,7 @@ export interface RecordingState {
   elapsed: number;
   segments: SttSegment[];
   error: string | null;
+  captureChangeError: string | null;
   micInterrupted: boolean;
   notice: string | null;
   pending: number;
@@ -43,6 +44,7 @@ const initial: RecordingState = {
   elapsed: 0,
   segments: [],
   error: null,
+  captureChangeError: null,
   micInterrupted: false,
   notice: null,
   pending: 0,
@@ -422,25 +424,55 @@ export class BrowserRecording {
     return this.#changing;
   }
   async #pause() {
-    if (this.#cancelled) return;
-    if (this.#state.changing) return;
+    const { status, changing } = this.#state;
+    const context = this.#context;
+    if (this.#cancelled || changing || !context || (status !== 'recording' && status !== 'paused'))
+      return;
     this.#set({ changing: true });
+    let resumeRollbackFailed = false;
     try {
-      if (this.#state.status === 'recording') {
-        this.#set({ status: 'paused' });
-        await this.#context?.suspend();
-        await this.#archive?.end(this.#clockMs(), false);
-      } else if (this.#state.status === 'paused') {
-        await this.#archive?.start(
-          this.#clockMs(),
-          this.#media.map((stream, index) => ({ stream, source: index === 0 ? 'mic' : 'system' })),
-        );
-        await this.#context?.resume();
+      if (status === 'recording') {
+        await context.suspend();
         if (this.#cancelled) return;
-        this.#set({ status: 'recording' });
+        await this.#archive?.end(this.#clockMs(), false);
+      } else {
+        await context.resume();
+        if (this.#cancelled) return;
+        try {
+          await this.#archive?.start(
+            this.#clockMs(),
+            this.#media.map((stream, index) => ({
+              stream,
+              source: index === 0 ? 'mic' : 'system',
+            })),
+          );
+        } catch (error) {
+          if (!this.#cancelled)
+            await context.suspend().catch(() => {
+              resumeRollbackFailed = true;
+            });
+          throw error;
+        }
       }
+      if (!this.#cancelled)
+        this.#set({
+          status: status === 'recording' ? 'paused' : 'recording',
+          captureChangeError: null,
+        });
     } catch {
-      this.#set({ error: 'Could not change microphone capture. Stop and retry recording.' });
+      if (!this.#cancelled && resumeRollbackFailed)
+        this.#set({
+          status: 'recording',
+          captureChangeError:
+            'Could not restart the audio archive or pause recording. Audio capture may still be active.',
+        });
+      else if (!this.#cancelled)
+        this.#set({
+          captureChangeError:
+            status === 'recording'
+              ? 'Could not pause recording. Audio capture may still be active.'
+              : 'Could not resume recording. Try Resume again or stop and save.',
+        });
     } finally {
       this.#set({ changing: false });
     }
@@ -465,7 +497,7 @@ export class BrowserRecording {
     if (this.#state.changing || !['recording', 'paused'].includes(this.#state.status)) return;
     const endedAt = new Date().toISOString();
     const endMs = this.#clockMs();
-    this.#set({ status: 'stopping' });
+    this.#set({ status: 'stopping', captureChangeError: null });
     await this.#context?.suspend().catch(() => {});
     await this.#archive?.end(endMs, true);
     this.#archive = undefined;

@@ -189,7 +189,7 @@ function useReturnRefresh(refresh: () => Promise<void>) {
 
 function CalendarPanel({ services, notice, mock }: IntegrationProps) {
   const { client, workspaceId, connect } = services;
-  const { value, refresh } = useSettingsResource(
+  const { value, refresh, setData } = useSettingsResource(
     useCallback((signal: AbortSignal) => client.calendar.google.status({ signal }), [client]),
     settingsCacheKeys.calendar,
   );
@@ -263,9 +263,16 @@ function CalendarPanel({ services, notice, mock }: IntegrationProps) {
                   variant="outline"
                   run={async () => {
                     await client.calendar.google.disconnect();
+                    setData({
+                      connected: false,
+                      email: null,
+                      connectedAt: null,
+                      hasCalendarScope: false,
+                      needsReconnect: false,
+                    });
                     setShowNotice(false);
                     setConsent(false);
-                    await refresh();
+                    await refresh().catch(() => {});
                   }}
                   onError={setError}
                 >
@@ -305,7 +312,7 @@ function NotionPanel({
   autoSend: boolean | null;
 }) {
   const { client, workspaceId, connect } = services;
-  const { value, refresh } = useSettingsResource(
+  const { value, refresh, setData } = useSettingsResource(
     useCallback(
       (signal: AbortSignal) => client.notion.status(workspaceId, { signal }),
       [client, workspaceId],
@@ -392,9 +399,10 @@ function NotionPanel({
                   variant="outline"
                   run={async () => {
                     await client.notion.disconnect(workspaceId);
+                    setData(null);
                     setShowNotice(false);
                     setConsent(false);
-                    await refresh();
+                    await refresh().catch(() => {});
                   }}
                   onError={setError}
                 >
