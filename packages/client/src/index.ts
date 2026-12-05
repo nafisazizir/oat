@@ -1,3 +1,4 @@
+export { TRASH_LOOKUP_BATCH_SIZE } from '@oat/services/dto/api-types';
 export { createOatClient, type OatClient, type RequestOptions } from './client.ts';
 export {
   fetchTransport,

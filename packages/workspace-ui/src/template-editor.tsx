@@ -1,8 +1,10 @@
 'use client';
 
 import { TEMPLATE_LIMITS, templateInputSchema } from '@oat/ai/templates';
+import { OatApiError } from '@oat/client';
 import type { TemplateSection } from '@oat/core';
 import { cn } from '@oat/ui';
+import { Alert, AlertDescription, AlertTitle } from '@oat/ui/components/alert';
 import { Button } from '@oat/ui/components/button';
 import {
   Dialog,
@@ -107,6 +109,7 @@ export type TemplateEditorProps =
       mode: 'edit';
       workspaceId: string;
       templateId: string;
+      updatedAt: string;
       initial: TemplateFields;
       canDuplicate: boolean;
     };
@@ -119,6 +122,10 @@ export function TemplateEditor(props: TemplateEditorProps) {
   const host = useWorkspaceHost();
   const ids = useId();
   const [saved, setSaved] = useState<TemplateFields>(props.initial);
+  const [expectedUpdatedAt, setExpectedUpdatedAt] = useState(
+    props.mode === 'edit' ? props.updatedAt : '',
+  );
+  const [conflict, setConflict] = useState(false);
   const [name, setName] = useState(props.initial.name);
   const [instructions, setInstructions] = useState(props.initial.instructions);
   // First render: keys from the position, so the server and the client agree (the module counter keeps
@@ -240,13 +247,17 @@ export function TemplateEditor(props: TemplateEditorProps) {
           host.refresh();
           return;
         }
-        const { template } = await host.client.templates.update(props.templateId, data);
+        const { template } = await host.client.templates.update(props.templateId, {
+          ...data,
+          expectedUpdatedAt,
+        });
         const next = {
           name: template.name,
           instructions: template.instructions,
           sections: template.sections,
         };
         setSaved(next);
+        setExpectedUpdatedAt(template.updatedAt);
         // Only adopt the server's (trimmed) copy if nothing was typed while the request was in flight;
         // otherwise keep the newer text, which then simply shows as unsaved.
         if (sameFields(latest.current, sent)) {
@@ -260,16 +271,43 @@ export function TemplateEditor(props: TemplateEditorProps) {
         toast.success('Template saved');
         host.refresh();
       } catch (error) {
-        toast.error((error as Error).message);
+        if (error instanceof OatApiError && error.code === 'stale_version') {
+          setConflict(true);
+        } else {
+          toast.error((error as Error).message);
+        }
       }
     });
   }
 
   function discard() {
-    setName(saved.name);
-    setInstructions(saved.instructions);
-    setSections(withKeys(saved.sections));
-    setShowErrors(false);
+    function reset(next: TemplateFields) {
+      setName(next.name);
+      setInstructions(next.instructions);
+      setSections(withKeys(next.sections));
+      setShowErrors(false);
+    }
+    if (!conflict || props.mode !== 'edit') {
+      reset(saved);
+      return;
+    }
+    startTransition(async () => {
+      try {
+        const { template } = await host.client.templates.get(props.templateId, props.workspaceId);
+        if (!sameFields(latest.current, fields)) return;
+        const next = {
+          name: template.name,
+          instructions: template.instructions,
+          sections: template.sections,
+        };
+        reset(next);
+        setSaved(next);
+        setExpectedUpdatedAt(template.updatedAt);
+        setConflict(false);
+      } catch (error) {
+        toast.error((error as Error).message);
+      }
+    });
   }
 
   function cancelCreate() {
@@ -303,6 +341,24 @@ export function TemplateEditor(props: TemplateEditorProps) {
 
   return (
     <div className="flex flex-col gap-8" data-testid="template-editor">
+      {conflict && (
+        <Alert>
+          <AlertTitle>This template changed elsewhere</AlertTitle>
+          <AlertDescription>
+            Your edits are still here. Copy any changes you want to keep before loading the latest
+            version.
+          </AlertDescription>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-2 w-fit"
+            onClick={discard}
+            disabled={pending}
+          >
+            Discard &amp; use latest
+          </Button>
+        </Alert>
+      )}
       <div className="flex flex-col gap-1">
         <div className="flex items-start gap-2">
           <Label htmlFor={`${ids}-name`} className="sr-only">
@@ -550,11 +606,13 @@ export function TemplateEditor(props: TemplateEditorProps) {
           <p className="truncate text-copy-14 text-gray-900" data-testid="save-status">
             {props.mode === 'create'
               ? 'New template'
-              : dirty
-                ? showErrors && firstIssue
-                  ? firstIssue
-                  : 'Unsaved changes'
-                : 'All changes saved'}
+              : conflict
+                ? 'Changes not saved'
+                : dirty
+                  ? showErrors && firstIssue
+                    ? firstIssue
+                    : 'Unsaved changes'
+                  : 'All changes saved'}
           </p>
           <div className="flex shrink-0 items-center gap-2">
             {props.mode === 'create' ? (
@@ -562,11 +620,13 @@ export function TemplateEditor(props: TemplateEditorProps) {
                 Cancel
               </Button>
             ) : (
-              <Button variant="ghost" onClick={discard} disabled={!dirty || pending}>
-                Discard
-              </Button>
+              !conflict && (
+                <Button variant="ghost" onClick={discard} disabled={!dirty || pending}>
+                  Discard
+                </Button>
+              )
             )}
-            <Button onClick={save} disabled={!dirty || pending}>
+            <Button onClick={save} disabled={!dirty || pending || conflict}>
               {pending && <Spinner data-icon="inline-start" />}
               {props.mode === 'create' ? 'Create template' : 'Save'}
             </Button>

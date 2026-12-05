@@ -174,6 +174,60 @@ test('start from scratch, then delete', async ({ page }) => {
   await expect(page.getByTestId('template-card').filter({ hasText: 'Design crit' })).toHaveCount(0);
 });
 
+test('a stale template save keeps the newer version and the unsaved draft', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/templates/new');
+  const name = (tab: Page) => tab.getByRole('textbox', { name: 'Template name' });
+  const instructions = (tab: Page) => row(tab, 0).getByRole('textbox', { name: /instructions$/ });
+  await name(page).fill('Roadmap review');
+  await row(page, 0)
+    .getByRole('textbox', { name: /heading$/ })
+    .fill('Summary');
+  await instructions(page).fill('Summarize the discussion.');
+  await page.getByRole('button', { name: 'Create template' }).click();
+  await expect(page).toHaveURL(/\/templates\/[0-9a-f-]{36}$/);
+
+  const stale = await context.newPage();
+  await stale.goto(page.url());
+  await expect(name(stale)).toHaveValue('Roadmap review');
+  await name(page).fill('Roadmap decisions');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByTestId('save-status')).toHaveText('All changes saved');
+
+  await instructions(stale).fill('Keep decisions and owners.');
+  const response = stale.waitForResponse(
+    (r) => r.request().method() === 'PATCH' && r.url().includes('/api/templates/'),
+  );
+  await stale.getByRole('button', { name: 'Save', exact: true }).click();
+  expect.soft((await response).status()).toBe(409);
+  await expect(instructions(stale)).toHaveValue('Keep decisions and owners.');
+  await shoot(stale, 'template-conflict-stale-tab');
+
+  await page.reload();
+  await expect(name(page)).toBeVisible();
+  await shoot(page, 'template-conflict-fresh-tab');
+  await expect.soft(name(page)).toHaveValue('Roadmap decisions');
+  await expect.soft(instructions(page)).toHaveValue('Summarize the discussion.');
+  const conflict = stale.getByRole('alert').filter({ hasText: 'This template changed elsewhere' });
+  await expect(conflict).toContainText('Your edits are still here.');
+  await expect(stale.getByTestId('save-status')).toHaveText('Changes not saved');
+  const save = stale.getByRole('button', { name: 'Save', exact: true });
+  await expect(save).toBeDisabled();
+
+  await stale.getByRole('button', { name: 'Discard & use latest' }).click();
+  await expect(name(stale)).toHaveValue('Roadmap decisions');
+  await expect(instructions(stale)).toHaveValue('Summarize the discussion.');
+  await expect(conflict).toBeHidden();
+  await instructions(stale).fill('Keep decisions and owners.');
+  await save.click();
+  await expect(stale.getByTestId('save-status')).toHaveText('All changes saved');
+  await page.reload();
+  await expect(name(page)).toHaveValue('Roadmap decisions');
+  await expect(instructions(page)).toHaveValue('Keep decisions and owners.');
+});
+
 test('a new template draft survives navigation and reload until canceled or created', async ({
   page,
 }) => {

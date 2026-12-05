@@ -159,11 +159,13 @@ describe('SearchDialog', () => {
     const { rerender } = render(<SearchDialog open onOpenChange={vi.fn()} />, {
       wrapper: wrap(value),
     });
+    expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeTruthy();
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Found' } });
     await screen.findByTestId('search-result-note');
     await userEvent.keyboard('{Enter}');
     expect(value.navigate).toHaveBeenCalledWith({ kind: 'document', id: 'doc' });
     rerender(<SearchDialog open={false} onOpenChange={vi.fn()} />);
+    expect(screen.queryByRole('heading', { name: 'Command palette' })).toBeNull();
   });
 
   it('shows an empty response without removing search-all', async () => {
@@ -195,6 +197,38 @@ describe('SearchDialog', () => {
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'missing' } });
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByText('Search all results for “missing”')).toBeTruthy();
+  });
+
+  it('keeps an overlong paste editable without sending a search', async () => {
+    const search = vi.fn(async (query: string) => ({ query }));
+    render(<SearchDialog open onOpenChange={vi.fn()} />, {
+      wrapper: wrap(adapter([{ id: 'server', search }])),
+    });
+    const user = userEvent.setup();
+    const input = screen.getByRole<HTMLInputElement>('combobox');
+    await user.click(input);
+    const pasted = 'word '.repeat(210);
+    await user.paste(pasted);
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Search queries can be up to 200 characters.',
+    );
+    expect(input.value).toBe(pasted);
+    expect(search).not.toHaveBeenCalled();
+
+    await user.clear(input);
+    await user.type(input, 'word');
+    await waitFor(() => expect(search).toHaveBeenCalledExactlyOnceWith('word', expect.anything()));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows a validation message rather than an outage for an API 400', async () => {
+    const search = vi.fn().mockRejectedValue(new OatApiError(400, 'bad_request', 'Invalid query.'));
+    render(<SearchDialog open onOpenChange={vi.fn()} />, {
+      wrapper: wrap(adapter([{ id: 'server', search }])),
+    });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'word' } });
+    expect((await screen.findByRole('alert')).textContent).toContain('Invalid query.');
+    expect(screen.queryByRole('option', { name: 'Try again' })).toBeNull();
   });
 
   it('retries a failed search in place and keeps local commands working', async () => {
@@ -356,6 +390,49 @@ describe('SearchDialog', () => {
 });
 
 describe('SearchView', () => {
+  it('keeps an overlong paste editable without sending it to the Search page route', async () => {
+    const onQueryChange = vi.fn();
+    const search = vi.fn(async (query: string) => ({ query }));
+    render(
+      <SearchView query="word" type="notes" onQueryChange={onQueryChange} onTypeChange={vi.fn()} />,
+      { wrapper: wrap(adapter([{ id: 'server', search }])) },
+    );
+    const user = userEvent.setup();
+    const input = screen.getByRole<HTMLInputElement>('searchbox');
+    await user.click(input);
+    await user.keyboard('{Control>}a{/Control}');
+    const pasted = 'word '.repeat(210);
+    await user.paste(pasted);
+    expect(onQueryChange).not.toHaveBeenCalled();
+    expect(input.value).toBe(pasted);
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Search queries can be up to 200 characters.',
+    );
+
+    await user.keyboard('{Control>}a{/Control}');
+    await user.paste('shorter');
+    expect(onQueryChange).toHaveBeenCalledExactlyOnceWith('shorter');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('explains an overlong query from the URL without searching or offering retry', async () => {
+    const search = vi.fn();
+    render(
+      <SearchView
+        query={'w'.repeat(201)}
+        type="notes"
+        onQueryChange={vi.fn()}
+        onTypeChange={vi.fn()}
+      />,
+      { wrapper: wrap(adapter([{ id: 'server', search }])) },
+    );
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Search queries can be up to 200 characters.',
+    );
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(search).not.toHaveBeenCalled();
+  });
+
   it('renders controlled query/filter changes and real hrefs on the web', async () => {
     const value = { ...adapter([found]), hrefFor: () => '/d/doc' };
     const onTypeChange = vi.fn();

@@ -19,6 +19,9 @@ import {
 
 const Id = z.string().min(1).max(100);
 const CreateBody = templateInputSchema.extend({ workspaceId: Id });
+const UpdateBody = templatePatchSchema.and(
+  z.object({ expectedUpdatedAt: z.iso.datetime({ precision: 3 }) }),
+);
 const DuplicateBody = z.strictObject({ workspaceId: Id, fromTemplateId: Id });
 /** Either shape; parsed precisely below so a bad create gets its own field error, not a union error. */
 const AnyBody = z.looseObject({});
@@ -65,7 +68,7 @@ export function createTemplatesApi(deps: ApiDeps) {
         getTemplate(db, actor.ctx, params.id, { workspaceId: url.searchParams.get('workspaceId') }),
       ),
       PATCH: apiRoute<IdParams>(deps, async ({ db, actor, params, request }) =>
-        updateTemplate(db, actor.ctx, params.id, await readJson(request, templatePatchSchema)),
+        updateTemplate(db, actor.ctx, params.id, await readJson(request, UpdateBody)),
       ),
       DELETE: apiRoute<IdParams>(deps, async ({ db, actor, params }) => {
         await deleteTemplate(db, actor.ctx, params.id);

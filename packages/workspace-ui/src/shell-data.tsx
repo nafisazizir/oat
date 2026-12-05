@@ -31,6 +31,7 @@ type OptimisticTree = {
   saving: boolean;
   requestTrash(open: boolean): void;
   loadMoreTrash(): void;
+  trashRows: readonly DocumentNode[];
   trashStatus: 'loading' | 'error' | 'ready';
   hasMoreTrash: boolean;
   moreTrashStatus: 'idle' | 'loading' | 'error';
@@ -141,18 +142,25 @@ export function ShellDataProvider({
     [forget, loadSidebarNodes],
   );
 
-  const data = useMemo(() => {
-    const base = trashNodes ? { ...value, trash: trashNodes } : value;
+  const { data, trashRows } = useMemo(() => {
+    const pagedIds = new Set(trashNodes?.map(({ id }) => id));
+    const knownOnly = trashNodes ? value.trash.filter(({ id }) => !pagedIds.has(id)) : [];
+    const base = trashNodes ? { ...value, trash: [...trashNodes, ...knownOnly] } : value;
     const documents = retained.length
       ? [
           ...base.documents,
           ...retained.flatMap(({ node }) => (loadedIds.has(node.id) ? [] : [node])),
         ]
       : base.documents;
-    return applyTreeOps(
+    const data = applyTreeOps(
       documents === base.documents ? base : { ...base, documents },
       pending.filter((p) => p.confirmedFor === null || p.confirmedFor === value).map((p) => p.op),
     );
+    const hiddenIds = new Set(knownOnly.map(({ id }) => id));
+    return {
+      data,
+      trashRows: knownOnly.length ? data.trash.filter(({ id }) => !hiddenIds.has(id)) : data.trash,
+    };
   }, [value, loadedIds, pending, retained, trashNodes]);
   const saving = pending.some((p) => p.confirmedFor === null);
   const tree = useMemo(
@@ -161,11 +169,21 @@ export function ShellDataProvider({
       saving,
       requestTrash,
       loadMoreTrash,
+      trashRows,
       trashStatus,
       hasMoreTrash,
       moreTrashStatus,
     }),
-    [apply, saving, requestTrash, loadMoreTrash, trashStatus, hasMoreTrash, moreTrashStatus],
+    [
+      apply,
+      saving,
+      requestTrash,
+      loadMoreTrash,
+      trashRows,
+      trashStatus,
+      hasMoreTrash,
+      moreTrashStatus,
+    ],
   );
 
   return (

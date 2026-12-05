@@ -189,6 +189,12 @@ export function createOatClient(transport: OatTransport) {
     documents: {
       list: endpoint<DocumentSummary[]>()('GET', '/api/documents', queryInput<DocumentListQuery>),
       trashPage: endpoint<TrashPage>()('GET', '/api/documents/trash', queryInput<TrashPageQuery>),
+      trashByIds: endpoint<DocumentSummary[]>()(
+        'GET',
+        '/api/documents',
+        (workspaceId: string, ids: readonly string[], options: RequestOptions = {}) =>
+          queryInput({ workspaceId, trash: true, ids: JSON.stringify(ids) }, options),
+      ),
       get: endpoint<DocumentDetail>()('GET', '/api/documents/[id]', byId),
       create: endpoint<DocumentDetail>()('POST', '/api/documents', bodyInput<CreateDocumentInput>),
       update: endpoint<DocumentDetail>()(
