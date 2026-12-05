@@ -198,4 +198,18 @@ describe('GET /api/search', () => {
       transcripts: { items: [], nextCursor: null },
     });
   });
+
+  it('accepts a 200-character query and rejects anything longer', async () => {
+    const atLimit = 'w'.repeat(200);
+    const accepted = await search(alice, `q=${atLimit}`);
+    expect(accepted.status).toBe(200);
+    expect(accepted.body.query).toBe(atLimit);
+
+    const rejected = await search(alice, `q=${atLimit}w`);
+    expect(rejected.status).toBe(400);
+    expect(rejected.error).toMatchObject({
+      code: 'bad_request',
+      message: expect.stringContaining('Search queries can be up to 200 characters.'),
+    });
+  });
 });

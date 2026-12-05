@@ -1,16 +1,19 @@
 'use client';
 
+import { OatApiError } from '@oat/client';
 import { useEffect, useState } from 'react';
 
-import type { SearchType } from './helpers';
+import { MAX_SEARCH_QUERY_LENGTH, SEARCH_QUERY_TOO_LONG_MESSAGE, type SearchType } from './helpers';
 import { useFeatureUi } from './provider';
 import { searchSources, type SearchResult } from './sources';
+
+type SearchFailure = { status: 'validation' | 'error'; message: string };
 
 export type SearchState =
   | { status: 'idle' }
   | ({ status: 'loading'; query: string } & Partial<SearchResult>)
   | ({ status: 'done'; query: string } & SearchResult)
-  | { status: 'error'; query: string; message: string };
+  | (SearchFailure & { query: string });
 
 /**
  * Debounced search-as-you-type: fetches `delay` ms after `query` settles and aborts the previous request.
@@ -30,13 +33,14 @@ export function useSearch(
   const { searchSources: sources } = useFeatureUi();
   const { type, workspaceId, limit, delay = 150, attempt = 0 } = options;
   const q = query.trim();
+  const tooLong = query.length > MAX_SEARCH_QUERY_LENGTH;
   const key = JSON.stringify([q, type, workspaceId, limit, attempt]);
   const [result, setResult] = useState<
-    ({ key: string } & SearchResult) | { key: string; error: string } | undefined
+    ({ key: string } & (SearchResult | SearchFailure)) | undefined
   >();
 
   useEffect(() => {
-    if (!q) return;
+    if (!q || tooLong) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       searchSources(sources, q, { type, workspaceId, limit, signal: controller.signal }).then(
@@ -45,7 +49,12 @@ export function useSearch(
         },
         (error: unknown) => {
           if (controller.signal.aborted) return;
-          setResult({ key, error: error instanceof Error ? error.message : 'Search failed.' });
+          const validation = error instanceof OatApiError && error.status === 400;
+          setResult({
+            key,
+            status: validation ? 'validation' : 'error',
+            message: error instanceof Error ? error.message : 'Search failed.',
+          });
         },
       );
     }, delay);
@@ -53,8 +62,9 @@ export function useSearch(
       clearTimeout(timer);
       controller.abort();
     };
-  }, [key, q, type, workspaceId, limit, delay, sources]);
+  }, [key, q, tooLong, type, workspaceId, limit, delay, sources]);
 
+  if (tooLong) return { status: 'validation', query: q, message: SEARCH_QUERY_TOO_LONG_MESSAGE };
   if (!q) return { status: 'idle' };
   if (result?.key === key) {
     return 'data' in result
@@ -65,7 +75,7 @@ export function useSearch(
           offline: result.offline,
           serverDocuments: result.serverDocuments,
         }
-      : { status: 'error', query: q, message: result.error };
+      : { status: result.status, query: q, message: result.message };
   }
   return result && 'data' in result
     ? { status: 'loading', query: q, data: result.data, serverDocuments: result.serverDocuments }
