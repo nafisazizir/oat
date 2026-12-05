@@ -1,5 +1,11 @@
 export { ShellHeader, ShellSidebarProvider } from './shell-header';
 export { WorkspaceHost, useWorkspaceHost } from './host';
+export {
+  switchWorkspace,
+  prepareWorkspaceLeave,
+  registerBeforeWorkspaceLeave,
+  type WorkspaceLeaveGuard,
+} from './switch-workspace';
 export { DocumentActions, DocumentTrashBanner } from './document-actions';
 export { JoinWorkspace, loadJoinSnapshot, type JoinSnapshot } from './join-workspace';
 export { InviteResponse } from './invite-response';
