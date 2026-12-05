@@ -249,6 +249,7 @@ export function ChatSession({
         <p role="status" className="sr-only" data-testid="chat-status">
           {announcement}
         </p>
+        {layout === 'page' && messages.length > 0 && <h2 className="sr-only">Conversation</h2>}
         {messages.length === 0 ? (
           layout === 'dock' ? null : (
             <EmptyChat title={emptyTitle} description={emptyDescription} layout={layout} />

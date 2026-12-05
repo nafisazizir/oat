@@ -37,6 +37,7 @@ export function HomeDocuments({
         <EmptyState
           icon={IconNotebook}
           title={emptyMessage}
+          titleAs="h2"
           description="Create a note or start a meeting to capture what matters."
         >
           {emptyAction}
