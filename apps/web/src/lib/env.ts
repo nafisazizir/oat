@@ -93,15 +93,8 @@ function productionIssues(source: Record<string, string | undefined>): string[] 
     problems.push('  OAT_LOCAL_MOCKS: only allowed with a loopback BETTER_AUTH_URL');
   }
   if (source.MOCKS_URL?.trim()) problems.push('  MOCKS_URL: unset for production');
-  if (
-    !source.AI_GATEWAY_API_KEY?.trim() &&
-    !source.VERCEL?.trim() &&
-    !source.VERCEL_OIDC_TOKEN?.trim() &&
-    !source.AI_BASE_URL?.trim()
-  ) {
-    problems.push(
-      '  AI_GATEWAY_API_KEY: required unless using Vercel OIDC or an explicit AI_BASE_URL',
-    );
+  if (!source.AI_GATEWAY_API_KEY?.trim()) {
+    problems.push('  AI_GATEWAY_API_KEY: required to mint realtime transcription grants');
   }
   if (source.OAUTH_GOOGLE_ISSUER && !googleIssuer(source.OAUTH_GOOGLE_ISSUER)) {
     problems.push('  OAUTH_GOOGLE_ISSUER: must be https://accounts.google.com in production');

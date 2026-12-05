@@ -258,7 +258,7 @@ Every integration is selected by env: a base URL plus a key. With the key blank,
 
 | Integration | Real setup in `.env`                                                                    |
 | ----------- | --------------------------------------------------------------------------------------- |
-| AI Gateway  | `AI_GATEWAY_API_KEY=...` (`AI_GATEWAY_BASE_URL` only to override the default). On Vercel (`VERCEL`/`VERCEL_OIDC_TOKEN` set) without a key, the gateway uses Vercel OIDC. Otherwise `AI_BASE_URL` (default `${MOCKS_URL}/llm/v1`); with `NODE_ENV=production` and none of these set, `@oat/ai` throws `AiConfigError` instead of using localhost. Models per role: `AI_MODEL_ENHANCE/CHAT/FAST/EMBED`. STT shares these credentials; with no Gateway credentials dev uses `${MOCKS_URL}/stt` |
+| AI Gateway  | `AI_GATEWAY_API_KEY=...` (`AI_GATEWAY_BASE_URL` only to override the default). Vercel OIDC is also supported for text AI and batch STT, but realtime STT grants require the key. For text AI without Gateway credentials, use `AI_BASE_URL` (dev default `${MOCKS_URL}/llm/v1`). Models per role: `AI_MODEL_ENHANCE/CHAT/FAST/EMBED`. Without Gateway credentials, dev STT uses `${MOCKS_URL}/stt`. |
 | Google      | `OAUTH_GOOGLE_ISSUER=https://accounts.google.com`, real `OAUTH_GOOGLE_CLIENT_ID/SECRET`; register the redirect URIs `${BETTER_AUTH_URL}/api/auth/callback/google` (sign-in) and `${BETTER_AUTH_URL}/api/auth/callback/google-calendar` (Connect Google Calendar), enable the Google Calendar API and add the `calendar.readonly` scope to the consent screen. Calendar reads then go to `https://www.googleapis.com` automatically (`GOOGLE_CALENDAR_BASE_URL` only to override) |
 | Notion      | `NOTION_OAUTH_CLIENT_ID/SECRET` of a Notion *public* integration (capabilities: read + insert + update content), redirect URI `${BETTER_AUTH_URL}/api/integrations/notion/callback`. The API then goes to `https://api.notion.com` (`NOTION_BASE_URL` only to override). In production with nothing set, Notion is hidden ("Not available") |
 | Email       | `SMTP_HOST/PORT/USER/PASSWORD/FROM` of the real provider (port 465 = implicit TLS)        |
@@ -268,9 +268,9 @@ Every integration is selected by env: a base URL plus a key. With the key blank,
 Real credentials are human checkpoints (FACTORY §7) and never go in `.env.example`. Real-provider smoke
 tests run only when their key is set.
 
-Production web startup validates Postgres, Redis, Better Auth, SMTP and Google OAuth settings, plus
-an AI backend (AI Gateway key, Vercel OIDC, or an explicit OpenAI-compatible `AI_BASE_URL`).
-Transcription uses AI Gateway credentials (a key or Vercel OIDC); `AI_BASE_URL` does not enable it.
+Production web startup validates Postgres, Redis, Better Auth, SMTP, Google OAuth and
+`AI_GATEWAY_API_KEY`. The key is required to mint realtime transcription grants; Vercel OIDC
+is sufficient for batch transcription but cannot mint realtime grants. `AI_BASE_URL` does not enable STT.
 Leave `MOCKS_URL` unset, and either omit Notion or supply both OAuth credentials. Production config is
 checked at startup, without connecting to providers; the standalone image can be built without secrets.
 The local Compose app and production-build Playwright tests explicitly opt into mocks
@@ -429,7 +429,7 @@ writes `out/` (`out/main` ESM, `out/preload/index.cjs`, `out/renderer`). Run the
   the sidecar is never asked) and `OAT_TEST_RECORDING_MS`. Details:
   `docs/tasks/9.2-onboarding.md`.
 - **Recording (2.5).** Start/pause/stop in the main window (or Stop in the widget); the transcript is live
-  (mic = "me", system = "them"). STT tokens come from `POST /api/stt/token` (the mock in dev, AI Gateway with a key or Vercel OIDC), audio goes to `<userData>/audio/<meeting>/{mic,system}.opus`. Sleep pauses the
+  (mic = "me", system = "them"). STT tokens come from `POST /api/stt/token` (the mock in dev, AI Gateway with a server-side key), audio goes to `<userData>/audio/<meeting>/{mic,system}.opus`. Sleep pauses the
   recording, quitting stops it gracefully first. Details: `docs/tasks/2.5-transcript-panel.md`.
 - **Local database + sync (2.6, D-19, D-28).** `<userData>/oat-<userId>.sqlite` (one per account; audio rows in the never-wiped `<userData>/audio-index.sqlite`) (`@oat/local-store`, Node's built-in
   `node:sqlite`: no native module, nothing to rebuild for Electron; WAL, one writer in main). It mirrors

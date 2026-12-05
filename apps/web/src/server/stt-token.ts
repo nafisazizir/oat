@@ -64,6 +64,12 @@ export function capKeyterms(terms: readonly string[]): string[] {
 
 const unavailable = () =>
   new ApiError(503, 'stt_unavailable', 'Live transcription is unavailable right now.');
+const missingGrantKey = () =>
+  new ApiError(
+    503,
+    'stt_unavailable',
+    'Live transcription requires a server-side AI_GATEWAY_API_KEY. Ask your administrator to configure it.',
+  );
 
 const STT_REQUESTS_PER_MINUTE = { 'stt-token': 30, 'stt-transcribe': 20 } as const;
 
@@ -99,17 +105,21 @@ export function createSttTokenRoute(deps: SttTokenDeps): (request: Request) => P
       const env = deps.env();
       let grant: { token: string; url: string };
       try {
-        grant = await sttGateway(env, (input, init) =>
-          doFetch(input, {
-            ...init,
-            redirect: 'error',
-            signal: AbortSignal.timeout(GRANT_TIMEOUT_MS),
-          }),
+        grant = await sttGateway(
+          env,
+          (input, init) =>
+            doFetch(input, {
+              ...init,
+              redirect: 'error',
+              signal: AbortSignal.timeout(GRANT_TIMEOUT_MS),
+            }),
+          'realtime',
         ).gateway.experimental_transcription.getToken({
           model: LIVE_TRANSCRIPTION_MODEL,
           expiresAfterSeconds: STT_TOKEN_TTL_SECONDS,
         });
-      } catch {
+      } catch (error) {
+        if (error instanceof ApiError) throw error;
         onError('stt-token: Gateway could not mint a transcription token');
         throw unavailable();
       }
@@ -136,9 +146,15 @@ export function createSttTokenRoute(deps: SttTokenDeps): (request: Request) => P
   };
 }
 
-export function sttGateway(env: SttEnv, fetch?: typeof globalThis.fetch) {
+export function sttGateway(
+  env: SttEnv,
+  fetch?: typeof globalThis.fetch,
+  mode: 'batch' | 'realtime' = 'batch',
+) {
   const apiKey = env.AI_GATEWAY_API_KEY?.trim();
-  if (apiKey || env.VERCEL_OIDC_TOKEN?.trim() || env.VERCEL) {
+  const oidc = env.VERCEL_OIDC_TOKEN?.trim() || env.VERCEL?.trim();
+  if (apiKey || oidc) {
+    if (!apiKey && mode === 'realtime') throw missingGrantKey();
     return {
       mock: false,
       gateway: createGateway({
@@ -150,6 +166,7 @@ export function sttGateway(env: SttEnv, fetch?: typeof globalThis.fetch) {
   }
   const mock = new URL(env.MOCKS_URL?.trim() || 'http://localhost:14010');
   if (env.NODE_ENV === 'production' && (!env.MOCKS_URL?.trim() || !LOOPBACK.has(mock.hostname))) {
+    if (mode === 'realtime') throw missingGrantKey();
     throw new Error('No AI Gateway credential configured');
   }
   return {

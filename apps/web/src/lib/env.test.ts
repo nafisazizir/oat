@@ -64,6 +64,16 @@ describe('parseEnv', () => {
     expect(integrationModes(parseEnv(production))).toMatchObject({ ai: 'real', stt: 'real' });
   });
 
+  it.each([
+    ['VERCEL', '1'],
+    ['VERCEL_OIDC_TOKEN', 'oidc'],
+    ['AI_BASE_URL', 'https://ai.example.com/v1'],
+  ])('requires a realtime grant key in production even with %s', (name, value) => {
+    expect(() => parseEnv({ ...production, AI_GATEWAY_API_KEY: ' ', [name]: value })).toThrow(
+      'AI_GATEWAY_API_KEY: required to mint realtime transcription grants',
+    );
+  });
+
   it('does not silently use dev providers in production', () => {
     expect(() => parseEnv({ ...example, NODE_ENV: 'production' })).toThrow(
       /MOCKS_URL[\s\S]+AI_GATEWAY_API_KEY[\s\S]+OAUTH_GOOGLE_ISSUER/,
@@ -134,9 +144,9 @@ describe('integrationModes', () => {
   });
 
   it.each(['VERCEL', 'VERCEL_OIDC_TOKEN'])(
-    'reports Vercel OIDC via %s as real AI and STT',
+    'reports Vercel OIDC via %s as real AI and batch STT outside production',
     (name) => {
-      const env = parseEnv({ ...production, AI_GATEWAY_API_KEY: undefined, [name]: 'set' });
+      const env = parseEnv({ ...example, [name]: 'set' });
       expect(integrationModes(env)).toMatchObject({ ai: 'real', stt: 'real' });
     },
   );

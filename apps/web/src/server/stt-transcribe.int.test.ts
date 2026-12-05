@@ -98,4 +98,28 @@ describe('POST /api/stt/transcribe', () => {
     expect(hit).toHaveBeenCalledWith('stt-transcribe:batch-user', 20, 60);
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it('supports OIDC-only batch transcription without a realtime grant key', async () => {
+    const payload = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 }));
+    const oidc = `eyJhbGciOiJIUzI1NiJ9.${payload.toString('base64url')}.test-signature`;
+    vi.stubEnv('AI_GATEWAY_API_KEY', undefined);
+    vi.stubEnv('VERCEL_OIDC_TOKEN', oidc);
+    try {
+      const fetch = vi.fn(globalThis.fetch);
+      const handler = createSttTranscribeRoute({
+        getSession: async () => ({ user: { id: 'batch-oidc-user' } }),
+        allowedOrigins: () => [BASE],
+        env: () => ({ VERCEL_OIDC_TOKEN: oidc, AI_GATEWAY_BASE_URL: `${mocks.url}/stt` }),
+        fetch,
+        rateLimiter: () => limiter,
+      });
+      const response = await post({ authorization: `Bearer ${user.bearer}` }, wav(), handler);
+      expect(response.status).toBe(200);
+      expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get('authorization')).toBe(
+        `Bearer ${oidc}`,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

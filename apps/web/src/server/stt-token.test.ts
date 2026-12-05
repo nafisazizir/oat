@@ -115,6 +115,19 @@ describe('POST /api/stt/token', () => {
     expect(new Headers(init.headers).get('authorization')).toBe('Bearer gateway-key');
   });
 
+  it.each([{ VERCEL_OIDC_TOKEN: 'oidc' }, { VERCEL: '1' }, { NODE_ENV: 'production' }])(
+    'returns an actionable error without calling Gateway when the realtime key is missing (%j)',
+    async (env) => {
+      const { handler, fetch } = route({ env: () => ({ ...env, AI_GATEWAY_API_KEY: ' ' }) });
+      const res = await handler(bearerRequest());
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({
+        error: { code: 'stt_unavailable', message: expect.stringContaining('AI_GATEWAY_API_KEY') },
+      });
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it('asks the provider every time (tokens are never shared between calls or users)', async () => {
     const { handler, fetch } = route();
     await handler(bearerRequest());

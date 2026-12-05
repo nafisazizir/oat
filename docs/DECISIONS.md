@@ -423,6 +423,7 @@ now; the desktop header shows the same pill without the menu.
 choices in D-10, D-11, D-14, and D-17 without changing capture or storage. Use
 `elevenlabs/scribe-v2-realtime` for live WebSocket transcription: Gateway lists it as a streaming
 transcription model, so clients can still show partials without waiting for batch jobs. Use
-`elevenlabs/scribe-v2` via the server for archive backfill. The web API uses the existing
-`AI_GATEWAY_API_KEY` or Vercel OIDC; web and desktop clients receive only short-lived, model-scoped live
-grants. Development and tests use the local Gateway mock. Apple signing is unchanged.
+`elevenlabs/scribe-v2` via the server for archive backfill. Realtime grant minting requires a
+server-side `AI_GATEWAY_API_KEY`; Vercel OIDC works for batch transcription, but cannot mint client
+secrets. Web and desktop clients receive only short-lived, model-scoped grants. Development and tests
+use the local Gateway mock by default. Apple signing is unchanged.
