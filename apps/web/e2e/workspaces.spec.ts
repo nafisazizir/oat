@@ -397,3 +397,80 @@ test('switching workspaces from an open note flushes edits and routes Home', asy
     await context.close();
   }
 });
+
+test('reopening an accepted invite offers Open workspace only to the signed-in member', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const suffix = Math.random().toString(36).slice(2, 6);
+  const teamName = `Gamma ${suffix}`;
+  const otherTeam = `Delta ${suffix}`;
+  const owner = await newUser(browser, 'owner-reopen');
+  const inviteeContext = await browser.newContext({ storageState: SIGNED_OUT });
+  const signedOutContext = await browser.newContext({ storageState: SIGNED_OUT });
+  try {
+    await createTeam(owner.page, teamName);
+
+    const inviteeEmail = uniqueAddress('invitee-reopen');
+    await owner.page.goto('/settings/workspace/members');
+    await owner.page.getByRole('button', { name: 'Invite people' }).click();
+    const dialog = owner.page.getByTestId('invite-dialog');
+    await dialog.getByLabel('Email').fill(inviteeEmail);
+    await dialog.getByRole('button', { name: 'Send invite' }).click();
+    await expect(dialog).toBeHidden();
+
+    const inviteLink = extractFirstLink(await mailTo(inviteeEmail, /invited you to .* on Oat$/))!;
+
+    const invitee = hydrationAware(await inviteeContext.newPage());
+    await invitee.goto(inviteLink);
+    await invitee.getByRole('link', { name: 'Sign in to accept' }).click();
+    await signIn(invitee, inviteeEmail);
+    await invitee.getByRole('button', { name: 'Accept invitation' }).click();
+    await invitee.waitForURL(/\/home$/, { waitUntil: 'load' });
+    await expect(invitee.getByTestId('workspace-switcher')).toContainText(teamName);
+
+    // Switch the invitee into another workspace so Open workspace proves active-workspace switching.
+    await createTeam(invitee, otherTeam);
+    await expect(invitee.getByTestId('workspace-switcher')).toContainText(otherTeam);
+
+    // Signed-in matching member sees already-joined notice and Open workspace.
+    await invitee.goto(inviteLink);
+    await expect(
+      invitee.getByRole('heading', { level: 1, name: `You’re already in ${teamName}` }),
+    ).toBeVisible();
+    await expect(invitee.getByTestId('invite-notice')).toContainText(
+      `This invitation was already accepted. You’re signed in as ${inviteeEmail}.`,
+    );
+    await expect(invitee.getByRole('button', { name: 'Go to Oat' })).toHaveCount(0);
+    await invitee.getByRole('button', { name: 'Open workspace' }).click();
+    await invitee.waitForURL(/\/home$/, { waitUntil: 'load' });
+    await expect(invitee.getByTestId('workspace-switcher')).toContainText(teamName);
+
+    // Regression: signed-out viewer still gets the used-invite notice without Open workspace.
+    const signedOut = await signedOutContext.newPage();
+    await signedOut.goto(inviteLink);
+    await expect(
+      signedOut.getByRole('heading', { level: 1, name: 'This invitation was already used' }),
+    ).toBeVisible();
+    await expect(signedOut.getByTestId('invite-notice')).toContainText(
+      `Sign in as ${inviteeEmail} to open ${teamName}.`,
+    );
+    await expect(signedOut.getByRole('link', { name: 'Go to Oat' })).toBeVisible();
+    await expect(signedOut.getByRole('button', { name: 'Open workspace' })).toHaveCount(0);
+
+    // Regression: another signed-in account still gets the used-invite notice without Open workspace.
+    await owner.page.goto(inviteLink);
+    await expect(
+      owner.page.getByRole('heading', { level: 1, name: 'This invitation was already used' }),
+    ).toBeVisible();
+    await expect(owner.page.getByTestId('invite-notice')).toContainText(
+      `Sign in as ${inviteeEmail} to open ${teamName}.`,
+    );
+    await expect(owner.page.getByRole('button', { name: 'Go to Oat' })).toBeVisible();
+    await expect(owner.page.getByRole('button', { name: 'Open workspace' })).toHaveCount(0);
+  } finally {
+    await signedOutContext.close();
+    await inviteeContext.close();
+    await owner.context.close();
+  }
+});
