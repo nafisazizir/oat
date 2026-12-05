@@ -579,6 +579,20 @@ describe('post-meeting pipeline on eve (offline)', () => {
     expect(await exportsOf(off.documentId)).toEqual([]);
   });
 
+  it('skips Notion when a saved auto-send setting has no destination', async () => {
+    const m = await seedMeeting({ autoPush: true, autoEnhance: false });
+    await db
+      .update(integration)
+      .set({ settingsJson: { autoPush: true } })
+      .where(eq(integration.workspaceId, m.workspaceId));
+
+    await request(m);
+    const run = await finished(m.meetingId);
+    expect(run.status).toBe('completed');
+    expect(outcomes(run).notion).toBe('notion_no_target');
+    expect(await exportsOf(m.documentId)).toEqual([]);
+  });
+
   it('a step that keeps failing fails the run with a clear message; retry runs it again', async () => {
     const m = await seedMeeting({ autoPush: true });
     llm.fail = true;
