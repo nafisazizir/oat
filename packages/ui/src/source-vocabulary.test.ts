@@ -95,6 +95,7 @@ const noteDockPills: Record<string, Record<string, string>> = {
   'apps/web/src/components/meeting/recording-controls.tsx': {
     'RecordMenu:Button': 'aria-label="Record"',
     'LiveControls:Button': "shape={grouped ? 'rounded' : undefined}",
+    'LiveControls:RecordingStopButton': 'shape="rounded"',
   },
   'packages/feature-ui/src/chat-session.tsx': {
     'ChatSession:Button': "shape={layout === 'dock' ? 'rounded' : undefined}",

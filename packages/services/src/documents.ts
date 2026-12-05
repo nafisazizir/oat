@@ -46,7 +46,7 @@ import {
  */
 
 /** Columns for lists: everything but the (possibly large) content. */
-const summaryColumns = {
+export const summaryColumns = {
   id: document.id,
   workspaceId: document.workspaceId,
   folderId: document.folderId,
@@ -123,7 +123,7 @@ export async function listDocuments(
   db: Db,
   actor: Actor,
   workspaceId: string,
-  options: { trash?: boolean } = {},
+  options: { trash?: boolean; folderId?: string } = {},
 ): Promise<DocumentSummary[]> {
   requireMember(actor, workspaceId);
   const rows = await db
@@ -132,6 +132,7 @@ export async function listDocuments(
     .where(
       and(
         eq(document.workspaceId, workspaceId),
+        options.folderId === undefined ? undefined : eq(document.folderId, options.folderId),
         options.trash ? isNotNull(document.deletedAt) : isNull(document.deletedAt),
         // Cheap pre-filter; `canReadDocument` below is the rule.
         or(ne(document.visibility, 'private'), eq(document.ownerId, actor.userId)),

@@ -62,6 +62,16 @@ describe('applyTreeOps', () => {
     expect(out.documents.find((d) => d.id === 't1')?.parentId).toBeNull();
   });
 
+  it('does not duplicate freshly fetched trash while delete ops are still applied', () => {
+    const current = { ...base, trash: [node('a', { deletedAt: 'server' }), ...base.trash] };
+    const page = applyTreeOps(current, [{ type: 'trash', id: 'a', deletedAt: 'now' }]);
+    expect(page.trash).toEqual(current.trash);
+    expect(page.documents.map((d) => d.id)).not.toContain('a');
+    const folder = applyTreeOps(current, [{ type: 'deleteFolder', id: 'f1', deletedAt: 'now' }]);
+    expect(folder.trash.map((d) => d.id)).toEqual(['b', 'a', 't1']);
+    expect(folder.documents.map((d) => d.id)).toEqual(['c']);
+  });
+
   it('deletes a folder: subfolders vanish, pages go to the trash', () => {
     const out = applyTreeOps(base, [{ type: 'deleteFolder', id: 'f1', deletedAt: 'now' }]);
     expect(out.documents.map((d) => d.id)).toEqual(['c']);

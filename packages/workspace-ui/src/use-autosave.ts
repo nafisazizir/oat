@@ -16,7 +16,7 @@ import type {
   DocumentDetail,
   UpdateDocumentInput,
 } from '@oat/services/dto/api-types';
-import { canRebase } from '@oat/services/json-equal';
+import { canRebase, jsonEqual } from '@oat/services/json-equal';
 import { useWorkspaceHost } from './host';
 
 const isApiError = (error: unknown, code?: string): error is OatApiError =>
@@ -43,6 +43,42 @@ export type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'con
 
 type Patch = { title?: string; contentJson?: JSONContent };
 type Snapshot = { title: string; contentJson: JSONContent };
+type Draft = { base: Snapshot; version: number; patch: Patch; updatedAt?: number };
+type DraftEntry = { key: string; draft: Draft };
+const draftFields = ['title', 'contentJson'] as const;
+type Recovery = {
+  entries: DraftEntry[];
+  sources: Partial<Record<keyof Patch, DraftEntry>>;
+  conflict: Patch;
+};
+
+function sameDraftField(field: keyof Patch, observed: Draft, current: Draft | null) {
+  return (
+    current !== null &&
+    observed.patch[field] !== undefined &&
+    observed.updatedAt === current.updatedAt &&
+    jsonEqual(observed.base[field], current.base[field]) &&
+    jsonEqual(observed.patch[field], current.patch[field])
+  );
+}
+
+function classifyField(field: keyof Patch, draft: Draft, server: Snapshot, version: number) {
+  if (version >= draft.version && jsonEqual(draft.patch[field], server[field])) return 'saved';
+  return version >= draft.version && !jsonEqual(draft.base[field], server[field])
+    ? 'conflict'
+    : 'retry';
+}
+
+function parseDraft(value: string | null): Draft | null {
+  if (!value) return null;
+  try {
+    const draft = JSON.parse(value) as Draft | null;
+    return draft?.base && draft.patch && Number.isInteger(draft.version) ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
 type SaveConflict = { local: Snapshot; remote: DocumentDetail | null };
 
 const staleDocument = (error: unknown) =>
@@ -64,48 +100,167 @@ function keepUnsaved(pending: { current: Patch | null }, failed: Patch) {
  * fields the pending patch writes (e.g. the page was only renamed while the body was edited),
  * the patch is re-sent on the new version. Otherwise saving pauses with both versions for recovery.
  * Network/server errors keep the edits and retry while the editor is open; leaving the page
- * flushes what's pending once.
+ * flushes what's pending once. Reopened drafts retry independent fields and keep overlaps for review.
  */
 export function useAutosave({
+  accountId,
   id,
   version,
   initial,
   enabled,
+  onRestore,
   onSaved,
   onResolved,
   onExternalChange,
   save,
 }: {
+  accountId: string;
   id: string;
   version: number;
-  /** The document as loaded (the base the first patch is made on). */
-  initial: Snapshot;
+  initial: DocumentDetail;
   enabled: boolean;
+  onRestore?: (patch: Patch) => void;
   onSaved?: (doc: DocumentDetail, patch: Patch) => void;
   onResolved?: (doc: DocumentDetail, savedPatch?: Patch) => void;
   /** Same-tab change from elsewhere in the app (e.g. a sidebar rename) — already applied server-side. */
   onExternalChange?: (change: DocumentChangedDetail) => void;
   save?: SaveDocument;
 }) {
-  const { client } = useWorkspaceHost();
+  const { client, registerNavigationGuard } = useWorkspaceHost();
+  const draftPrefix = `oat:document-draft:v1:${encodeURIComponent(accountId)}:${encodeURIComponent(id)}`;
   const [state, setState] = useState<SaveState>('idle');
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<SaveConflict | null>(null);
+  const [recoveringConflict, setRecoveringConflict] = useState(false);
   const [resolving, setResolving] = useState(false);
   const recoveryInFlight = useRef(false);
   const versionRef = useRef(version);
-  const base = useRef<Snapshot>(initial);
+  const base = useRef<Snapshot>({ title: initial.title, contentJson: initial.contentJson });
+  const serverDocument = useRef(initial);
+  const recovery = useRef<Recovery>({ entries: [], sources: {}, conflict: {} });
   const pending = useRef<Patch | null>(null);
-  const inFlight = useRef<Promise<void> | null>(null);
+  const inFlight = useRef<{ patch: Patch; run: Promise<void> } | null>(null);
+  const draftKey = useRef<string | null>(null);
+  const ownPatch = useRef<Patch | null>(null);
+  const editedAt = useRef(0);
+  const loadedDraft = useRef(false);
   const rebases = useRef(0);
   const firstDirtyAt = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const stopped = useRef(false);
   const unmounted = useRef(false);
-  const callbacks = useRef({ onSaved, onResolved, onExternalChange });
+  const callbacks = useRef({ onSaved, onResolved, onExternalChange, onRestore });
   useEffect(() => {
-    callbacks.current = { onSaved, onResolved, onExternalChange };
+    callbacks.current = { onSaved, onResolved, onExternalChange, onRestore };
   });
+
+  const prepareRecoveredConflict = useCallback((patch: Patch) => {
+    recovery.current.conflict = patch;
+    setRecoveringConflict(patch.title !== undefined || patch.contentJson !== undefined);
+  }, []);
+
+  const isConflictLocked = useCallback(() => {
+    const { title, contentJson } = recovery.current.conflict;
+    return stopped.current || title !== undefined || contentJson !== undefined;
+  }, []);
+
+  const persist = useCallback(() => {
+    try {
+      const storage = window.localStorage;
+      const patch = ownPatch.current;
+      if (patch?.title !== undefined || patch?.contentJson !== undefined) {
+        draftKey.current ??= `${draftPrefix}:${crypto.getRandomValues(new Uint32Array(4)).join('-')}`;
+        storage.setItem(
+          draftKey.current,
+          JSON.stringify({
+            base: base.current,
+            version: versionRef.current,
+            patch,
+            updatedAt: editedAt.current,
+          } satisfies Draft),
+        );
+      } else if (draftKey.current) {
+        storage.removeItem(draftKey.current);
+      }
+    } catch {
+      // Storage can be disabled or full; keep the draft in the editor and still warn on exit.
+    }
+  }, [draftPrefix]);
+
+  const retireRecoveredDrafts = useCallback((keep: Patch = {}) => {
+    try {
+      const storage = window.localStorage;
+      for (const { key, draft } of recovery.current.entries) {
+        const current = parseDraft(storage.getItem(key));
+        if (!current) continue;
+        const patch = { ...current.patch };
+        for (const field of draftFields) {
+          if (keep[field] === undefined && sameDraftField(field, draft, current))
+            delete patch[field];
+        }
+        if (patch.title === undefined && patch.contentJson === undefined) {
+          storage.removeItem(key);
+        } else if (!jsonEqual(patch, current.patch)) {
+          storage.setItem(key, JSON.stringify({ ...current, patch }));
+        }
+      }
+    } catch {
+      // Storage can be disabled.
+    }
+    for (const field of draftFields) {
+      if (keep[field] === undefined) delete recovery.current.sources[field];
+    }
+    if (keep.title === undefined && keep.contentJson === undefined) recovery.current.entries = [];
+  }, []);
+
+  const removeRetiredFields = useCallback((patch: Patch) => {
+    const retired: Patch = {};
+    try {
+      const storage = window.localStorage;
+      for (const field of draftFields) {
+        const entry = recovery.current.sources[field];
+        if (
+          patch[field] === undefined ||
+          !entry ||
+          ownPatch.current?.[field] !== undefined ||
+          sameDraftField(field, entry.draft, parseDraft(storage.getItem(entry.key)))
+        )
+          continue;
+        delete patch[field];
+        delete recovery.current.sources[field];
+        Object.assign(retired, { [field]: base.current[field] });
+      }
+    } catch {
+      // Storage can be disabled.
+    }
+    return retired;
+  }, []);
+
+  const finishRecovery = useCallback(
+    (doc: DocumentDetail, outcome: 'saved' | 'idle') => {
+      const local = recovery.current.conflict;
+      retireRecoveredDrafts(local);
+      if (local.title === undefined && local.contentJson === undefined) {
+        setState(outcome);
+        return;
+      }
+      pending.current = local;
+      stopped.current = true;
+      setConflict({ local: { ...doc, ...local }, remote: doc });
+      setState('conflict');
+    },
+    [retireRecoveredDrafts],
+  );
+
+  const adoptServer = useCallback((doc: DocumentDetail, unsaved: Patch) => {
+    const clean: Patch = {};
+    if (unsaved.title === undefined) clean.title = doc.title;
+    if (unsaved.contentJson === undefined) clean.contentJson = doc.contentJson;
+    callbacks.current.onRestore?.(clean);
+    serverDocument.current = doc;
+    base.current = { title: doc.title, contentJson: doc.contentJson };
+    versionRef.current = doc.version;
+  }, []);
 
   /** `flush` itself, for retries and follow-up saves scheduled from inside it. */
   const again = useRef<() => Promise<void>>(async () => {});
@@ -116,6 +271,15 @@ export function useAutosave({
       const patch = pending.current;
       pending.current = null;
       firstDirtyAt.current = null;
+      const retired = removeRetiredFields(patch);
+      if (retired.title !== undefined || retired.contentJson !== undefined) {
+        callbacks.current.onRestore?.(retired);
+      }
+      if (patch.title === undefined && patch.contentJson === undefined) {
+        finishRecovery(serverDocument.current, 'idle');
+        setError(null);
+        return;
+      }
       setState('saving');
       const sentBase = base.current;
       const body = { baseVersion: versionRef.current, ...patch };
@@ -127,29 +291,63 @@ export function useAutosave({
           const doc = save
             ? await save(id, body, keepalive ? { keepalive: true } : {})
             : await client.documents.update(id, body);
-          versionRef.current = doc.version;
-          base.current = { title: doc.title, contentJson: doc.contentJson };
+          const queued = (pending as { current: Patch | null }).current;
+          adoptServer(doc, { ...patch, ...queued, ...recovery.current.conflict });
           rebases.current = 0;
+          if (ownPatch.current) {
+            if (queued?.title === undefined) delete ownPatch.current.title;
+            if (queued?.contentJson === undefined) delete ownPatch.current.contentJson;
+          }
+          persist();
           setError(null);
           // Keeps the sidebar's copy of the version current (renames from there send it).
           announceDocumentChange(doc);
           callbacks.current.onSaved?.(doc, patch);
           if (pending.current) sendNext = true;
-          else setState('saved');
+          else finishRecovery(doc, 'saved');
         } catch (err) {
-          const unsaved = keepUnsaved(pending, patch);
           const server = staleDocument(err);
-          if (server && rebases.current < MAX_REBASES && canRebase(unsaved, sentBase, server)) {
+          const retryBase = { ...sentBase };
+          const queued = (pending as { current: Patch | null }).current;
+          if (server) {
+            for (const field of draftFields) {
+              const entry = recovery.current.sources[field];
+              if (patch[field] === undefined || !entry || ownPatch.current?.[field] !== undefined)
+                continue;
+              const result = classifyField(field, entry.draft, server, server.version);
+              if (result === 'retry') {
+                Object.assign(retryBase, { [field]: entry.draft.base[field] });
+              } else {
+                if (result === 'conflict')
+                  Object.assign(recovery.current.conflict, { [field]: patch[field] });
+                delete patch[field];
+                if (result === 'saved') delete recovery.current.sources[field];
+              }
+            }
+            prepareRecoveredConflict(recovery.current.conflict);
+          }
+          if (patch.title === undefined && patch.contentJson === undefined && !queued) {
+            if (server) adoptServer(server, recovery.current.conflict);
+            finishRecovery(server ?? serverDocument.current, 'idle');
+            setError(null);
+          } else if (
+            server &&
+            rebases.current < MAX_REBASES &&
+            canRebase({ ...patch, ...queued }, retryBase, server)
+          ) {
+            keepUnsaved(pending, patch);
             rebases.current += 1;
-            versionRef.current = server.version;
-            base.current = { title: server.title, contentJson: server.contentJson };
+            adoptServer(server, { ...patch, ...queued, ...recovery.current.conflict });
+            persist();
             sendNext = true;
           } else if (isApiError(err, 'stale_version')) {
+            const unsaved = keepUnsaved(pending, { ...patch, ...recovery.current.conflict });
             stopped.current = true;
             setConflict({ local: { ...sentBase, ...unsaved }, remote: server ?? null });
             setError(null);
             setState('conflict');
           } else {
+            keepUnsaved(pending, patch);
             // Keep the edits and retry transient failures while the editor is open.
             setState('error');
             setError(err instanceof Error ? err.message : 'Couldn’t save.');
@@ -158,15 +356,26 @@ export function useAutosave({
               timer.current = setTimeout(() => void again.current(), RETRY_MS);
             }
           }
-        } finally {
-          inFlight.current = null;
         }
       })();
-      inFlight.current = run;
-      await run;
+      inFlight.current = { patch, run };
+      try {
+        await run;
+      } finally {
+        inFlight.current = null;
+      }
       if (sendNext) void again.current();
     },
-    [id, client, save],
+    [
+      id,
+      client,
+      save,
+      persist,
+      adoptServer,
+      finishRecovery,
+      prepareRecoveredConflict,
+      removeRetiredFields,
+    ],
   );
 
   useEffect(() => {
@@ -187,13 +396,58 @@ export function useAutosave({
   /** Records a change (title and/or content) to be saved soon. */
   const queue = useCallback(
     (patch: Patch) => {
-      if (!enabled || stopped.current) return;
+      if (!enabled || isConflictLocked()) return;
       pending.current = { ...pending.current, ...patch };
+      ownPatch.current = { ...ownPatch.current, ...patch };
+      editedAt.current = Date.now();
+      persist();
       setState('pending');
       if (!inFlight.current) schedule();
     },
-    [enabled, schedule],
+    [enabled, isConflictLocked, persist, schedule],
   );
+
+  useEffect(() => {
+    if (!enabled || loadedDraft.current) return;
+    loadedDraft.current = true;
+    const entries: DraftEntry[] = [];
+    try {
+      const storage = window.localStorage;
+      for (let index = 0; index < storage.length; index++) {
+        const key = storage.key(index);
+        if (!key || (key !== draftPrefix && !key.startsWith(`${draftPrefix}:`))) continue;
+        const value = storage.getItem(key);
+        const draft = parseDraft(value);
+        if (draft) entries.push({ key, draft });
+      }
+    } catch {
+      return;
+    }
+    if (!entries.length) return;
+    recovery.current.entries = entries;
+    entries.sort((a, b) => (a.draft.updatedAt ?? 0) - (b.draft.updatedAt ?? 0));
+    const patch: Patch = {};
+    const local: Patch = {};
+    for (const field of draftFields) {
+      const entry = entries.findLast(({ draft }) => draft.patch[field] !== undefined);
+      if (!entry) continue;
+      const result = classifyField(field, entry.draft, base.current, versionRef.current);
+      if (result !== 'saved') {
+        recovery.current.sources[field] = entry;
+        Object.assign(result === 'retry' ? patch : local, { [field]: entry.draft.patch[field] });
+      }
+    }
+    // Lock the editor in the same render that displays the draft read from localStorage.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    prepareRecoveredConflict(local);
+    if (patch.title === undefined && patch.contentJson === undefined) {
+      finishRecovery(serverDocument.current, 'idle');
+      return;
+    }
+    pending.current = patch;
+    callbacks.current.onRestore?.({ ...patch, ...local });
+    schedule();
+  }, [draftPrefix, enabled, finishRecovery, prepareRecoveredConflict, schedule]);
 
   // Same-tab changes made elsewhere (sidebar rename/move, restore): adopt their version.
   useEffect(() => {
@@ -202,7 +456,9 @@ export function useAutosave({
       if (stopped.current || detail.id !== id || detail.version <= versionRef.current) return;
       versionRef.current = detail.version;
       base.current = { ...base.current, title: detail.title };
-      callbacks.current.onExternalChange?.(detail);
+      if (pending.current?.title === undefined && inFlight.current?.patch.title === undefined) {
+        callbacks.current.onExternalChange?.(detail);
+      }
     };
     window.addEventListener(DOCUMENT_CHANGED_EVENT, listener);
     return () => window.removeEventListener(DOCUMENT_CHANGED_EVENT, listener);
@@ -240,7 +496,7 @@ export function useAutosave({
       if (stopped.current) return false;
       if (!pending.current && !inFlight.current) return true;
       if (inFlight.current) {
-        await inFlight.current;
+        await inFlight.current.run;
       } else {
         await flush();
         if (pending.current && !inFlight.current) return false; // the save failed; edits kept
@@ -249,20 +505,41 @@ export function useAutosave({
     return false;
   }, [flush]);
 
-  useEffect(
-    () =>
-      registerBeforeWorkspaceLeave(async () => {
+  useEffect(() => {
+    if (registerNavigationGuard) {
+      const confirm = async () => {
         if (!pending.current && !inFlight.current) return true;
-        const ok = await settle();
-        if (!ok) {
-          toast.error(
-            'Your latest edits aren’t saved yet. Save or reload before switching workspaces.',
-          );
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const settled = await Promise.race([
+            settle(),
+            new Promise<false>((resolve) => {
+              timeout = setTimeout(() => resolve(false), 3000);
+            }),
+          ]);
+          return settled || window.confirm('Your changes haven’t synced yet. Leave this page?');
+        } finally {
+          clearTimeout(timeout);
         }
-        return ok;
-      }),
-    [settle],
-  );
+      };
+      const unregisterNavigation = registerNavigationGuard(confirm);
+      const unregisterWorkspace = registerBeforeWorkspaceLeave(confirm);
+      return () => {
+        unregisterNavigation();
+        unregisterWorkspace();
+      };
+    }
+    return registerBeforeWorkspaceLeave(async () => {
+      if (!pending.current && !inFlight.current) return true;
+      const ok = await settle();
+      if (!ok) {
+        toast.error(
+          'Your latest edits aren’t saved yet. Save or reload before switching workspaces.',
+        );
+      }
+      return ok;
+    });
+  }, [registerNavigationGuard, settle]);
 
   /** Takes over a version the server wrote itself (e.g. the enhanced body), as the base for later saves. */
   const adopt = useCallback((doc: { version: number; contentJson: JSONContent }) => {
@@ -277,7 +554,12 @@ export function useAutosave({
   const resolveConflict = useCallback(
     async (choice: 'latest' | 'local') => {
       if (!conflict || !stopped.current || recoveryInFlight.current || !pending.current) return;
-      const savedPatch = choice === 'local' ? pending.current : undefined;
+      const candidate = choice === 'local' ? pending.current : undefined;
+      if (candidate) removeRetiredFields(candidate);
+      const savedPatch =
+        candidate?.title !== undefined || candidate?.contentJson !== undefined
+          ? candidate
+          : undefined;
       const remote = conflict.remote;
       if (savedPatch && !remote) return;
       recoveryInFlight.current = true;
@@ -291,6 +573,10 @@ export function useAutosave({
                 ...savedPatch,
               })
             : await client.documents.get(id);
+        ownPatch.current = null;
+        prepareRecoveredConflict({});
+        persist();
+        retireRecoveredDrafts();
         if (unmounted.current) return;
         callbacks.current.onResolved?.(doc, savedPatch);
         pending.current = null;
@@ -299,6 +585,7 @@ export function useAutosave({
         firstDirtyAt.current = null;
         versionRef.current = doc.version;
         base.current = { title: doc.title, contentJson: doc.contentJson };
+        serverDocument.current = doc;
         setConflict(null);
         setState(savedPatch ? 'saved' : 'idle');
         announceDocumentChange(doc);
@@ -320,16 +607,25 @@ export function useAutosave({
         setResolving(false);
       }
     },
-    [client, conflict, id, save],
+    [
+      client,
+      conflict,
+      id,
+      save,
+      persist,
+      prepareRecoveredConflict,
+      removeRetiredFields,
+      retireRecoveredDrafts,
+    ],
   );
   const loadLatest = useCallback(() => resolveConflict('latest'), [resolveConflict]);
   const keepLocal = useCallback(() => resolveConflict('local'), [resolveConflict]);
-  const isConflictLocked = useCallback(() => stopped.current, []);
 
   return {
     state,
     error,
     conflict,
+    recoveringConflict,
     resolving,
     queue,
     retry,

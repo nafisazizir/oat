@@ -46,6 +46,7 @@ export function MeetingTime({
       {events ? (
         <MeetingEventPicker
           {...events}
+          timeLabel={when.label}
           timeZone={timeZone}
           data-testid="meeting-time"
           data-in-progress={ticking || undefined}

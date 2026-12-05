@@ -55,11 +55,13 @@ export function MeetingEventPicker({
   onLink,
   onUnlink,
   children,
+  timeLabel,
   timeZone,
   ...trigger
 }: EventPickerProps & {
   /** The pill's content (icon + time). */
   children: ReactNode;
+  timeLabel: string;
   timeZone?: string;
   'data-testid'?: string;
   'data-in-progress'?: boolean;
@@ -117,7 +119,11 @@ export function MeetingEventPicker({
 
   return (
     <DropdownMenu size="sm" open={open} onOpenChange={change}>
-      <DropdownMenuTrigger className={metaActionClass} aria-label="Calendar event" {...trigger}>
+      <DropdownMenuTrigger
+        className={metaActionClass}
+        aria-label={`${timeLabel}, Calendar event`}
+        {...trigger}
+      >
         {children}
       </DropdownMenuTrigger>
       <DropdownMenuContent aria-label="Calendar event" className="w-80" data-testid="event-picker">

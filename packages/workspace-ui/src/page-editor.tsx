@@ -21,8 +21,9 @@ import { DocumentActions, DocumentTrashBanner } from './document-actions';
 import { PageContainer } from './page';
 import type { DocumentDetail } from '@oat/services/dto/api-types';
 import { formatDay } from './format';
-import { documentNode } from './tree';
+import { documentNode, titleOf } from './tree';
 import { useWorkspaceHost } from './host';
+import { useShellData } from './shell-data';
 import { type SaveState, type SaveDocument, useAutosave } from './use-autosave';
 
 type WorkspaceAudience = { name: string };
@@ -41,7 +42,10 @@ export type PageEditorProps = {
   onSaved?: (doc: DocumentDetail, patch: { title?: string; contentJson?: JSONContent }) => void;
 };
 
-function usePageEditorState({ document: doc, workspace, save, onSaved }: PageEditorProps) {
+function usePageEditorState(
+  { document: doc, workspace, save, onSaved }: PageEditorProps,
+  accountId: string,
+) {
   const host = useWorkspaceHost();
   const [title, setTitle] = useState(doc.title);
   // The editor's content: as loaded, then replaced when an enhancement lands (4.4).
@@ -54,10 +58,15 @@ function usePageEditorState({ document: doc, workspace, save, onSaved }: PageEdi
   const [autoFocusTitle] = useState(() => editable && !doc.title && isEmptyDoc(doc.contentJson));
 
   const autosave = useAutosave({
+    accountId,
     id: doc.id,
     version: doc.version,
-    initial: { title: doc.title, contentJson: doc.contentJson },
+    initial: doc,
     enabled: editable,
+    onRestore: (patch) => {
+      if (patch.title !== undefined) setTitle(patch.title);
+      if (patch.contentJson !== undefined) setContent(patch.contentJson);
+    },
     save,
     onSaved: (saved, patch) => {
       setUpdatedAt(saved.updatedAt);
@@ -102,8 +111,23 @@ export function usePageEditor() {
   return editor;
 }
 
-export function PageEditor({ children, ...props }: PageEditorProps) {
-  const editor = usePageEditorState(props);
+export function PageEditor(props: PageEditorProps) {
+  const { user } = useShellData();
+  return (
+    <PageEditorSession
+      key={JSON.stringify([user.id, props.document.id])}
+      {...props}
+      accountId={user.id}
+    />
+  );
+}
+
+function PageEditorSession({
+  children,
+  accountId,
+  ...props
+}: PageEditorProps & { accountId: string }) {
+  const editor = usePageEditorState(props, accountId);
   return <PageEditorContext value={editor}>{children ?? <PageEditorSurface />}</PageEditorContext>;
 }
 
@@ -144,7 +168,8 @@ export function PageEditorSurface({
   } = usePageEditor();
   const isMeeting = doc.kind === 'meeting';
   const node = documentNode(doc);
-  const canType = editable && !autosave.conflict;
+  const canType = editable && !autosave.conflict && !autosave.recoveringConflict;
+  const shownTitle = autosave.conflict?.local.title ?? title;
 
   return (
     <PageContainer className="gap-6">
@@ -167,29 +192,32 @@ export function PageEditorSurface({
         </Actions>
       )}
       <header className="flex flex-col gap-3">
-        <textarea
-          aria-label="Title"
-          data-testid="document-title"
-          value={autosave.conflict?.local.title ?? title}
-          readOnly={!canType}
-          placeholder="Untitled"
-          rows={1}
-          maxLength={200}
-          autoFocus={autoFocusTitle}
-          className="w-full resize-none bg-transparent text-heading-32 text-gray-1000 caret-gray-1000 [field-sizing:content] outline-none placeholder:text-gray-700"
-          onChange={(event) => {
-            if (!canType) return;
-            const next = event.target.value.replace(/\n/g, ' ');
-            setTitle(next);
-            autosave.queue({ title: next });
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              editorRef.current?.commands.focus('start');
-            }
-          }}
-        />
+        {/* Named like the sidebar and tab title: an empty field still gives the page a heading. */}
+        <h1 aria-label={titleOf({ title: shownTitle, kind: doc.kind })}>
+          <textarea
+            aria-label="Title"
+            data-testid="document-title"
+            value={shownTitle}
+            readOnly={!canType}
+            placeholder="Untitled"
+            rows={1}
+            maxLength={200}
+            autoFocus={autoFocusTitle}
+            className="block w-full resize-none bg-transparent text-heading-32 text-gray-1000 caret-gray-1000 [field-sizing:content] outline-none placeholder:text-gray-700"
+            onChange={(event) => {
+              if (!canType) return;
+              const next = event.target.value.replace(/\n/g, ' ');
+              setTitle(next);
+              autosave.queue({ title: next });
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                editorRef.current?.commands.focus('start');
+              }
+            }}
+          />
+        </h1>
         {isMeeting ? (
           // A meeting brings its own header row (`MeetingMetaRow`): access, time, people in one style.
           meta

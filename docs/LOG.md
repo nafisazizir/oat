@@ -470,6 +470,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   original-notes toast timeout on main, despite the note being restored. History success
   messages now get fresh toast IDs so an exiting toast cannot remove the next confirmation.
   Chromium checks active success messages and still verifies restored content and persistence.
+- 2026-12-05 · [Bound the web shell payload](tasks/bound-shell-payload.md) · Paged the sidebar
+  and Home, and deferred Trash until it opens. At 404 live and 400 trashed notes, decoded HTML
+  fell from 2.32 MB to 309 KB on Home and from 1.91 MB to 272 KB on Settings.
 - 2026-12-05 · First-run Home actions · An empty Home shows New note as its primary action while the
   sidebar is out of sight (phones, collapsed sidebar), with a lighter Connect calendar link under it
   until a calendar is connected. Unit and web E2E tests cover both; 320, 390 and 1440px screenshots in
@@ -477,6 +480,13 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Desktop packaging](tasks/9.1-desktop-packaging.md) · The Linux packaging smoke
   test launched the app from its ASAR and verified the configured origin. macOS artifacts are
   verified by the Desktop installer workflow; signing, notarization and auto-update remain deferred.
+- 2026-12-05 · [Failed-save drafts](tasks/3.3-documents.md#follow-up-failed-save-drafts) ·
+  Retain unsaved title and body by account and document. Web workspace navigation tries saving and
+  asks before leaving if it still cannot save; reopening restores the draft and retries.
+  Review follow-up: preserve independent fields edited in separate tabs, retire conflict toasts
+  when their editor closes, and confirm before creating a note or switching workspaces.
+  Recovery matches stored fields independently, so a concurrent title save cannot prevent
+  explicit body discard, and another open editor cannot retry that discarded body.
 - 2026-12-05 · [Tasks fetch failures](tasks/tasks-fetch-error.md) · Reproduced the silent 503
   in the web app. The shared Tasks view now scopes its last successful result to the same query and
   shows a recoverable alert independently of retained rows.
@@ -486,3 +496,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Web production configuration](tasks/web-prod-config.md) · Production startup
   validates provider settings, and the web app sends a site-wide security policy. Verified
   exit 1 with missing config and a 200 response with all configured headers in a mock-free setup.
+- 2026-12-05 · [Hosted integration and web E2E gates](tasks/ci-full-test-gates.md) · Kept the fast jobs
+  and added migration/integration and two web Playwright shards, each backed by the test Compose stack.
+  Hosted verification is tracked in the task file.
+- 2026-12-05 · [Dock Stop](tasks/dock-stop.md) · A recording note with the transcript closed showed
+  only the waveform and Pause, so Stop was absent from the page. Web and desktop now show Stop in the
+  dock group while the transcript is closed; the open transcript still keeps Stop in its footer.

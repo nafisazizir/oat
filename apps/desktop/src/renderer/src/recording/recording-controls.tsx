@@ -233,6 +233,9 @@ export function RecordingBar({
   const status = snapshot?.status ?? 'idle';
   const active = isActive(status);
   const stopAction = status === 'starting' ? cancelStart : action;
+  // With a transcript, Stop lives in its open footer; while it is closed, an active recording keeps Stop in the dock.
+  const stopInFooter = hasTranscript && !!stopContainer;
+  const stopInDock = !hasTranscript || (!stopInFooter && active);
   const error = status === 'starting' ? cancelStart.error : action.error;
   const startLabel = meetingId && recorded ? 'Continue recording' : 'Start recording';
   const pendingLabel = status === 'starting' ? 'Starting…' : 'Saving…';
@@ -244,11 +247,14 @@ export function RecordingBar({
   const stop = (active || status === 'error') && (
     <RecordingButton
       label={status === 'error' ? 'Dismiss' : 'Stop recording'}
-      size={hasTranscript ? 'icon-sm' : 'icon-lg'}
+      size={stopInFooter ? 'icon-sm' : 'icon-lg'}
       disabled={cancelStart.pending || (status !== 'starting' && action.pending)}
       onClick={() => void stopAction.run(() => call('recording:stop'))}
     >
-      <IconPlayerStopFilled aria-hidden />
+      <IconPlayerStopFilled
+        aria-hidden
+        className={status === 'error' ? undefined : 'text-red-700'}
+      />
     </RecordingButton>
   );
 
@@ -287,7 +293,7 @@ export function RecordingBar({
           <span className="sr-only">{pendingLabel}</span>
         </ButtonGroupText>
       )}
-      {!hasTranscript && stop}
+      {stopInDock && stop}
     </>
   );
   const inputSelect = options &&
@@ -351,8 +357,7 @@ export function RecordingBar({
       data-status={status}
     >
       {controls}
-      {hasTranscript &&
-        stopContainer &&
+      {stopInFooter &&
         createPortal(
           <>
             {inputSelect}

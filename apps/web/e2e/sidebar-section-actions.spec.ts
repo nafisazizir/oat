@@ -12,22 +12,25 @@ test.describe('touch sidebar', () => {
     expect(await page.evaluate(() => matchMedia('(hover: none)').matches)).toBe(true);
     await page.getByTestId('sidebar-trigger').tap();
     const sidebar = page.getByRole('dialog', { name: 'Sidebar' });
-    const addPrivate = sidebar.getByRole('button', { name: 'Add to Private' });
-    const addShared = sidebar.getByRole('button', { name: 'Add to Shared' });
+    const addActions = ['Add to Private', 'Add to Shared'].map((name) => ({
+      trigger: sidebar.getByRole('button', { name, exact: true }),
+      menu: page.getByRole('menu', { name, exact: true }),
+    }));
     const newChat = sidebar.getByRole('link', { name: 'New chat' });
 
     if (process.env.E2E_SIDEBAR_SCREENSHOTS) {
       await sidebar.screenshot({ path: testInfo.outputPath('touch-sidebar.png'), scale: 'css' });
     }
-    for (const action of [addPrivate, addShared, newChat]) {
+    for (const action of [...addActions.map(({ trigger }) => trigger), newChat]) {
       await expect(action).toHaveCSS('opacity', '1');
     }
-    for (const add of [addPrivate, addShared]) {
-      await add.tap();
-      await expect(page.getByRole('menuitem', { name: 'New page', exact: true })).toBeVisible();
-      await expect(page.getByRole('menuitem', { name: 'New folder', exact: true })).toBeVisible();
+    for (const { trigger, menu } of addActions) {
+      await trigger.tap();
+      await expect(menu.getByRole('menuitem', { name: 'New page', exact: true })).toBeVisible();
+      await expect(menu.getByRole('menuitem', { name: 'New folder', exact: true })).toBeVisible();
       await page.keyboard.press('Escape');
-      await expect(add).toHaveAttribute('aria-expanded', 'false');
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      await expect(menu).toBeHidden();
     }
     await newChat.tap();
     await expect(page).toHaveURL(/\/assistant$/);

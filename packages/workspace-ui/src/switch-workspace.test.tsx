@@ -15,12 +15,28 @@ afterEach(() => {
 });
 
 const emptyDoc = { type: 'doc', content: [{ type: 'paragraph' }] };
+const initial = {
+  id: 'doc-1',
+  workspaceId: 'w-1',
+  folderId: null,
+  title: 'Initial',
+  contentJson: emptyDoc,
+  kind: 'page',
+  visibility: 'private',
+  ownerId: 'u-1',
+  version: 1,
+  deletedAt: null,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  access: { edit: true, delete: true },
+} satisfies Parameters<typeof useAutosave>[0]['initial'];
 
 function DraftHarness({ save }: { save: SaveDocument }) {
   const autosave = useAutosave({
+    accountId: initial.ownerId,
     id: 'doc-1',
     version: 1,
-    initial: { title: 'Initial', contentJson: emptyDoc },
+    initial,
     enabled: true,
     save,
   });
@@ -120,5 +136,40 @@ describe('switchWorkspace draft protection', () => {
     expect(toast.error).toHaveBeenCalledWith(
       'Your latest edits aren’t saved yet. Save or reload before switching workspaces.',
     );
+  });
+
+  it('asks before changing workspaces on the web when autosave fails', async () => {
+    const save = vi.fn<SaveDocument>().mockRejectedValue(new Error('Network unavailable'));
+    const confirm = vi
+      .spyOn(window, 'confirm')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    const host = makeHost({
+      registerNavigationGuard: () => () => {},
+      confirmNavigation: vi.fn(async () => true),
+      switchWorkspace: vi.fn(async () => {}),
+    });
+    const showWorkspace = vi.fn();
+    try {
+      render(
+        <WorkspaceHost value={host}>
+          <DraftHarness save={save} />
+        </WorkspaceHost>,
+      );
+      act(() => screen.getByRole('button', { name: 'Edit draft' }).click());
+      const attempt = () => switchWorkspace(host, 'w-2', { onBeforeSwitch: showWorkspace });
+      expect(await act(attempt)).toBe(false);
+      expect(showWorkspace).not.toHaveBeenCalled();
+      expect(host.switchWorkspace).not.toHaveBeenCalled();
+      expect(host.navigate).not.toHaveBeenCalled();
+
+      expect(await act(attempt)).toBe(true);
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(showWorkspace).toHaveBeenCalledOnce();
+      expect(host.switchWorkspace).toHaveBeenCalledWith('w-2');
+      expect(host.navigate).toHaveBeenCalledWith({ view: 'home' }, { confirmed: true });
+    } finally {
+      confirm.mockRestore();
+    }
   });
 });

@@ -1,6 +1,7 @@
 'use client';
 
 import { cn } from '@oat/ui';
+import { Button } from '@oat/ui/components/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -54,6 +55,7 @@ import {
 import { isPendingId } from './optimistic-tree';
 import { useShellData } from './shell-data';
 import { useTreeActions } from './tree-actions';
+import { useTreePagination } from './tree-pagination';
 
 /** Drag payload type: the dragged node's id. */
 const DRAG_TYPE = 'application/x-oat-node';
@@ -85,6 +87,7 @@ function useDrop(onDrop: (draggedId: string) => void, enabled: boolean) {
 }
 
 type Row = { node: DocumentNode; depth: number; hasChildren: boolean; open: boolean };
+type VisibleRow = Row | { parentId: string; depth: number };
 
 /** Depth-first list of the visible rows (children of collapsed folders are skipped). */
 function visibleRows(
@@ -92,16 +95,25 @@ function visibleRows(
   roots: readonly DocumentNode[],
   collapsed: ReadonlySet<string>,
   activeAncestors: ReadonlySet<string>,
-): Row[] {
-  const rows: Row[] = [];
+  canLoad: (id: string) => boolean,
+  expanded: ReadonlySet<string>,
+): VisibleRow[] {
+  const rows: VisibleRow[] = [];
   const seen = new Set<string>();
   const visit = (node: DocumentNode, depth: number) => {
     if (seen.has(node.id)) return;
     seen.add(node.id);
     const children = node.kind === 'folder' ? childrenOf(documents, node.id) : [];
-    const open = children.length > 0 && (!collapsed.has(node.id) || activeAncestors.has(node.id));
-    rows.push({ node, depth, hasChildren: children.length > 0, open });
-    if (open) for (const child of children) visit(child, depth + 1);
+    const hasChildren = node.kind === 'folder' && (children.length > 0 || canLoad(node.id));
+    const open =
+      hasChildren &&
+      (activeAncestors.has(node.id) ||
+        (!collapsed.has(node.id) && (children.length > 0 || expanded.has(node.id))));
+    rows.push({ node, depth, hasChildren, open });
+    if (open) {
+      for (const child of children) visit(child, depth + 1);
+      if (canLoad(node.id)) rows.push({ parentId: node.id, depth: depth + 1 });
+    }
   };
   for (const root of roots) visit(root, 0);
   return rows;
@@ -131,22 +143,51 @@ export function TreeSection({ area }: { area: Area }) {
   const pathname = hrefOf(host.route).split('?')[0]!;
   const { documents, user } = useShellData();
   const actions = useTreeActions();
+  const pagination = useTreePagination();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [open, setOpen] = useState(true);
   const { state, isMobile } = useSidebar();
   const iconOnly = state === 'collapsed' && !isMobile;
   const { label } = SECTION_INFO[area];
   // Only this section's items: a shared folder never lists my private page (it is under Private).
   const { items, roots } = sectionOf(documents, area, user.id);
-  const rows = visibleRows(items, roots, collapsed, activeAncestorsOf(items, pathname));
+  const canLoad = (id: string) => pagination != null && pagination.nextOffset(area, id) !== null;
+  const rows = visibleRows(
+    items,
+    roots,
+    collapsed,
+    activeAncestorsOf(items, pathname),
+    canLoad,
+    expanded,
+  );
 
-  const toggle = (id: string) =>
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const toggle = (row: Row) => {
+    const id = row.node.id;
+    if (row.open) {
+      setCollapsed((prev) => new Set([...prev, id]));
+    } else {
+      setExpanded((prev) => new Set([...prev, id]));
+      setCollapsed((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      if (pagination?.nextOffset(area, id) === 0) {
+        void pagination.loadMore(area, id).catch(() => toast.error('Couldn’t load this folder'));
+      }
+    }
+  };
+
+  const more = (parentId: string | null, depth: number) =>
+    pagination &&
+    pagination.nextOffset(area, parentId) !== null && (
+      <MoreRows
+        key={`more-${parentId ?? area}`}
+        depth={depth}
+        load={() => pagination.loadMore(area, parentId)}
+      />
+    );
 
   const rootDrop = useDrop((id) => {
     const node = findDocument(documents, id);
@@ -220,18 +261,49 @@ export function TreeSection({ area }: { area: Area }) {
       {open && (
         <SidebarGroupContent>
           <SidebarMenu data-testid={area === 'private' ? 'page-tree' : 'shared-tree'}>
-            {rows.map((row) => (
-              <TreeRow
-                key={row.node.id}
-                row={row}
-                active={pathname === `/d/${row.node.id}`}
-                onToggle={() => toggle(row.node.id)}
-              />
-            ))}
+            {rows.map((row) =>
+              'node' in row ? (
+                <TreeRow
+                  key={row.node.id}
+                  row={row}
+                  active={pathname === `/d/${row.node.id}`}
+                  onToggle={() => toggle(row)}
+                />
+              ) : (
+                more(row.parentId, row.depth)
+              ),
+            )}
+            {more(null, 0)}
           </SidebarMenu>
         </SidebarGroupContent>
       )}
     </SidebarGroup>
+  );
+}
+
+function MoreRows({ depth, load }: { depth: number; load: () => Promise<void> }) {
+  const [pending, setPending] = useState(false);
+  return (
+    <SidebarMenuItem>
+      <Button
+        variant="outline"
+        disabled={pending}
+        style={{ marginInlineStart: `calc(${depth} * 0.875rem)` }}
+        onClick={async () => {
+          setPending(true);
+          try {
+            await load();
+          } catch {
+            toast.error('Couldn’t load more items');
+          } finally {
+            setPending(false);
+          }
+        }}
+      >
+        {pending && <Spinner data-icon="inline-start" />}
+        Load more
+      </Button>
+    </SidebarMenuItem>
   );
 }
 
