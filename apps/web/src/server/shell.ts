@@ -15,14 +15,19 @@ import {
   listDocumentPage,
   listSidebarPage,
 } from '@oat/services/document-pages';
+import { listFolderPage } from '@oat/services/folder-pages';
 import { eq } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { cache } from 'react';
 
-import type { DocumentDetail, DocumentSummary, FolderSummary } from '@/lib/api-types';
+import type {
+  DocumentDetail,
+  DocumentSummary,
+  FolderContentsPage,
+  FolderSummary,
+} from '@/lib/api-types';
 import { type DeepLinkFocus, wantsTranscript } from '@/lib/transcript';
 import {
-  childrenOf,
   type Area,
   displayName,
   documentNode,
@@ -39,8 +44,7 @@ import type { Actor } from './actor';
 import { ApiError } from './api/errors';
 import { findCalendarEventByKey } from './calendar';
 import { getDb } from './db';
-import { getDocument, listDocuments, listRecentDocuments } from './documents';
-import { listFolders, readableFolder, toFolderSummary } from './folders';
+import { getDocument, listRecentDocuments } from './documents';
 import { loadMeetingInfo } from './meeting';
 import { requireSession } from './session';
 import { loadTranscript } from './transcript';
@@ -176,7 +180,7 @@ export async function loadHomeNotes(page: number) {
 
 export type DocumentPageData =
   | { type: 'document'; document: DocumentDetail }
-  | { type: 'folder'; folder: FolderSummary; children: DocumentNode[] };
+  | { type: 'folder'; folder: FolderSummary; contents: FolderContentsPage };
 
 const isNotFound = (error: unknown) => error instanceof ApiError && error.status === 404;
 
@@ -192,15 +196,11 @@ export const loadDocumentPage = cache(async (id: string): Promise<DocumentPageDa
     if (!isNotFound(error)) throw error;
   }
   try {
-    const folder = await readableFolder(db, actor, id);
-    const [folders, docs] = await Promise.all([
-      listFolders(db, actor, folder.workspaceId, { parentId: folder.id }),
-      listDocuments(db, actor, folder.workspaceId, { folderId: folder.id }),
-    ]);
+    const { folder, folders, documents, nextCursor } = await listFolderPage(db, actor, id, null);
     return {
       type: 'folder',
-      folder: toFolderSummary(actor, folder),
-      children: childrenOf([...folders.map(folderNode), ...docs.map(documentNode)], folder.id),
+      folder,
+      contents: { nodes: [...folders.map(folderNode), ...documents.map(documentNode)], nextCursor },
     };
   } catch (error) {
     if (!isNotFound(error)) throw error;

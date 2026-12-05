@@ -69,6 +69,19 @@ it('passes empty list payloads through without validation', async () => {
   expect(await client.documents.list({ workspaceId: 'w', trash: false })).toEqual([]);
 });
 
+it('requests folder children with an encoded folder ID and continuation cursor', async () => {
+  const { client, transport } = mock();
+  const signal = new AbortController().signal;
+  const cursor = '["document","2026-01-01T00:00:00.000000Z","note"]';
+  await client.folders.children('folder/1', cursor, { signal });
+  expect(transport).toHaveBeenCalledWith({
+    method: 'GET',
+    path: '/api/folders/folder%2F1/children',
+    query: { cursor },
+    signal,
+  });
+});
+
 it('requests a Trash page with its cursor and cancellation signal', async () => {
   const { client, transport } = mock();
   const signal = new AbortController().signal;

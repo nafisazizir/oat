@@ -1,9 +1,11 @@
 import { DocumentKindSchema, DocumentVisibilitySchema, FolderVisibilitySchema } from '@oat/core';
 import { z } from 'zod';
 import { listSidebarNodesById, listSidebarPage } from '@oat/services/document-pages';
+import { listFolderPage } from '@oat/services/folder-pages';
 import {
   SIDEBAR_ID_BATCH_SIZE,
   TRASH_LOOKUP_BATCH_SIZE,
+  type FolderContentsPage,
   type SidebarPage,
 } from '@oat/services/dto/api-types';
 import { listTrashPage } from '@oat/services/trash-pages';
@@ -51,6 +53,7 @@ import { type ApiDeps, apiRoute, readJson } from './route';
  *   POST   /api/folders                              create → 201 FolderSummary
  *   PATCH  /api/folders/:id                          { name }
  *   DELETE /api/folders/:id                          delete folder + subfolders, trash their documents
+ *   GET    /api/folders/:id/children                 one page of readable direct children
  *   POST   /api/folders/:id/move                     { parentId, makePrivate? }
  *   GET    /api/workspaces/:id/export                 my own notes in that workspace, as a zip of Markdown
  *                                                    (D-36; 404 unless I am a member)
@@ -264,6 +267,20 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
       DELETE: apiRoute<IdParams>(deps, async ({ db, actor, params }) =>
         deleteFolder(db, actor, params.id),
       ),
+    },
+    folderChildren: {
+      GET: apiRoute<IdParams>(deps, async ({ db, actor, params, url }) => {
+        const { folders, documents, nextCursor } = await listFolderPage(
+          db,
+          actor,
+          params.id,
+          url.searchParams.get('cursor'),
+        );
+        return {
+          nodes: [...folders.map(folderNode), ...documents.map(documentNode)],
+          nextCursor,
+        } satisfies FolderContentsPage;
+      }),
     },
     /** `/api/folders/[id]/move` */
     folderMove: {

@@ -528,3 +528,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   loads 24 rows on open and appends older pages on demand. With 2,000 deleted notes on Linux
   Chromium, median first visible row fell from 1,018 ms to 268 ms. Both Trash actions passed
   against Postgres on the first and second pages; native macOS was not tested.
+- 2026-12-05 · [Page large web folders](tasks/folder-pagination.md) · The 1,000-note folder
+  now mounts 24 rows initially and sends 117,808 rather than 1,882,854 decoded HTML bytes in
+  the local Chromium benchmark. Continuation checks the folder and each child's visibility.

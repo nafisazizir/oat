@@ -11,7 +11,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listDocumentPage } from '@oat/services/document-pages';
 import { loadActor } from '@oat/services/actor';
 
-import type { DocumentDetail, FolderSummary, SidebarPage } from '@/lib/api-types';
+import type {
+  DocumentDetail,
+  FolderContentsPage,
+  FolderSummary,
+  SidebarPage,
+} from '@/lib/api-types';
 
 import { call, createHarness, denies, type Harness, type TestUser } from './test-harness';
 
@@ -87,6 +92,117 @@ async function docIn(
 }
 
 describe('folders', () => {
+  it('pages visible direct children in folder-first order, across ties and deleted cursors', async () => {
+    denies('GET /api/folders/[id]/children');
+    const parent = await folderOf(owner, {
+      workspaceId: team,
+      name: 'Paged',
+      visibility: 'workspace',
+    });
+    const secret = await folderOf(owner, { workspaceId: team, name: 'Secret paged folder' });
+    const createdAt = new Date('2026-01-01T00:00:00Z');
+    const folders = Array.from(
+      { length: 25 },
+      (_, i) => `page-folder-${String(i).padStart(2, '0')}`,
+    );
+    const notes = Array.from({ length: 26 }, (_, i) => `page-note-${String(i).padStart(2, '0')}`);
+    await h.db.insert(folder).values([
+      ...folders.toReversed().map((id) => ({
+        id,
+        name: id,
+        parentId: parent.id,
+        workspaceId: team,
+        ownerId: owner.id,
+        visibility: 'workspace' as const,
+        createdAt,
+      })),
+      {
+        id: 'page-folder-private',
+        name: 'Hidden folder',
+        parentId: parent.id,
+        workspaceId: team,
+        ownerId: owner.id,
+        visibility: 'private',
+        createdAt,
+      },
+    ]);
+    await h.db.insert(document).values([
+      ...notes.toReversed().map((id) => ({
+        id,
+        folderId: parent.id,
+        workspaceId: team,
+        ownerId: owner.id,
+        kind: 'page' as const,
+        visibility: 'workspace' as const,
+        createdAt,
+      })),
+      {
+        id: 'page-note-own',
+        folderId: parent.id,
+        workspaceId: team,
+        ownerId: member.id,
+        kind: 'page',
+        visibility: 'private',
+        createdAt,
+      },
+      {
+        id: 'page-note-private',
+        folderId: parent.id,
+        workspaceId: team,
+        ownerId: owner.id,
+        kind: 'page',
+        visibility: 'private',
+        createdAt,
+      },
+      {
+        id: 'page-note-trashed',
+        folderId: parent.id,
+        workspaceId: team,
+        ownerId: owner.id,
+        kind: 'page',
+        visibility: 'workspace',
+        createdAt,
+        deletedAt: createdAt,
+      },
+      {
+        id: 'page-note-grandchild',
+        folderId: folders[0],
+        workspaceId: team,
+        ownerId: owner.id,
+        kind: 'page',
+        visibility: 'workspace',
+        createdAt,
+      },
+    ]);
+    const read = (as: TestUser | null, id: string, cursor: string | null = null) =>
+      call<FolderContentsPage>(
+        h.api.folderChildren.GET,
+        'GET',
+        `/api/folders/${id}/children${cursor === null ? '' : `?cursor=${encodeURIComponent(cursor)}`}`,
+        { as, params: { id } },
+      );
+    const first = await read(member, parent.id);
+    expect(first.status).toBe(200);
+    expect(first.body.nodes.map(({ id }) => id)).toEqual(folders.slice(0, 24));
+    expect(first.body.nextCursor).not.toBeNull();
+    // A cursor keeps its place even if the boundary item is deleted before the next request.
+    await h.db.delete(folder).where(eq(folder.id, folders[23]!));
+    const second = await read(member, parent.id, first.body.nextCursor);
+    expect(second.body.nodes.map(({ id }) => id)).toEqual([folders[24], ...notes.slice(0, 23)]);
+    expect(second.body.nextCursor).not.toBeNull();
+    const last = await read(member, parent.id, second.body.nextCursor);
+    expect(last.body.nodes.map(({ id }) => id)).toEqual([...notes.slice(23), 'page-note-own']);
+    expect(last.body.nextCursor).toBeNull();
+
+    expect((await read(member, folders[0]!)).body.nodes.map(({ id }) => id)).toEqual([
+      'page-note-grandchild',
+    ]);
+    expect((await read(member, secret.id, first.body.nextCursor)).status).toBe(404);
+    expect((await read(outsider, parent.id)).status).toBe(404);
+    expect((await read(null, parent.id)).status).toBe(401);
+    expect((await read(member, parent.id, 'invalid')).status).toBe(400);
+  });
+
   it('paginates the sidebar without showing private or trashed documents', async () => {
     denies('GET /api/sidebar');
     const ws = await h.teamWorkspace(owner, [[member, 'member']]);
