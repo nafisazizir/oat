@@ -51,10 +51,16 @@ const workspace: WorkspaceSettings = {
 
 function show(
   active: SettingsSectionId,
-  options: { canLeave?: boolean; recordingActive?: boolean; profileLoadError?: string } = {},
+  options: {
+    canLeave?: boolean;
+    recordingActive?: boolean;
+    profileLoadError?: string;
+    inviteError?: string;
+  } = {},
 ) {
   let settings = { ...workspace, canLeave: options.canLeave ?? workspace.canLeave };
   let profileLoadError = options.profileLoadError;
+  let inviteError = options.inviteError;
   const transport = vi.fn(async ({ path, method, body }: OatRequest) => {
     let result: unknown;
     switch (path) {
@@ -86,6 +92,17 @@ function show(
           settings = { ...settings, workspace: { ...settings.workspace, ...(body as object) } };
           result = { ok: true };
         } else result = settings;
+        break;
+      case '/api/workspaces/team/invites':
+        if (method === 'POST' && inviteError) {
+          const message = inviteError;
+          inviteError = undefined;
+          return {
+            status: 400,
+            json: async () => ({ error: { code: 'invalid_request', message } }),
+          };
+        }
+        result = { ok: true };
         break;
       default:
         throw new Error('Unexpected request: ' + path);
@@ -213,6 +230,54 @@ it('shows the viewer’s membership and management controls from the API', async
   show('members');
   expect((await screen.findByTestId('member-row')).textContent).toContain('Ada');
   expect(screen.getByRole('button', { name: 'Invite people' })).toBeTruthy();
+});
+
+it('resets the invite role and error when closing via Cancel, Escape, or after sending', async () => {
+  show('members', { inviteError: 'Already a member' });
+  const inviteButton = await screen.findByRole('button', { name: 'Invite people' });
+
+  const openAndPickAdmin = async () => {
+    await userEvent.click(inviteButton);
+    const dialog = await screen.findByTestId('invite-dialog');
+    const roleTrigger = screen.getByRole('combobox', { name: 'Role' });
+    expect(roleTrigger.textContent).toBe('Member');
+    await userEvent.click(roleTrigger);
+    await userEvent.click(await screen.findByRole('option', { name: 'Admin' }));
+    expect(roleTrigger.textContent).toBe('Admin');
+    return dialog;
+  };
+
+  // 1. Footer Cancel after picking Admin and seeing a server error
+  await openAndPickAdmin();
+  await userEvent.type(screen.getByLabelText('Email'), 'bob@example.test');
+  await userEvent.click(screen.getByRole('button', { name: 'Send invite' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('Already a member');
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByTestId('invite-dialog')).toBeNull());
+
+  // Reopening should start fresh at Member with no lingering error
+  await userEvent.click(inviteButton);
+  await screen.findByTestId('invite-dialog');
+  expect(screen.getByRole('combobox', { name: 'Role' }).textContent).toBe('Member');
+  expect(screen.queryByRole('alert')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByTestId('invite-dialog')).toBeNull());
+
+  // 2. Escape after picking Admin
+  await openAndPickAdmin();
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByTestId('invite-dialog')).toBeNull());
+
+  // 3. Successful submission after picking Admin
+  await openAndPickAdmin();
+  await userEvent.type(screen.getByLabelText('Email'), 'carol@example.test');
+  await userEvent.click(screen.getByRole('button', { name: 'Send invite' }));
+  await waitFor(() => expect(screen.queryByTestId('invite-dialog')).toBeNull());
+
+  // Reopening after success should also start fresh at Member
+  await userEvent.click(inviteButton);
+  await screen.findByTestId('invite-dialog');
+  expect(screen.getByRole('combobox', { name: 'Role' }).textContent).toBe('Member');
 });
 
 it.each([false, true])(

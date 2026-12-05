@@ -51,17 +51,16 @@ export function InviteDialog({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
+  const handleOpenChange = (next: boolean) => {
+    if (!next) {
+      setError(null);
+      setRole(defaultRole);
+    }
+    onOpenChange(next);
+  };
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) {
-          setError(null);
-          setRole(defaultRole);
-        }
-        onOpenChange(next);
-      }}
-    >
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent data-testid="invite-dialog" className="sm:max-w-[22.5rem]">
         <form
           className="contents"
@@ -76,8 +75,7 @@ export function InviteDialog({
                 setError(result.error);
                 return;
               }
-              setError(null);
-              onOpenChange(false);
+              handleOpenChange(false);
               toast.success(`Invite sent to ${email.trim()}`);
             });
           }}
@@ -136,7 +134,7 @@ export function InviteDialog({
             </Field>
           </FieldGroup>
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="ghost" onClick={() => handleOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={pending}>
