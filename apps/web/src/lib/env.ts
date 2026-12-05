@@ -89,7 +89,10 @@ function productionIssues(source: Record<string, string | undefined>): string[] 
 
   const appUrl = url.safeParse(source.BETTER_AUTH_URL);
   if (source.OAT_LOCAL_MOCKS?.trim() === '1') {
-    if (appUrl.success && isLoopbackUrl(appUrl.data)) return problems;
+    if (appUrl.success && isLoopbackUrl(appUrl.data)) {
+      if (!source.MOCKS_URL?.trim()) problems.push('  MOCKS_URL: required with OAT_LOCAL_MOCKS=1');
+      return problems;
+    }
     problems.push('  OAT_LOCAL_MOCKS: only allowed with a loopback BETTER_AUTH_URL');
   }
   if (source.MOCKS_URL?.trim()) problems.push('  MOCKS_URL: unset for production');

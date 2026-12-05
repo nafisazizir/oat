@@ -284,7 +284,7 @@ an AI backend (AI Gateway key, Vercel OIDC, or an explicit OpenAI-compatible `AI
 Leave `MOCKS_URL` unset, and either omit Notion or supply both OAuth credentials. Production config is
 checked at startup, without connecting to providers; the standalone image can be built without secrets.
 The local Compose app and production-build Playwright tests explicitly opt into mocks
-(`OAT_LOCAL_MOCKS=1`, accepted only with a loopback `BETTER_AUTH_URL`).
+(`OAT_LOCAL_MOCKS=1`, accepted only with a loopback `BETTER_AUTH_URL` and an explicit `MOCKS_URL`).
 If you override the browser-facing Deepgram websocket or Notion API origin, set
 `DEEPGRAM_BASE_URL` or `NOTION_BASE_URL` at build time too so the Content Security Policy allows it.
 

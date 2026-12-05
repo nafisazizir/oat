@@ -80,6 +80,12 @@ describe('parseEnv', () => {
     );
   });
 
+  it.each([undefined, ' '])('requires MOCKS_URL in production mock mode (%s)', (MOCKS_URL) => {
+    expect(() =>
+      parseEnv({ ...example, NODE_ENV: 'production', OAT_LOCAL_MOCKS: '1', MOCKS_URL }),
+    ).toThrow('MOCKS_URL: required with OAT_LOCAL_MOCKS=1');
+  });
+
   it('requires both credentials when the optional Notion provider is configured', () => {
     expect(() => parseEnv({ ...production, NOTION_OAUTH_CLIENT_ID: 'id' })).toThrow(
       /NOTION_OAUTH_CLIENT_SECRET/,
