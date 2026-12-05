@@ -51,6 +51,20 @@ async function expectOrder(page: Page, order: string[]) {
 
 const row = (page: Page, i: number): Locator => page.getByTestId('template-section').nth(i);
 
+test('the templates gallery fits narrow phone viewports', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/templates');
+  await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible();
+  await expect(page.getByTestId('template-card').first()).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect.soft(scrollWidth, `document width at ${width}px`).toBeLessThanOrEqual(width);
+  }
+});
+
 test('create a custom template from a built-in, reorder sections and save', async ({ page }) => {
   await page.goto('/templates');
   await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible();
