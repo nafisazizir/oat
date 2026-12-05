@@ -164,6 +164,7 @@ test('start from scratch, then delete', async ({ page }) => {
   await page.getByRole('button', { name: 'Create template' }).click();
   await page.waitForURL(/\/templates\/[0-9a-f-]{36}$/);
   await expect(page.getByRole('textbox', { name: 'Template name' })).toHaveValue('Design crit');
+  await page.getByRole('textbox', { name: 'Template name' }).fill('Unsaved design crit');
 
   await page.getByRole('button', { name: 'Template actions' }).click();
   await page.getByRole('menuitem', { name: 'Delete template' }).click();
@@ -217,6 +218,59 @@ test('edits made while creating a template carry over as unsaved changes', async
   await page.reload();
   await expect(name).toHaveValue('Release review — final');
   await expectOrder(page, ['Summary', 'Decisions']);
+});
+
+test('the Templates breadcrumb asks before leaving an edited template', async ({ page }) => {
+  await page.goto('/templates/new');
+  const name = page.getByRole('textbox', { name: 'Template name' });
+  await name.fill('Planning template');
+  await headings(page).first().fill('Agenda');
+  await page.getByRole('button', { name: 'Create template' }).click();
+  await expect(page).toHaveURL(/\/templates\/[0-9a-f-]{36}$/);
+  const templateUrl = page.url();
+  const breadcrumb = page.getByRole('main').getByRole('link', { name: 'Templates', exact: true });
+
+  await name.fill('Unsaved planning template');
+  await expect(page.getByTestId('save-status')).toHaveText('Unsaved changes');
+
+  const dialogs: string[] = [];
+  page.once('dialog', async (dialog) => {
+    dialogs.push(dialog.message());
+    await dialog.dismiss();
+  });
+  await breadcrumb.click();
+  expect(dialogs).toEqual(['You have unsaved template changes. Discard them and leave?']);
+  await expect(page).toHaveURL(templateUrl);
+  await expect(name).toHaveValue('Unsaved planning template');
+  await expect(page.getByTestId('save-status')).toHaveText('Unsaved changes');
+
+  page.once('dialog', (dialog) => dialog.accept());
+  await breadcrumb.click();
+  await expect(page).toHaveURL(/\/templates$/);
+  await page.getByTestId('template-card').filter({ hasText: 'Planning template' }).click();
+  await expect(name).toHaveValue('Planning template');
+  await expect(page.getByTestId('save-status')).toHaveText('All changes saved');
+
+  // Explicit Discard clears the guard; a clean template can leave without a prompt.
+  await name.fill('Another draft');
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(name).toHaveValue('Planning template');
+  page.on('dialog', async (dialog) => {
+    dialogs.push(dialog.message());
+    await dialog.dismiss();
+  });
+  await breadcrumb.click();
+  await expect(page).toHaveURL(/\/templates$/);
+  expect(dialogs).toHaveLength(1);
+
+  // Confirming Duplicate is enough to leave the dirty original.
+  await page.getByTestId('template-card').filter({ hasText: 'Planning template' }).click();
+  await name.fill('Draft not included in copy');
+  await page.getByRole('button', { name: 'Template actions' }).click();
+  await page.getByRole('menuitem', { name: 'Duplicate' }).click();
+  await page.getByRole('button', { name: 'Duplicate saved version' }).click();
+  await expect(name).toHaveValue('Planning template (copy)');
+  expect(dialogs).toHaveLength(1);
 });
 
 test('a stale template save keeps the newer version and the unsaved draft', async ({

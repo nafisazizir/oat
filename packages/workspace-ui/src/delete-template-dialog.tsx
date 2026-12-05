@@ -50,7 +50,7 @@ export function DeleteTemplateDialog({
                   await host.client.templates.delete(templateId);
                   onOpenChange(false);
                   toast.success(`Deleted ${name}`);
-                  host.navigate({ view: 'templates' });
+                  host.navigate({ view: 'templates' }, { confirmed: true });
                   host.refresh();
                 } catch (error) {
                   toast.error((error as Error).message);

@@ -185,7 +185,9 @@ describe('TemplateView and mutations', () => {
       { wrapper: Wrapper },
     );
     await userEvent.setup().click(screen.getByRole('button', { name: 'Delete template' }));
-    await waitFor(() => expect(host.navigate).toHaveBeenCalledWith({ view: 'templates' }));
+    await waitFor(() =>
+      expect(host.navigate).toHaveBeenCalledWith({ view: 'templates' }, { confirmed: true }),
+    );
     expect(remove).toHaveBeenCalledWith('custom');
     expect(close).toHaveBeenCalledWith(false);
     expect(host.refresh).toHaveBeenCalled();
