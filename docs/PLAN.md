@@ -2,6 +2,8 @@
 
 - [x] Web production startup config and site-wide security headers. [task](tasks/web-prod-config.md)
 
+- [ ] Settings load failure copy and retry. [task](tasks/settings-load-error.md)
+
 - [ ] Launch scout Finding 4: Tasks fetch failures must show an error and retry without carrying
   across results from other queries. [task](tasks/tasks-fetch-error.md)
 

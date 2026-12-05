@@ -479,3 +479,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Web production configuration](tasks/web-prod-config.md) · Production startup
   validates provider settings, and the web app sends a site-wide security policy. Verified
   exit 1 with missing config and a 200 response with all configured headers in a mock-free setup.
+- 2026-12-05 · [Settings load failure copy](tasks/settings-load-error.md) · Reproduced raw 503
+  copy in Settings Profile. The shared alert now explains the failed load in plain language;
+  Chromium verified that Try again loads the form once the request recovers.
