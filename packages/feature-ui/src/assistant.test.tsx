@@ -162,6 +162,11 @@ function stream() {
     text(delta: string) {
       push({ type: 'text-delta', id: 'text-1', delta });
     },
+    fail() {
+      push({ type: 'error', errorText: 'The answer stream failed.' });
+      closed = true;
+      controller.close();
+    },
     finish() {
       push({ type: 'text-end', id: 'text-1' });
       push({ type: 'finish' });
@@ -287,6 +292,9 @@ describe('AssistantChat', () => {
     render(<ChatSession {...sessionProps} scope={{ kind: 'document', documentId: 'd1' }} />, env);
     await send();
     expect(await screen.findByText('Your latest edits aren’t saved yet.')).toBeTruthy();
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask the assistant' }).value,
+    ).toBe('Hello');
     expect(env.transport).not.toHaveBeenCalled();
   });
 
@@ -704,6 +712,144 @@ describe('AssistantChat', () => {
 });
 
 describe('ChatSession transport and navigation', () => {
+  it.each(['retry', 'edit'] as const)(
+    'lets the user %s a rejected send without duplicating the question',
+    async (action) => {
+      const question = 'What is the plan?';
+      const expected = action === 'retry' ? question : 'What is the updated plan?';
+      const reply = stream();
+      const env = setup(async (request) =>
+        env.transport.mock.calls.length === 1
+          ? json({ error: { message: 'Service unavailable' } }, 503)
+          : reply.response(request.signal),
+      );
+      render(<ChatSession {...sessionProps} />, env);
+      await send(question);
+      const alert = await screen.findByTestId('chat-error');
+      const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask the assistant' });
+      expect(input.value).toBe(question);
+      if (action === 'retry') {
+        await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+      } else {
+        await send(expected);
+      }
+      await act(async () => {
+        reply.start();
+        reply.text('Here is the plan.');
+        reply.finish();
+      });
+      expect(await screen.findByText('Here is the plan.')).toBeTruthy();
+      expect(screen.getAllByText(expected)).toHaveLength(1);
+      if (action === 'edit') expect(screen.queryByText(question)).toBeNull();
+      expect(input.value).toBe('');
+      expect(screen.queryByTestId('chat-error')).toBeNull();
+      expect(env.transport).toHaveBeenCalledTimes(2);
+      expect(env.transport.mock.calls[1]?.[0].body).toEqual(
+        expect.objectContaining({
+          messages: [expect.objectContaining({ parts: [{ type: 'text', text: expected }] })],
+        }),
+      );
+    },
+  );
+
+  it('keeps the rejected draft when a dock suggestion is also rejected', async () => {
+    const env = setup(async () => json({ error: { message: 'Service unavailable' } }, 503));
+    render(<ChatSession {...sessionProps} layout="dock" />, env);
+    const question = 'What should we do next?';
+    await send(question);
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask the assistant' });
+    await screen.findByRole('button', { name: 'Retry' });
+    expect(input.value).toBe(question);
+    await userEvent.click(screen.getByRole('button', { name: 'Summarize meeting' }));
+    await screen.findByRole('button', { name: 'Retry' });
+    expect(env.transport).toHaveBeenCalledTimes(2);
+    expect(input.value).toBe(question);
+  });
+
+  it.each(['unchanged', 'edited'] as const)(
+    'only clears an unchanged composer when resending an %s dock suggestion',
+    async (draft) => {
+      const reply = stream();
+      const env = setup(async (request) =>
+        env.transport.mock.calls.length === 1
+          ? json({ error: { message: 'Service unavailable' } }, 503)
+          : reply.response(request.signal),
+      );
+      render(<ChatSession {...sessionProps} layout="dock" />, env);
+      const user = userEvent.setup();
+      const suggestion = screen.getByRole('button', { name: 'Summarize meeting' });
+      await user.click(suggestion);
+      await screen.findByRole('button', { name: 'Retry' });
+      const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask the assistant' });
+      expect(input.value).toBe('Summarize my notes');
+      const edit = ' with action items';
+      if (draft === 'edited') await user.type(input, edit);
+      await user.click(suggestion);
+      await act(async () => {
+        reply.start();
+        reply.text('Here is the summary.');
+        reply.finish();
+      });
+      expect(await screen.findByText('Here is the summary.')).toBeTruthy();
+      expect(input.value).toBe(draft === 'edited' ? `Summarize my notes${edit}` : '');
+      expect(screen.getAllByText('Summarize my notes')).toHaveLength(1);
+      expect(env.transport).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('does not offer a resend when the answer stream fails after accepting the question', async () => {
+    const reply = stream();
+    const env = setup(async (request) => reply.response(request.signal));
+    render(<ChatSession {...sessionProps} />, env);
+    await send('What is the plan?');
+    await act(async () => reply.fail());
+    const alert = await screen.findByTestId('chat-error');
+    expect(alert.textContent).toContain('The answer stream failed.');
+    expect(within(alert).queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask the assistant' }).value,
+    ).toBe('');
+    expect(env.transport).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a rejected follow-up when an earlier turn finishes refreshing', async () => {
+    const reply = stream();
+    const history = detail();
+    history.messages.push({
+      id: 'stream-a',
+      role: 'assistant',
+      parts: [{ type: 'text', text: 'Saved answer.' }],
+      createdAt: thread.createdAt,
+    });
+    let finishRefresh!: (response: OatResponse) => void;
+    const pending = new Promise<OatResponse>((resolve) => {
+      finishRefresh = resolve;
+    });
+    const onThreadSaved = vi.fn();
+    let sent = false;
+    const env = setup(async (request) => {
+      if (request.path !== '/api/chat') return pending;
+      if (sent) return json({ error: { message: 'Service unavailable' } }, 503);
+      sent = true;
+      return reply.response(request.signal);
+    });
+    render(<ChatSession {...sessionProps} onThreadSaved={onThreadSaved} />, env);
+    await send();
+    await act(async () => {
+      reply.start({ threadId: 'th1' });
+      reply.text('Saved answer.');
+      reply.finish();
+    });
+    await waitFor(() => expect(env.transport).toHaveBeenCalledTimes(2));
+    const question = 'What is next?';
+    await send(question);
+    await screen.findByRole('button', { name: 'Retry' });
+    await act(async () => finishRefresh(json(history)));
+    expect(onThreadSaved).toHaveBeenCalledWith('th1');
+    expect(within(screen.getByTestId('chat-messages')).getByText(question)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
   it('reuses a new thread id returned through bridge stream headers on the next turn', async () => {
     const listeners = new Map<string, (value: unknown) => void>();
     const invoke = vi.fn(async (channel: string) => {
@@ -968,6 +1114,38 @@ describe('ChatSession transport and navigation', () => {
 });
 
 describe('proposal decisions', () => {
+  it('refreshes an approved proposal without losing a rejected follow-up', async () => {
+    let status: ChatProposal['status'] = 'pending';
+    const env = setup(async (request) => {
+      if (request.path === '/api/chat')
+        return json({ error: { message: 'Service unavailable' } }, 503);
+      if (request.method === 'POST') {
+        status = 'applied';
+        return json({ proposal: { ...proposal, status }, document: { id: 'd1', version: 4 } });
+      }
+      return json(detail(status));
+    });
+    render(
+      <ChatSession
+        {...sessionProps}
+        threadId="th1"
+        initialMessages={messages}
+        initialSources={sources}
+      />,
+      env,
+    );
+    const question = 'What should we do next?';
+    await send(question);
+    await screen.findByRole('button', { name: 'Retry' });
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('proposal-card').getAttribute('data-status')).toBe('applied'),
+    );
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(within(screen.getByTestId('chat-messages')).getByText(question)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
   it.each(['approve', 'reject'] as const)(
     'sends %s and refreshes the persisted proposal',
     async (decision) => {
