@@ -46,7 +46,7 @@ const shell: ShellData = {
   canJoin: false,
 };
 
-function fake(fail = false) {
+function fake(fail = false, shellData = shell) {
   const transport = vi.fn<OatTransport>(async (request) => {
     if (fail)
       return {
@@ -81,7 +81,7 @@ function fake(fail = false) {
   function Wrapper({ children }: { children: React.ReactNode }) {
     return (
       <WorkspaceHost value={host}>
-        <ShellDataProvider value={shell}>{children}</ShellDataProvider>
+        <ShellDataProvider value={shellData}>{children}</ShellDataProvider>
       </WorkspaceHost>
     );
   }
@@ -203,9 +203,10 @@ describe('TemplateView and mutations', () => {
     expect(close).not.toHaveBeenCalledWith(false);
   });
   it('creates from a blank form with a replace navigation', async () => {
-    const { Wrapper, host } = fake();
+    const { Wrapper, host, load } = fake();
     const create = vi.spyOn(host.client.templates, 'create');
-    render(<NewTemplateView initialData={{ canCreate: true }} />, { wrapper: Wrapper });
+    render(<NewTemplateView />, { wrapper: Wrapper });
+    expect(load).not.toHaveBeenCalled();
     fireEvent.change(screen.getByRole('textbox', { name: 'Template name' }), {
       target: { value: 'New format' },
     });
@@ -223,12 +224,21 @@ describe('TemplateView and mutations', () => {
       sections: [{ heading: 'Summary', instructions: '' }],
     });
   });
-  it('loads creation permissions and blocks viewers', async () => {
-    const { Wrapper, load } = fake();
-    load.mockResolvedValue({ ...list, canCreate: false });
+  it('blocks viewers from their shell role without loading templates', () => {
+    const viewer = { ...workspace, role: 'viewer' as const };
+    const { Wrapper, load } = fake(false, { ...shell, workspace: viewer, workspaces: [viewer] });
     render(<NewTemplateView />, { wrapper: Wrapper });
-    expect(await screen.findByText('You can’t create templates here')).toBeTruthy();
+    expect(screen.getByText('You can’t create templates here')).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'Template name' })).toBeNull();
+    expect(load).not.toHaveBeenCalled();
+  });
+  it('shows members the blank form without loading templates', () => {
+    const member = { ...workspace, role: 'member' as const };
+    const { Wrapper, load } = fake(false, { ...shell, workspace: member, workspaces: [member] });
+    render(<NewTemplateView />, { wrapper: Wrapper });
+    expect(screen.getByRole('textbox', { name: 'Template name' })).toBeTruthy();
+    expect(screen.queryByText('You can’t create templates here')).toBeNull();
+    expect(load).not.toHaveBeenCalled();
   });
 });
 
