@@ -281,7 +281,9 @@ export function ChatSession({
             setMessages((current) => {
               const overlap = current.findIndex((m) => ids.has(m.id));
               const refreshed = [
-                ...(overlap < 0 ? [] : current.slice(0, overlap)),
+                ...(overlap < 0
+                  ? []
+                  : current.slice(0, overlap).filter((m) => m.metadata?.threadId)),
                 ...detail.messages,
               ];
               const rejected = sendRejected ? current.at(-1) : undefined;
