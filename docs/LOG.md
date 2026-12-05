@@ -478,3 +478,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   asks before leaving if it still cannot save; reopening restores the draft and retries.
   Review follow-up: preserve independent fields edited in separate tabs, retire conflict toasts
   when their editor closes, and confirm before creating a note or switching workspaces.
+- 2026-12-05 · [Tasks fetch failures](tasks/tasks-fetch-error.md) · Reproduced the silent 503
+  in the web app. The shared Tasks view now scopes its last successful result to the same query and
+  shows a recoverable alert independently of retained rows.
