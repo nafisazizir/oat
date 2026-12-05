@@ -48,7 +48,8 @@ export class GatewaySttStream extends BaseSttStream {
   #firstUs: number | undefined;
   #reportedLostToUs = -Infinity;
   #pendingFinal: string | undefined;
-  #partialEndMs: number | undefined;
+  #partialTiming: { startMs?: number; endMs: number } | undefined;
+  #fallbackEndMs: number | undefined;
   #finishing = false;
   #finish: Promise<void> | undefined;
   #resolve: (() => void) | undefined;
@@ -170,9 +171,12 @@ export class GatewaySttStream extends BaseSttStream {
           } else {
             const commit = timestampedCommit(message, (s) => this.#timeline.toRecordingMs(s));
             if (commit && this.#pendingFinal !== undefined) {
-              const text = this.#pendingFinal;
-              this.#pendingFinal = undefined;
-              this.#emitTranscript(commit.text || text, true, undefined, undefined, commit.words);
+              this.#pendingFinal = commit.text || this.#pendingFinal;
+              if (commit.words.length) {
+                const text = this.#pendingFinal;
+                this.#pendingFinal = undefined;
+                this.#emitTranscript(text, true, undefined, undefined, commit.words);
+              } else this.#flushPending();
             }
           }
         } catch {
@@ -195,14 +199,19 @@ export class GatewaySttStream extends BaseSttStream {
     if (this.#pendingFinal === undefined) return;
     const text = this.#pendingFinal.trim();
     this.#pendingFinal = undefined;
-    const floor = this.committedMs ?? (this.#timeline.originUs ?? 0) / 1000;
-    const endMs = Math.max(floor, this.#partialEndMs ?? floor);
-    this.#partialEndMs = undefined;
+    const floor = Math.max(
+      this.committedMs ?? (this.#timeline.originUs ?? 0) / 1000,
+      this.#fallbackEndMs ?? -Infinity,
+    );
+    const endMs = Math.max(floor, this.#partialTiming?.endMs ?? floor);
+    const startMs = Math.max(floor, this.#partialTiming?.startMs ?? floor);
+    this.#partialTiming = undefined;
     if (text && this.#sentThroughUs !== undefined) {
+      this.#fallbackEndMs = endMs;
       this.emitSegment({
         source: this.source,
         text,
-        startMs: Math.round(floor),
+        startMs: Math.round(startMs),
         endMs: Math.round(endMs),
         isFinal: true,
         speechFinal: true,
@@ -235,8 +244,10 @@ export class GatewaySttStream extends BaseSttStream {
     if (newWords && newWords.length !== words?.length) {
       text = newWords.map((word) => word.punctuatedWord ?? word.word).join(' ');
     }
-    if (isFinal) this.#partialEndMs = undefined;
-    else if (end !== undefined && Number.isFinite(end)) this.#partialEndMs = endMs;
+    if (isFinal) this.#partialTiming = undefined;
+    else if (end !== undefined && Number.isFinite(end) && endMs > floor) {
+      this.#partialTiming = { startMs: start === undefined ? undefined : startMs, endMs };
+    }
     if (text.trim() && endMs > floor) {
       this.emitSegment({
         source: this.source,
@@ -256,7 +267,8 @@ export class GatewaySttStream extends BaseSttStream {
     clearTimeout(this.#drainTimer);
     this.#unsent = [];
     this.#pendingFinal = undefined;
-    this.#partialEndMs = undefined;
+    this.#partialTiming = undefined;
+    this.#fallbackEndMs = undefined;
     if (this.#socket) {
       this.#socket.onopen =
         this.#socket.onmessage =

@@ -46,7 +46,7 @@ const frame = (tUs = 0) => ({
 afterEach(() => vi.useRealTimers());
 
 describe('browser STT', () => {
-  it('keeps later timed finals when an earlier final has no timestamps', async () => {
+  it('gives consecutive untimed finals distinct seek positions without advancing replay', async () => {
     vi.useFakeTimers();
     const socket = new Socket();
     const stream = new GatewaySttStream({
@@ -65,17 +65,34 @@ describe('browser STT', () => {
     await vi.advanceTimersByTimeAsync(0);
     socket.open();
     for (let i = 0; i < 50; i++) stream.write(frame(i * 20_000));
-    socket.result('First utterance', false, 0.2);
+    socket.result('Timed opening', true, 0.1);
+    socket.message({
+      type: 'transcript-partial',
+      text: 'First utterance',
+      startSecond: 0.14,
+      durationInSeconds: 0.06,
+    });
     socket.message({ type: 'transcript-final', text: 'First utterance' });
+    socket.result('Second utterance', false, 0.4);
+    socket.message({ type: 'transcript-final', text: 'Second utterance' });
+    socket.message({
+      type: 'raw',
+      rawValue: { message_type: 'committed_transcript_with_timestamps', words: [] },
+    });
+    socket.message({ type: 'transcript-final', text: 'No partial' });
+    expect(stream.committedMs).toBe(100);
     socket.message({
       type: 'transcript-final',
-      text: 'Second utterance',
-      startSecond: 0.3,
+      text: 'Timed closing',
+      startSecond: 0.5,
       endSecond: 0.6,
     });
     expect(segments.filter((s) => s.isFinal)).toEqual([
-      expect.objectContaining({ text: 'First utterance', endMs: 200 }),
-      expect.objectContaining({ text: 'Second utterance', startMs: 300, endMs: 600 }),
+      expect.objectContaining({ text: 'Timed opening', startMs: 0, endMs: 100 }),
+      expect.objectContaining({ text: 'First utterance', startMs: 140, endMs: 200 }),
+      expect.objectContaining({ text: 'Second utterance', startMs: 200, endMs: 400 }),
+      expect.objectContaining({ text: 'No partial', startMs: 400, endMs: 400 }),
+      expect.objectContaining({ text: 'Timed closing', startMs: 500, endMs: 600 }),
     ]);
     expect(stream.committedMs).toBe(600);
     stream.close();
