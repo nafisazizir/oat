@@ -159,11 +159,13 @@ describe('SearchDialog', () => {
     const { rerender } = render(<SearchDialog open onOpenChange={vi.fn()} />, {
       wrapper: wrap(value),
     });
+    expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeTruthy();
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Found' } });
     await screen.findByTestId('search-result-note');
     await userEvent.keyboard('{Enter}');
     expect(value.navigate).toHaveBeenCalledWith({ kind: 'document', id: 'doc' });
     rerender(<SearchDialog open={false} onOpenChange={vi.fn()} />);
+    expect(screen.queryByRole('heading', { name: 'Command palette' })).toBeNull();
   });
 
   it('shows an empty response without removing search-all', async () => {
