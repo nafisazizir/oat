@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 
 import type { Page } from '@playwright/test';
+import type { PipelineRunResponse } from '../src/lib/pipeline';
 
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
 import { apiCreateDocument, apiUpdateDocument } from './docs-helpers';
@@ -30,6 +31,90 @@ async function evidence(page: Page, name: string) {
 type Logged = { method: string; path: string; body: string | null };
 
 const scale = Math.max(1, Number(process.env.E2E_TIMEOUT_SCALE) || 1);
+
+test('an open note polls only during a recording or a post-meeting run', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(90_000 * scale);
+  await page.goto('/sign-in');
+  await signInWithMagicLink(page, uniqueAddress('e2e-pipeline-poll'), baseURL!);
+  const plain = await apiCreateDocument(page, { title: 'Plain page', kind: 'page' });
+  const note = await apiCreateDocument(page, { title: 'Unrecorded note', kind: 'meeting' });
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'GET' && path.endsWith('/pipeline')) requests.push(path);
+  });
+  await page.clock.install();
+  const passIdleWindow = async () => {
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    await page.clock.fastForward(60_000);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+  };
+
+  await page.goto(`/d/${plain.id}`);
+  await expect(page.getByTestId('document-title')).toHaveValue(plain.title);
+  await passIdleWindow();
+  expect(requests).toEqual([]);
+
+  const path = `/api/documents/${note.id}/pipeline`;
+  const waitForStatus = (matches: (status: PipelineRunResponse) => boolean) =>
+    page.waitForResponse(async (response) => {
+      if (new URL(response.url()).pathname !== path || response.request().method() !== 'GET')
+        return false;
+      return response.ok() && matches((await response.json()) as PipelineRunResponse);
+    });
+  const initial = waitForStatus((status) => status.run === null);
+  await page.goto(`/d/${note.id}`);
+  await initial;
+  await expect(page.locator('html')).toHaveAttribute('data-sync-live', '');
+  const initialCount = requests.length;
+  await passIdleWindow();
+  expect(requests).toHaveLength(initialCount);
+
+  const id = randomUUID();
+  const startedAt = new Date().toISOString();
+  const sync = async (endedAt: string | null) => {
+    const response = await page.request.post('/api/sync/push', {
+      headers: { origin: baseURL! },
+      data: {
+        entries: [
+          {
+            version: endedAt ? 2 : 1,
+            op: 'upsert',
+            table: 'meeting',
+            row: {
+              id,
+              documentId: note.id,
+              startedAt,
+              endedAt,
+              calendarEventId: null,
+              platform: 'zoom',
+            },
+          },
+        ],
+      },
+    });
+    expect(response.status(), await response.text()).toBe(200);
+    expect((await response.json()).results).toEqual([expect.objectContaining({ status: 'ok' })]);
+  };
+
+  const live = () => waitForStatus((status) => status.meetingInProgress);
+  const started = live();
+  await sync(null);
+  await started;
+  const repoll = live();
+  await passIdleWindow();
+  await repoll;
+
+  const settled = waitForStatus((status) => status.run?.status === 'completed');
+  await sync(new Date().toISOString());
+  await settled;
+  const settledCount = requests.length;
+  await passIdleWindow();
+  expect(requests).toHaveLength(settledCount);
+});
 
 test('a meeting ends → the pipeline enhances it and auto-sends it to Notion', async ({
   page,

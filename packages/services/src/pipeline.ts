@@ -213,12 +213,13 @@ function response(
   return {
     run: row ? toPipelineRunDto(row) : null,
     meetingEnded,
+    meetingInProgress: doc.kind === 'meeting' && !!meet?.startedAt && !meetingEnded,
     canRun: meetingEnded && canEditDocument(actor.ctx, doc),
   };
 }
 
 /**
- * The note's run, for the meeting header (read access), with whether its meeting ended and whether the caller
+ * The note's run (read access), with whether its meeting is recording or ended and whether the caller
  * may start/retry it. A `waiting` run that is due is handed over right here, so a run recovers as soon as
  * someone looks at it after the agents came back.
  */
