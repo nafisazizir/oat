@@ -47,7 +47,10 @@ test('microphone denial and Retry stay visible while deep in a note', async ({ p
   await page.getByRole('button', { name: 'Record', exact: true }).click();
   await page.getByRole('button', { name: 'Mic only', exact: true }).click();
   const feedback = page.getByRole('alert').filter({ hasText: 'Recording needs attention' });
-  await expect(feedback).toContainText('Microphone access denied');
+  await expect(feedback).toContainText('Microphone access is blocked.');
+  await expect(feedback).toContainText(
+    'Allow microphone access for this site in your browser settings, then retry.',
+  );
   await expect(feedback).toBeInViewport();
   const retry = feedback.getByRole('button', { name: 'Retry', exact: true });
   await expect(retry).toBeInViewport();
