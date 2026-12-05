@@ -485,3 +485,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Hosted integration and web E2E gates](tasks/ci-full-test-gates.md) · Kept the fast jobs
   and added migration/integration and two web Playwright shards, each backed by the test Compose stack.
   Hosted verification is tracked in the task file.
+- 2026-12-05 · [Dock Stop](tasks/dock-stop.md) · A recording note with the transcript closed showed
+  only the waveform and Pause, so Stop was absent from the page. Web and desktop now show Stop in the
+  dock group while the transcript is closed; the open transcript still keeps Stop in its footer.

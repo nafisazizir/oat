@@ -9,7 +9,7 @@ import {
   IconMicrophone,
   IconPlayerPause,
   IconPlayerPlay,
-  IconPlayerStop,
+  IconPlayerStopFilled,
 } from '@tabler/icons-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -32,11 +32,14 @@ export function RecordingControls({
   documentId,
   eligible,
   transcriptToggle,
+  transcriptOpen,
   dockContainer,
 }: {
   documentId: string;
   eligible: boolean;
   transcriptToggle: ReactNode;
+  /** The open transcript's footer holds Stop; while it is closed, Stop sits in the dock. */
+  transcriptOpen: boolean;
   dockContainer: HTMLElement | null;
 }) {
   const { user } = useShellData();
@@ -58,7 +61,7 @@ export function RecordingControls({
     >
       {transcriptToggle}
       {active ? (
-        <LiveControls state={state} grouped />
+        <LiveControls state={state} grouped withStop={!transcriptOpen} />
       ) : canStart ? (
         <RecordMenu documentId={documentId} userId={user.id} disabled={state.pending > 0} />
       ) : null}
@@ -127,9 +130,11 @@ function RecordMenu({
 function LiveControls({
   state,
   grouped = false,
+  withStop = false,
 }: {
   state: ReturnType<typeof useBrowserRecording>;
   grouped?: boolean;
+  withStop?: boolean;
 }) {
   const busy = state.changing || state.status === 'starting' || state.status === 'stopping';
   const seconds = Math.floor(state.elapsed);
@@ -159,6 +164,7 @@ function LiveControls({
     return (
       <>
         {pauseButton}
+        {withStop && <RecordingStopButton disabled={busy} grouped shape="rounded" />}
         <span className="sr-only" role="status">
           {activity}
         </span>
@@ -182,14 +188,22 @@ function LiveControls({
   );
 }
 
-export function RecordingStopButton({ disabled, shape }: { disabled: boolean; shape?: 'rounded' }) {
+export function RecordingStopButton({
+  disabled,
+  shape,
+  grouped = false,
+}: {
+  disabled: boolean;
+  shape?: 'rounded';
+  grouped?: boolean;
+}) {
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <Button
-            variant="secondary"
-            size="icon-sm"
+            variant={grouped ? 'outline' : 'secondary'}
+            size={grouped ? 'icon-lg' : 'icon-sm'}
             shape={shape}
             aria-label="Stop recording"
             disabled={disabled}
@@ -197,7 +211,7 @@ export function RecordingStopButton({ disabled, shape }: { disabled: boolean; sh
           />
         }
       >
-        <IconPlayerStop aria-hidden />
+        <IconPlayerStopFilled aria-hidden className="text-red-700" />
       </TooltipTrigger>
       <TooltipContent>Stop recording</TooltipContent>
     </Tooltip>
