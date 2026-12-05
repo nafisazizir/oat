@@ -34,7 +34,7 @@ import { Spinner } from '@oat/ui/components/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@oat/ui/components/tooltip';
 import { IconMail, IconUserMinus, IconUserPlus } from '@tabler/icons-react';
 import type { Role } from '@oat/core';
-import { useOptimistic, useState, useTransition } from 'react';
+import { useEffect, useOptimistic, useReducer, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 
 import { applyMembersAction, type MembersAction, runOptimistic } from './members-optimistic';
@@ -56,6 +56,7 @@ type Apply = (action: MembersAction) => void;
  * (`Item` has a border on all four sides, transparent by default).
  */
 const ROW = 'px-0 py-3 not-last:border-b not-last:border-b-gray-alpha-400 rounded-none';
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 function RoleControl({
   workspaceId,
@@ -207,7 +208,25 @@ function InviteRow({ invite, apply }: { invite: InviteView; apply: Apply }) {
   const run = useWorkspaceAction();
   const [resending, startResend] = useTransition();
   const [, startRevoke] = useTransition();
-  const expired = invite.state === 'expired';
+  const [, refreshExpiry] = useReducer((revision: number) => revision + 1, 0);
+  const expiresAt = new Date(invite.expiresAt);
+  const expiresAtMs = expiresAt.getTime();
+  const expiry = invite.state === 'expired' ? 'expired' : expiresIn(expiresAt);
+  const expired = expiry === 'expired';
+
+  useEffect(() => {
+    if (expired || !Number.isFinite(expiresAtMs)) return;
+    let timer: number;
+    const schedule = () => {
+      const delay = Math.max(0, Math.min(expiresAtMs - Date.now(), MAX_TIMEOUT_MS));
+      timer = window.setTimeout(() => {
+        if (Date.now() < expiresAtMs) schedule();
+        else refreshExpiry();
+      }, delay);
+    };
+    schedule();
+    return () => window.clearTimeout(timer);
+  }, [expired, expiresAtMs]);
 
   return (
     <Item role="listitem" className={ROW} data-testid="invite-row">
@@ -222,12 +241,8 @@ function InviteRow({ invite, apply }: { invite: InviteView; apply: Apply }) {
         </ItemTitle>
         <ItemDescription className="truncate text-copy-13">
           {ROLE_INFO[invite.role].label} ·{' '}
-          {expired ? (
-            <span className="text-red-900">expired</span>
-          ) : (
-            `expires ${expiresIn(new Date(invite.expiresAt))}`
-          )}{' '}
-          · invited by {invite.invitedBy}
+          {expired ? <span className="text-red-900">{expiry}</span> : `expires ${expiry}`} · invited
+          by {invite.invitedBy}
         </ItemDescription>
       </ItemContent>
       <ItemActions className="gap-1">
