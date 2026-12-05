@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { AppSidebar } from './app-sidebar';
 import { WorkspaceHost } from './host';
 import { hrefOf } from './routes';
-import { ShellDataProvider } from './shell-data';
+import { ShellDataProvider, useShellData } from './shell-data';
 import { TreeActionsProvider, useTreeActions } from './tree-actions';
 import type { DocumentNode, ShellData } from './tree';
 
@@ -47,6 +47,7 @@ const data: ShellData = {
 
 function Actions() {
   const actions = useTreeActions();
+  const { documents } = useShellData();
   const [leaveOpen, setLeaveOpen] = useState(false);
   return (
     <>
@@ -55,6 +56,7 @@ function Actions() {
       <button onClick={actions.openTrash}>Open trash</button>
       <button onClick={() => void actions.newPage()}>Create page</button>
       <button onClick={() => void actions.newFolder({})}>Create folder</button>
+      <button onClick={() => void actions.move(documents[0]!, 'unloaded')}>Move first page</button>
     </>
   );
 }
@@ -65,6 +67,7 @@ function setup(
   platform: WorkspaceHost['platform'] = 'web',
   overrides: Partial<WorkspaceHost> = {},
   loadTrash?: () => Promise<DocumentNode[]>,
+  retainUnloadedNodes = false,
 ) {
   const transport = vi.fn<OatTransport>(async (request: OatRequest) => {
     if (fail)
@@ -98,9 +101,13 @@ function setup(
   const create = vi.spyOn(client.documents, 'create');
   const folder = vi.spyOn(client.folders, 'create');
   const restore = vi.spyOn(client.documents, 'restore');
-  render(
+  const shell = (current: ShellData) => (
     <WorkspaceHost value={host}>
-      <ShellDataProvider value={value} loadTrash={loadTrash}>
+      <ShellDataProvider
+        value={current}
+        loadTrash={loadTrash}
+        retainUnloadedNodes={retainUnloadedNodes}
+      >
         <SidebarProvider>
           <TreeActionsProvider>
             <ThemeProvider>
@@ -110,9 +117,17 @@ function setup(
           </TreeActionsProvider>
         </SidebarProvider>
       </ShellDataProvider>
-    </WorkspaceHost>,
+    </WorkspaceHost>
   );
-  return { host, create, folder, restore, user: userEvent.setup() };
+  const { rerender } = render(shell(value));
+  return {
+    host,
+    create,
+    folder,
+    restore,
+    user: userEvent.setup(),
+    refresh: (current: ShellData) => rerender(shell(current)),
+  };
 }
 
 describe('shared workspace shell', () => {
@@ -326,6 +341,57 @@ describe('shared workspace shell', () => {
       visibility: 'private',
     });
     expect(await screen.findByRole('textbox', { name: 'Rename New folder' })).toBeTruthy();
+  });
+
+  it('keeps an unloaded new folder available for inline rename after refresh', async () => {
+    const { user, host, refresh } = setup(data, false, 'web', {}, undefined, true);
+    vi.spyOn(host.client.folders, 'update').mockResolvedValue({
+      id: 'new-folder',
+      name: 'Named folder',
+      workspaceId: workspace.id,
+      parentId: null,
+      ownerId: node.ownerId,
+      visibility: 'private',
+      createdAt: node.updatedAt,
+      updatedAt: node.updatedAt,
+      access: node.access,
+    });
+    await user.click(screen.getByRole('button', { name: 'Create folder' }));
+    await screen.findByRole('textbox', { name: 'Rename New folder' });
+    refresh({ ...data });
+    const rename = screen.getByRole('textbox', { name: 'Rename New folder' });
+    await user.clear(rename);
+    await user.type(rename, 'Named folder{Enter}');
+    refresh({ ...data });
+    expect(screen.getByRole('link', { name: 'Named folder' })).toBeTruthy();
+    const loaded: DocumentNode = { ...node, id: 'new-folder', kind: 'folder', title: 'From page' };
+    refresh({ ...data, documents: [...data.documents, loaded] });
+    expect(screen.getByRole('link', { name: 'From page' })).toBeTruthy();
+    refresh({ ...data });
+    expect(screen.queryByRole('link', { name: 'Named folder' })).toBeNull();
+  });
+
+  it('keeps a moved page visible until its destination page has been loaded', async () => {
+    const { user, host, refresh } = setup(data, false, 'web', {}, undefined, true);
+    vi.spyOn(host.client.documents, 'move').mockResolvedValue({
+      ...node,
+      workspaceId: workspace.id,
+      folderId: 'unloaded',
+      version: 2,
+      createdAt: node.updatedAt,
+      deletedAt: null,
+      contentJson: {},
+    });
+    await user.click(screen.getByRole('button', { name: 'Move first page' }));
+    await waitFor(() => expect(host.refresh).toHaveBeenCalledOnce());
+    refresh({ ...data, documents: data.documents.slice(1) });
+    expect(screen.getByRole('link', { name: node.title })).toBeTruthy();
+    refresh({
+      ...data,
+      documents: [{ ...node, parentId: 'unloaded' }, ...data.documents.slice(1)],
+    });
+    refresh({ ...data, documents: data.documents.slice(1) });
+    expect(screen.queryByRole('link', { name: node.title })).toBeNull();
   });
   it('restores trash with client.documents.restore', async () => {
     const { user, restore, host } = setup();

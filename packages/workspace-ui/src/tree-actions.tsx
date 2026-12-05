@@ -47,6 +47,7 @@ import {
   type Area,
   areaOf,
   type DocumentNode,
+  documentNode,
   folderNode,
   pathOf,
   subtreeIds,
@@ -163,7 +164,13 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
           kind,
           ...(folderId ? {} : { visibility: area === 'shared' ? 'workspace' : 'private' }),
         });
-        shown.confirm();
+        if (paginated) {
+          const node = documentNode(doc);
+          tree.apply({ type: 'create', node }).confirm(node);
+          shown.rollback();
+        } else {
+          shown.confirm();
+        }
         host.navigate({ view: 'document', id: doc.id });
         refresh();
       } catch (error) {
@@ -176,7 +183,7 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
         busy.current = false;
       }
     },
-    [workspace.id, host, refresh, tree, placeholder, client],
+    [workspace.id, host, refresh, tree, placeholder, client, paginated],
   );
 
   const newFolder = useCallback(
@@ -193,7 +200,8 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
           ...(parentId ? {} : { visibility: area === 'shared' ? 'workspace' : 'private' }),
         });
         // Swap the placeholder for the real folder so it can be renamed right away.
-        tree.apply({ type: 'create', node: folderNode(folder) }).confirm();
+        const node = folderNode(folder);
+        tree.apply({ type: 'create', node }).confirm(node);
         shown.rollback();
         setRenamingId(folder.id);
         refresh();
@@ -245,11 +253,12 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
       const shown = tree.apply({ type: 'rename', id: node.id, title: next });
       try {
         if (node.kind === 'folder') {
-          await client.folders.update(node.id, { name: next });
+          shown.confirm(folderNode(await client.folders.update(node.id, { name: next })));
         } else {
-          announceDocumentChange(await renameDocument(node, next));
+          const document = await renameDocument(node, next);
+          announceDocumentChange(document);
+          shown.confirm(documentNode(document));
         }
-        shown.confirm();
         refresh();
       } catch (error) {
         shown.rollback();
@@ -277,15 +286,18 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
       });
       try {
         if (node.kind === 'folder') {
-          await client.folders.move(node.id, { parentId: folderId, makePrivate });
+          shown.confirm(
+            folderNode(await client.folders.move(node.id, { parentId: folderId, makePrivate })),
+          );
         } else {
-          announceDocumentChange(await client.documents.move(node.id, { folderId, makePrivate }));
+          const document = await client.documents.move(node.id, { folderId, makePrivate });
+          announceDocumentChange(document);
+          shown.confirm(documentNode(document));
         }
       } catch (error) {
         shown.rollback();
         throw error;
       }
-      shown.confirm();
       refresh();
       const target = folderId ? pathOf(documents, folderId) : null;
       toast.success(`Moved ${titleOf(node)}`, target ? { description: `Now in ${target}` } : {});

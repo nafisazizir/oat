@@ -147,7 +147,11 @@ export function AppShell({
   );
   return (
     <WorkspaceHost value={host}>
-      <ShellDataProvider value={value} loadTrash={loadTrash}>
+      <ShellDataProvider
+        value={value}
+        loadTrash={loadTrash}
+        retainUnloadedNodes={pagination !== null}
+      >
         <TreePaginationContext.Provider value={pagination}>
           <WebFeatureProvider>
             <ShellSidebarProvider defaultOpen={defaultOpen}>
