@@ -71,7 +71,12 @@ await build({
     ],
     linux: { executableName: linuxExecutable },
     mac: {
-      ...(sidecar ? { extraResources: [{ from: sidecar, to: 'oat-audio' }] } : {}),
+      ...(sidecar
+        ? {
+            extraResources: [{ from: sidecar, to: 'oat-audio' }],
+            binaries: ['Contents/Resources/oat-audio'],
+          }
+        : {}),
       minimumSystemVersion: '14.4',
       extendInfo: {
         NSMicrophoneUsageDescription: 'Oat records your microphone to transcribe meetings.',
@@ -84,7 +89,6 @@ await build({
       hardenedRuntime: true,
       entitlements: 'src/build/entitlements.mac.plist',
       entitlementsInherit: 'src/build/entitlements.mac.plist',
-      binaries: ['Resources/oat-audio'],
       ...(canSign ? {} : { identity: null }),
       notarize: canNotarize,
     },
