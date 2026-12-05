@@ -10,6 +10,7 @@
  *   DELETE /api/documents/:id/calendar-event                 → 204 (editors)
  */
 import type { LinkEventResult, NoteEventCandidatesDto } from '@oat/services/dto/calendar';
+import { IN_PROGRESS_MAX_MS } from '@oat/meeting-ui/format';
 import type {
   MeetingParticipant,
   MeetingInfo,
@@ -24,6 +25,14 @@ export type {
   MeetingInfo,
   AddParticipantInput,
 } from '@oat/services/dto/meeting';
+
+export type MeetingNoteInfo = MeetingInfo & { transcriptCount?: number };
+
+/** Recorded but not ended, recently: another device may still be recording it. */
+export function maybeLive(info: Pick<MeetingInfo, 'startedAt' | 'endedAt'>, now: number): boolean {
+  if (!info.startedAt || info.endedAt) return false;
+  return now - Date.parse(info.startedAt) < IN_PROGRESS_MAX_MS;
+}
 
 const enc = encodeURIComponent;
 
