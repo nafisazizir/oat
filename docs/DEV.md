@@ -279,7 +279,8 @@ Real credentials are human checkpoints (FACTORY §7) and never go in `.env.examp
 tests run only when their key is set.
 
 Production web startup validates Postgres, Redis, Better Auth, SMTP and Google OAuth settings, plus
-Deepgram and an AI backend (AI Gateway key, Vercel OIDC, or an explicit OpenAI-compatible `AI_BASE_URL`).
+an AI backend (AI Gateway key, Vercel OIDC, or an explicit OpenAI-compatible `AI_BASE_URL`).
+`DEEPGRAM_API_KEY` is optional at startup and only needed for the existing Deepgram transcription path.
 Leave `MOCKS_URL` unset, and either omit Notion or supply both OAuth credentials. Production config is
 checked at startup, without connecting to providers; the standalone image can be built without secrets.
 The local Compose app and production-build Playwright tests explicitly opt into mocks

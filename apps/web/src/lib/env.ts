@@ -103,7 +103,6 @@ function productionIssues(source: Record<string, string | undefined>): string[] 
       '  AI_GATEWAY_API_KEY: required unless using Vercel OIDC or an explicit AI_BASE_URL',
     );
   }
-  if (!source.DEEPGRAM_API_KEY?.trim()) problems.push('  DEEPGRAM_API_KEY: required in production');
   if (source.OAUTH_GOOGLE_ISSUER && !googleIssuer(source.OAUTH_GOOGLE_ISSUER)) {
     problems.push('  OAUTH_GOOGLE_ISSUER: must be https://accounts.google.com in production');
   }

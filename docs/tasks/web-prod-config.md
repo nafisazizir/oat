@@ -4,7 +4,7 @@
 
 - A production server exits before serving requests if required config is missing. The error lists
   variable names, not values.
-- The same build starts with real-provider configuration and no `MOCKS_URL`.
+- The same build starts with real-provider configuration and no `MOCKS_URL` or `DEEPGRAM_API_KEY`.
 - Responses carry the site-wide security headers. Public share pages retain their stricter CSP and
   no-referrer policy.
 
@@ -25,8 +25,8 @@ Run `pnpm run ci --fast` and, with the local Compose dependencies running,
 - `next build`: exit 0 with no provider credentials in the environment.
 - `next start` and the standalone server without config: exit 1 and report
   `Invalid environment. Set the production environment variables below:`, naming the missing
-  database, Redis, auth, SMTP, Google OAuth, AI Gateway and Deepgram variables.
-- With placeholder AI Gateway, Deepgram and Google credentials and no `MOCKS_URL`, the same
+  database, Redis, auth, SMTP, Google OAuth and AI Gateway variables.
+- With placeholder AI Gateway and Google credentials and no `MOCKS_URL` or `DEEPGRAM_API_KEY`, the same
   artifact started. `HEAD /sign-in` returned `HTTP/1.1 200 OK` with CSP, HSTS, nosniff,
   DENY framing, referrer policy and permissions policy. `GET /api/health` returned
   `{"ok":true,"version":"0.0.0","db":"ok"}`.

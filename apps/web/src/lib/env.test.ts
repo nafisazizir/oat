@@ -55,14 +55,20 @@ describe('parseEnv', () => {
   });
 
   it('lists missing core and provider configuration together in production', () => {
-    expect(() => parseEnv({ NODE_ENV: 'production', DEEPGRAM_API_KEY: ' ' })).toThrow(
-      /DATABASE_URL[\s\S]+SMTP_HOST[\s\S]+OAUTH_GOOGLE_ISSUER[\s\S]+AI_GATEWAY_API_KEY[\s\S]+DEEPGRAM_API_KEY/,
+    expect(() => parseEnv({ NODE_ENV: 'production' })).toThrow(
+      /DATABASE_URL[\s\S]+SMTP_HOST[\s\S]+OAUTH_GOOGLE_ISSUER[\s\S]+AI_GATEWAY_API_KEY/,
     );
+  });
+
+  it('accepts production configuration without a Deepgram key', () => {
+    expect(
+      parseEnv({ ...production, DEEPGRAM_API_KEY: undefined }).DEEPGRAM_API_KEY,
+    ).toBeUndefined();
   });
 
   it('does not silently use dev providers in production', () => {
     expect(() => parseEnv({ ...example, NODE_ENV: 'production' })).toThrow(
-      /MOCKS_URL[\s\S]+AI_GATEWAY_API_KEY[\s\S]+DEEPGRAM_API_KEY[\s\S]+OAUTH_GOOGLE_ISSUER/,
+      /MOCKS_URL[\s\S]+AI_GATEWAY_API_KEY[\s\S]+OAUTH_GOOGLE_ISSUER/,
     );
   });
 
