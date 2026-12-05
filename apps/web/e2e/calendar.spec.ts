@@ -58,10 +58,9 @@ test('connect Google Calendar → upcoming meetings on Home → disconnect', asy
   // Not connected: Home invites to connect.
   // Role queries skip the hidden copy React keeps while it swaps in a streamed Suspense boundary.
   const upcoming = page.getByRole('region', { name: 'Coming up' });
-  const connect = upcoming.getByTestId('upcoming-connect');
-  await expect(connect).toContainText('No calendar connected');
+  await expect(upcoming).toHaveCount(0);
   await evidence(page, 'home-not-connected');
-  await connect.getByRole('link', { name: 'Connect Google Calendar' }).click();
+  await page.getByTestId('home-empty').getByRole('link', { name: 'Connect calendar' }).click();
   await expect(page).toHaveURL(/\/settings\/integrations$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Integrations' })).toBeVisible();
   await expect(page.getByTestId('google-calendar-status')).toHaveText('Not connected');
@@ -233,7 +232,7 @@ test('connect Google Calendar → upcoming meetings on Home → disconnect', asy
   await page.getByRole('button', { name: 'Disconnect' }).click();
   await expect(page.getByTestId('google-calendar-status')).toHaveText('Not connected');
   await page.goto('/home');
-  await expect(upcoming.getByTestId('upcoming-connect')).toBeVisible();
+  await expect(upcoming).toHaveCount(0);
   const after = (await (await page.request.get('/api/calendar/upcoming')).json()) as {
     connected: boolean;
   };

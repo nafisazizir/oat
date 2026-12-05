@@ -470,9 +470,10 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   original-notes toast timeout on main, despite the note being restored. History success
   messages now get fresh toast IDs so an exiting toast cannot remove the next confirmation.
   Chromium checks active success messages and still verifies restored content and persistence.
-- 2026-12-05 · First-run Home actions · An empty Home shows New note while the sidebar is out of
-  sight (phones, collapsed sidebar), and a disconnected calendar shows a Connect Google Calendar
-  notice. Unit and web E2E tests cover both; 390px and 1440px screenshots compared before and after.
+- 2026-12-05 · First-run Home actions · An empty Home shows New note as its primary action while the
+  sidebar is out of sight (phones, collapsed sidebar), with a lighter Connect calendar link under it
+  until a calendar is connected. Unit and web E2E tests cover both; 320, 390 and 1440px screenshots in
+  light and dark compared before and after.
 - 2026-12-05 · [Desktop packaging](tasks/9.1-desktop-packaging.md) · The Linux packaging smoke
   test launched the app from its ASAR and verified the configured origin. macOS artifacts are
   verified by the Desktop installer workflow; signing, notarization and auto-update remain deferred.
