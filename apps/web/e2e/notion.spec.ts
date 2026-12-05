@@ -25,6 +25,41 @@ async function evidence(page: Page, name: string) {
   });
 }
 
+function targetPicker(page: Page) {
+  return page.locator('[data-slot="popover-content"]').filter({
+    has: page.getByRole('combobox', { name: 'Search Notion pages and databases' }),
+  });
+}
+
+test.describe('Notion destination picker on a narrow touch screen', () => {
+  test.use({ viewport: { width: 320, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('fits at 320px without horizontal document overflow', async ({ page, baseURL }) => {
+    await page.goto('/sign-in');
+    await signInWithMagicLink(page, uniqueAddress('e2e-notion-touch'), baseURL!);
+    await expect(page).toHaveURL(/\/home$/);
+
+    await page.goto('/settings/integrations');
+    const card = page.locator('[data-testid="notion-card"]:visible');
+    await card.getByRole('button', { name: 'Connect Notion' }).tap();
+    await page.waitForURL(/\/settings\/integrations\?connected=notion$/);
+    await card.getByRole('button', { name: 'Choose page or database' }).tap();
+
+    await expect(page.getByTestId('notion-target-option').first()).toBeVisible();
+    await evidence(page, 'integrations-target-picker-320');
+
+    const { left, right, clientWidth, scrollWidth } = await targetPicker(page).evaluate((popup) => {
+      const { left, right } = popup.getBoundingClientRect();
+      const { clientWidth, scrollWidth } = document.documentElement;
+      return { left, right, clientWidth, scrollWidth };
+    });
+    expect(clientWidth).toBe(320);
+    expect.soft(left, 'popup left edge').toBeGreaterThanOrEqual(0);
+    expect.soft(right, 'popup right edge').toBeLessThanOrEqual(clientWidth);
+    expect.soft(scrollWidth, 'document scroll width').toBeLessThanOrEqual(clientWidth);
+  });
+});
+
 type Logged = { method: string; path: string; body: string | null; status: number };
 
 const paragraphs = (...texts: string[]) => ({
@@ -69,6 +104,7 @@ test('connect Notion → choose a database → send a note → update it → dis
   ]);
   await page.getByRole('combobox', { name: 'Search Notion pages and databases' }).fill('meet');
   await expect(options).toHaveText([/Meetings\s*Database/, /Meeting notes\s*Page/]);
+  await expect(targetPicker(page)).toHaveCSS('width', '320px');
   await evidence(page, 'integrations-target-picker');
   await options.filter({ hasText: 'Meetings' }).first().click();
   await expect(page.getByText('Notes will go to “Meetings”')).toBeVisible();

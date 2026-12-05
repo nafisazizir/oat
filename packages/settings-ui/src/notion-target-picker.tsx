@@ -142,7 +142,7 @@ export function NotionTargetPicker({
         >
           {target ? 'Change' : 'Choose page or database'}
         </PopoverTrigger>
-        <PopoverContent align="end" className="w-80 p-0">
+        <PopoverContent align="end" className="w-80 max-w-(--available-width) p-0">
           <Command shouldFilter={false} aria-label="Notion pages and databases">
             <CommandInput
               placeholder="Search Notion…"
