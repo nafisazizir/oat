@@ -35,14 +35,21 @@ function Row({
   title,
   description,
   children,
+  stackedAction,
 }: {
   title: string;
   description: string;
   children: React.ReactNode;
+  stackedAction?: boolean;
 }) {
   return (
-    <Item className="flex-col items-stretch rounded-none border-0 px-0 py-3 sm:flex-row sm:items-center">
-      <ItemContent>
+    <Item
+      className={cn(
+        'flex-col items-stretch rounded-none border-0 px-0 py-3 sm:flex-row',
+        stackedAction ? 'sm:items-start' : 'sm:items-center',
+      )}
+    >
+      <ItemContent className={stackedAction ? 'sm:pt-[9px]' : undefined}>
         <ItemTitle>{title}</ItemTitle>
         <ItemDescription>{description}</ItemDescription>
       </ItemContent>
@@ -153,8 +160,9 @@ function ExportNotesRow({ workspaceId }: { workspaceId: string }) {
     <Row
       title="Export my notes"
       description="Download the notes you created here as Markdown in a ZIP file."
+      stackedAction
     >
-      <div className="flex flex-col items-start gap-2">
+      <div className="flex min-w-0 flex-col items-start gap-2 sm:w-[190px]">
         <Button
           variant="outline"
           disabled={pending}
@@ -177,7 +185,7 @@ function ExportNotesRow({ workspaceId }: { workspaceId: string }) {
           role="status"
           className={cn(
             'text-copy-13 empty:hidden',
-            result?.truncated ? 'max-w-60 text-amber-900' : 'text-gray-900',
+            result?.truncated ? 'text-amber-900' : 'text-gray-900',
           )}
         >
           {result ? noteExportMessage(result) : null}

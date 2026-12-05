@@ -372,12 +372,20 @@ test('a capped export warns that newer notes were omitted', async ({ browser }, 
   await page.getByRole('menuitem', { name: /^Settings/ }).click();
   await page.getByRole('link', { name: 'General', exact: true }).click();
   const content = page.getByTestId('settings-content');
+  const exportButton = content.getByRole('button', { name: 'Export my notes' });
+  const exportDescription = content.getByText(
+    'Download the notes you created here as Markdown in a ZIP file.',
+  );
+  await expect(exportButton).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const initialButton = await exportButton.boundingBox();
+  const initialDescription = await exportDescription.boundingBox();
   const expected =
     'Export incomplete. The ZIP contains the first 2,000 notes. Newer notes weren’t included.';
   const [response, download] = await Promise.all([
     page.waitForResponse(`**/api/workspaces/${workspaceId}/export`),
     page.waitForEvent('download'),
-    content.getByRole('button', { name: 'Export my notes' }).click(),
+    exportButton.click(),
   ]);
   expect(response.status()).toBe(200);
   expect(response.headers()['x-oat-export-count']).toBe('2000');
@@ -400,6 +408,8 @@ test('a capped export warns that newer notes were omitted', async ({ browser }, 
   await expect(status).toBeVisible();
   await capture('export-notes.png');
   await expect(status).toHaveText(expected);
+  expect(await exportButton.boundingBox()).toEqual(initialButton);
+  expect(await exportDescription.boundingBox()).toEqual(initialDescription);
 
   await content.getByRole('button', { name: 'Leave workspace', exact: true }).click();
   const dialog = page.getByTestId('leave-workspace-dialog');
