@@ -293,7 +293,10 @@ export function MeetingNote({
           {deleteError}
         </p>
       )}
-      {local && !browserLive && <PlaybackBar player={player} />}
+      {!browserLive &&
+        (local ||
+          (info.startedAt && !polling) ||
+          (recordingHere && recording.status === 'ended')) && <PlaybackBar player={player} />}
       {loadedTranscript === undefined && items.length === 0 ? (
         transcriptError ? (
           <div className="flex items-center gap-2 px-8 py-6">

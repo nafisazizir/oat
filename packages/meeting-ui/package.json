@@ -23,7 +23,8 @@
   "dependencies": {
     "@oat/ui": "workspace:*",
     "@tanstack/react-virtual": "catalog:",
-    "@tabler/icons-react": "catalog:"
+    "@tabler/icons-react": "catalog:",
+    "sonner": "catalog:"
   },
   "devDependencies": {
     "@testing-library/dom": "catalog:",

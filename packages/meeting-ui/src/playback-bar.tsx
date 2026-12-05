@@ -116,7 +116,7 @@ export function PlaybackBar({ player }: { player: MeetingPlayback }) {
     const icon =
       info.status === 'deleted' ? (
         <IconTrash />
-      ) : info.status === 'other-device' ? (
+      ) : info.status === 'other-device' || info.status === 'local-unavailable' ? (
         <IconDeviceLaptop />
       ) : (
         <IconMicrophone />

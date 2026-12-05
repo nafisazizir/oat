@@ -508,7 +508,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [STT Gateway migration](tasks/stt-ai-gateway.md) · D-44: live transcription and archive backfill moved to AI Gateway; verification tracked in the task file.
 - 2026-12-05 · [STT Gateway review](tasks/stt-ai-gateway.md) · Kept replay-loss warnings visible, preserved timed finals after untimed ones, and added per-account STT request limits.
 - 2026-12-05 · [STT Gateway staging smoke](tasks/stt-ai-gateway.md) · Verified batch with OIDC and realtime with a scoped key; production startup now requires the key for realtime grants.
-- 2026-12-05 · [Defer closed meeting transcripts](tasks/lazy-transcript-payload.md) · The
-  authenticated web note loads transcript lines on open and still sends them for moment links and
-  live recordings. A 5,000-line closed note dropped from 1.63 MB to 64 KB decoded in Chromium.
 - 2026-12-05 · [Mobile Assistant history](tasks/mobile-chat-history-retry.md) · Reproduced the false empty state in Chromium; the Previous chats menu now shows the history error and offers Retry without dropping saved rows.
+- 2026-12-05 · [Defer closed meeting transcripts](tasks/lazy-transcript-payload.md) · The
+   authenticated web note loads transcript lines on open and still sends them for moment links and
+   live recordings. A 5,000-line closed note dropped from 1.63 MB to 64 KB decoded in Chromium.
+- 2026-12-05 · [Copy transcript feedback](tasks/copy-transcript-feedback.md) · Added a confirmation
+  beside Copy and an error toast for clipboard failure. Verified both paths in the web app.
