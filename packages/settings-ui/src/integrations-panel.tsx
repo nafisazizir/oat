@@ -272,7 +272,7 @@ function CalendarPanel({ services, notice, mock }: IntegrationProps) {
                     });
                     setShowNotice(false);
                     setConsent(false);
-                    await refresh();
+                    await refresh().catch(() => {});
                   }}
                   onError={setError}
                 >
@@ -402,7 +402,7 @@ function NotionPanel({
                     setData(null);
                     setShowNotice(false);
                     setConsent(false);
-                    await refresh();
+                    await refresh().catch(() => {});
                   }}
                   onError={setError}
                 >

@@ -354,12 +354,21 @@ for (const [provider, badge, connect] of [
   }
 
   it(`shows ${provider} disconnected when only the status refresh fails`, async () => {
-    showConnected('refresh');
+    const { transport } = showConnected('refresh');
+    const path = provider === 'notion' ? '/api/integrations/notion' : '/api/calendar/google';
     expect((await screen.findByTestId(badge)).textContent).toBe('Connected');
+    transport.mockClear();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    await act(async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    });
 
-    expect((await screen.findByRole('alert')).textContent).toContain('Refresh unavailable');
+    expect(
+      transport.mock.calls
+        .filter(([request]) => request.path === path)
+        .map(([{ method }]) => method),
+    ).toEqual(['DELETE', 'GET']);
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByTestId(badge).textContent).toBe('Not connected');
     expect(screen.getByRole('button', { name: connect })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
