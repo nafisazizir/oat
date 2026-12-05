@@ -2,10 +2,13 @@
 
 import { Button } from '@oat/ui/components/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@oat/ui/components/tooltip';
-import { IconCopy, IconMinus } from '@tabler/icons-react';
-import { useState, type ReactNode } from 'react';
+import { IconCheck, IconCopy, IconMinus } from '@tabler/icons-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { toast } from 'sonner';
 
 import { formatClock, speakerOf, type TranscriptItem } from './format';
+
+const COPY_ERROR_TOAST_ID = 'transcript-copy-error';
 
 export function TranscriptSheet({
   items,
@@ -18,7 +21,10 @@ export function TranscriptSheet({
   footer?: ReactNode;
   children: ReactNode;
 }) {
-  const [copyStatus, setCopyStatus] = useState('');
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<number>(undefined);
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(
@@ -26,10 +32,17 @@ export function TranscriptSheet({
           .map((item) => `${formatClock(item.startMs)} · ${speakerOf(item)}: ${item.text}`)
           .join('\n'),
       );
-      setCopyStatus('Transcript copied');
     } catch {
-      setCopyStatus('Couldn’t copy transcript');
+      window.clearTimeout(copyTimer.current);
+      setCopied(false);
+      toast.error('Couldn’t copy transcript', { id: COPY_ERROR_TOAST_ID });
+      return;
     }
+
+    toast.dismiss(COPY_ERROR_TOAST_ID);
+    window.clearTimeout(copyTimer.current);
+    setCopied(true);
+    copyTimer.current = window.setTimeout(() => setCopied(false), 1500);
   };
   return (
     <section
@@ -40,6 +53,9 @@ export function TranscriptSheet({
       className="flex h-[min(25rem,55dvh)] min-h-0 flex-col overflow-hidden rounded-3xl border border-gray-alpha-400 bg-background-100 shadow-lg"
     >
       <header className="flex shrink-0 items-center justify-end gap-1 border-b border-gray-alpha-400 p-2">
+        <p role="status" className="me-1 text-label-12 text-gray-900">
+          {copied ? 'Transcript copied' : ''}
+        </p>
         <Tooltip>
           <TooltipTrigger
             render={
@@ -52,7 +68,7 @@ export function TranscriptSheet({
               />
             }
           >
-            <IconCopy />
+            {copied ? <IconCheck /> : <IconCopy />}
           </TooltipTrigger>
           <TooltipContent>Copy transcript</TooltipContent>
         </Tooltip>
@@ -73,9 +89,6 @@ export function TranscriptSheet({
           <TooltipContent>Hide transcript</TooltipContent>
         </Tooltip>
       </header>
-      <p role="status" className="sr-only">
-        {copyStatus}
-      </p>
       {children}
       {footer && (
         <footer className="flex shrink-0 items-end justify-between gap-2 border-t border-gray-alpha-400 p-2 text-label-12 text-gray-900">

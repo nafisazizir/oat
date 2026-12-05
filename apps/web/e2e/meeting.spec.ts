@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
 
 import type { DocumentDetail } from '../src/lib/api-types';
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
-import { apiCreateDocument, unique } from './docs-helpers';
+import { apiCreateDocument, apiUpdateDocument, unique } from './docs-helpers';
 import { expect, test } from './fixtures';
 import { databaseUrlFile } from './paths';
 
@@ -37,9 +37,12 @@ const TALK = [
 ] as const;
 
 /** A recorded meeting note: 40 lines over ~13 minutes, one attendee from the calendar. */
-async function seedMeeting(page: Page): Promise<{ doc: DocumentDetail; lines: string[] }> {
+async function seedMeeting(
+  page: Page,
+  title = unique('Lakeside pilot sync'),
+): Promise<{ doc: DocumentDetail; lines: string[] }> {
   const doc = await apiCreateDocument(page, {
-    title: unique('Lakeside pilot sync'),
+    title,
     kind: 'meeting',
   });
   const port = new URL(page.url()).port || '80';
@@ -103,6 +106,70 @@ async function settled(page: Page) {
 }
 const panel = (page: Page) => page.getByTestId('transcript-panel').filter({ visible: true });
 const chips = (page: Page) => page.getByTestId('participant-chip').filter({ visible: true });
+
+for (const outcome of ['success', 'failure'] as const) {
+  test(`copy transcript feedback: ${outcome}`, async ({ page, context, baseURL }, testInfo) => {
+    const { doc } = await seedMeeting(page, 'Lakeside rollout');
+    const saved = await apiUpdateDocument(page, doc.id, {
+      baseVersion: doc.version,
+      contentJson: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [{ type: 'text', text: 'Pilot kickoff · Readiness and next steps' }],
+          },
+          {
+            type: 'paragraph',
+            content: [
+              {
+                type: 'text',
+                text: 'The rollout is on track for early March. Procurement still needs the security review before kickoff.',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(saved.ok(), await saved.text()).toBe(true);
+    if (outcome === 'success') {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL });
+    } else {
+      await page.addInitScript(() => {
+        navigator.clipboard.writeText = async () => {
+          throw new DOMException('Clipboard access denied', 'NotAllowedError');
+        };
+      });
+    }
+    await page.goto(`/d/${doc.id}`);
+    await page.getByTestId('transcript-toggle').click();
+    await page.evaluate(() => document.fonts.ready);
+    await panel(page).getByRole('button', { name: 'Copy transcript' }).click();
+    await page.mouse.move(4, 4);
+
+    if (outcome === 'success') {
+      const confirmation = panel(page).locator('header').getByRole('status');
+      await expect(confirmation).toHaveText('Transcript copied');
+      await expect(confirmation).toBeVisible();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+        `0:00 · Them: ${TALK[0][1]}`,
+      );
+    } else {
+      await expect(
+        page.getByRole('region', { name: /^Notifications/ }).getByText('Couldn’t copy transcript'),
+      ).toBeVisible();
+      await expect(panel(page).getByRole('status')).toBeEmpty();
+    }
+
+    if (process.env.E2E_SCREENSHOTS) {
+      await page.screenshot({
+        path: testInfo.outputPath(`${outcome}.png`),
+        animations: 'disabled',
+        style: 'nextjs-portal { display: none !important; }',
+      });
+    }
+  });
+}
 
 test('meeting header, attendees, transcript sheet (collapse, click → deep link)', async ({
   page,

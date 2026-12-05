@@ -498,3 +498,5 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Dock Stop](tasks/dock-stop.md) · A recording note with the transcript closed showed
   only the waveform and Pause, so Stop was absent from the page. Web and desktop now show Stop in the
   dock group while the transcript is closed; the open transcript still keeps Stop in its footer.
+- 2026-12-05 · [Copy transcript feedback](tasks/copy-transcript-feedback.md) · Added a confirmation
+  beside Copy and an error toast for clipboard failure. Verified both paths in the web app.
