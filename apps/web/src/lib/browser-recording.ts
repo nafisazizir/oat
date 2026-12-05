@@ -19,6 +19,7 @@ export interface RecordingState {
   elapsed: number;
   segments: SttSegment[];
   error: string | null;
+  micInterrupted: boolean;
   notice: string | null;
   pending: number;
   syncError: string | null;
@@ -36,6 +37,7 @@ const initial: RecordingState = {
   elapsed: 0,
   segments: [],
   error: null,
+  micInterrupted: false,
   notice: null,
   pending: 0,
   syncError: null,
@@ -354,10 +356,7 @@ export class BrowserRecording {
               this.#set(
                 source === 'system'
                   ? { notice: 'Tab sharing stopped. Your microphone is still recording.' }
-                  : {
-                      error:
-                        'The microphone stopped. Stop this recording and retry with a working microphone.',
-                    },
+                  : { micInterrupted: true },
               ),
             { once: true },
           );
@@ -385,6 +384,7 @@ export class BrowserRecording {
       await this.#dropLock();
       this.#set({
         status: 'idle',
+        micInterrupted: false,
         error: this.#cancelled
           ? null
           : error instanceof Error
@@ -462,7 +462,7 @@ export class BrowserRecording {
       });
     await this.#queue.flush();
     await this.#dropLock();
-    this.#set({ status: 'ended' });
+    this.#set({ status: 'ended', micInterrupted: false });
   }
   async sessionChanged(userId: string | null) {
     if (this.#sessionUserId !== userId) {

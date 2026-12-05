@@ -60,6 +60,68 @@ test('microphone denial and Retry stay visible while deep in a note', async ({ p
   await expect(page.getByTestId('transcript-panel')).toHaveCount(0);
 });
 
+test('stopping after the microphone disconnects saves the captured recording', async ({
+  page,
+  baseURL,
+}) => {
+  await page.addInitScript(() => {
+    const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      const stream = await getUserMedia(constraints);
+      window.addEventListener(
+        'disconnect-microphone',
+        () => {
+          for (const track of stream.getAudioTracks()) {
+            track.stop();
+            track.dispatchEvent(new Event('ended'));
+          }
+        },
+        { once: true },
+      );
+      return stream;
+    };
+  });
+  await page.goto('/sign-in');
+  await signInWithMagicLink(page, uniqueAddress('interrupted-mic'), baseURL!);
+  const doc = await apiCreateDocument(page, { title: 'Browser standup', kind: 'meeting' });
+  await page.goto(`/d/${doc.id}`);
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await page.getByRole('button', { name: 'Mic only', exact: true }).click();
+  await page.getByTestId('transcript-toggle').click();
+  await expect(page.getByTestId('transcript-segment').first()).toBeVisible({ timeout: 30000 });
+  await page.evaluate(() => window.dispatchEvent(new Event('disconnect-microphone')));
+
+  const feedback = page.getByRole('alert').filter({ hasText: 'Recording needs attention' });
+  await expect(feedback).toContainText('The microphone stopped.');
+  if (process.env.E2E_MIC_DISCONNECT_SCREENSHOT) {
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({
+      path: process.env.E2E_MIC_DISCONNECT_SCREENSHOT,
+      style: 'nextjs-portal { display: none !important; }',
+    });
+  }
+  const stopAndSave = feedback.getByRole('button', { name: 'Stop and save', exact: true });
+  await expect(stopAndSave).toBeVisible();
+  await expect(feedback.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
+  const footer = page.getByTestId('transcript-panel').locator('footer');
+  await expect(footer.getByRole('button', { name: 'Stop recording', exact: true })).toBeVisible();
+  await stopAndSave.click();
+
+  await expect(feedback).toHaveCount(0);
+  await expect(page.getByTestId('playback')).toBeVisible();
+  const segments = page.getByTestId('transcript-segment');
+  const savedText = await segments.allTextContents();
+  expect(savedText.length).toBeGreaterThan(0);
+  await page.reload();
+  await expect(segments).toHaveText(savedText);
+  await page.getByTestId('playback-toggle').click();
+  await expect
+    .poll(() =>
+      page.getByTestId('playback-audio').evaluate((audio: HTMLAudioElement) => audio.currentTime),
+    )
+    .toBeGreaterThan(0.25);
+});
+
 test('browser mic recording streams to mock STT and persists through cookie-authenticated sync', async ({
   browser,
   page,

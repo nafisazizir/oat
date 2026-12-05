@@ -223,14 +223,31 @@ export function RecordingFeedback({ documentId }: { documentId: string }) {
   if (state.documentId !== documentId) return null;
   return (
     <>
-      {state.error && (
-        <Alert>
+      {(state.micInterrupted || state.error) && (
+        <Alert className={state.micInterrupted ? 'has-data-[slot=alert-action]:pr-32' : undefined}>
           <AlertTitle className="text-red-900">Recording needs attention</AlertTitle>
-          <AlertDescription>{state.error}</AlertDescription>
+          <AlertDescription>
+            {state.micInterrupted
+              ? 'The microphone stopped. You can save the audio and transcript captured so far.'
+              : state.error}
+          </AlertDescription>
           <AlertAction>
-            <Button variant="secondary" size="sm" onClick={() => browserRecording.retry()}>
-              Retry
-            </Button>
+            {state.micInterrupted ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={
+                  state.changing || (state.status !== 'recording' && state.status !== 'paused')
+                }
+                onClick={() => void browserRecording.stop()}
+              >
+                Stop and save
+              </Button>
+            ) : (
+              <Button variant="secondary" size="sm" onClick={() => browserRecording.retry()}>
+                Retry
+              </Button>
+            )}
           </AlertAction>
         </Alert>
       )}
