@@ -20,6 +20,7 @@ for (const theme of ['light', 'dark'] as const) {
     await sidebar.getByRole('button', { name: 'Search' }).click();
     await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeHidden();
 
     await runCommand(page, 'Templates');
     await expect(page).toHaveURL(/\/templates$/);
