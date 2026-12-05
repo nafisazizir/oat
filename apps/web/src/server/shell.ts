@@ -15,6 +15,7 @@ import { redirect } from 'next/navigation';
 import { cache } from 'react';
 
 import type { DocumentDetail, DocumentSummary, FolderSummary } from '@/lib/api-types';
+import { type DeepLinkFocus, wantsTranscript } from '@/lib/transcript';
 import {
   childrenOf,
   displayName,
@@ -206,10 +207,13 @@ export async function listRecentPages(limit: number): Promise<DocumentNode[]> {
  * anything the user can't read (the page itself decides what to show then). Safe to start in parallel
  * with `loadDocumentPage`.
  */
-export async function loadDocumentMeeting(id: string) {
+export async function loadDocumentMeeting(id: string, focus?: DeepLinkFocus) {
   const { db, actor } = await getContext();
   try {
-    return await loadMeetingInfo(db, actor, id, { transcript: true });
+    return await loadMeetingInfo(db, actor, id, {
+      transcript: true,
+      ...(focus && wantsTranscript(focus) ? { focus } : {}),
+    });
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;
@@ -237,7 +241,7 @@ export async function loadMeetingCalendarEvent(id: string): Promise<CalendarEven
 }
 
 /** The meeting transcript of a document the user can read (the `/d/[id]?t=…&seg=…` reader, 6.4). */
-export async function loadDocumentTranscript(id: string) {
+export async function loadDocumentTranscript(id: string, focus?: DeepLinkFocus) {
   const { db, actor } = await getContext();
-  return loadTranscript(db, actor, id);
+  return loadTranscript(db, actor, id, focus);
 }

@@ -235,6 +235,76 @@ test('a ?t= deep link opens the (collapsed) panel at that moment', async ({ page
   await expect(page.getByTestId('note-editor')).toBeVisible();
 });
 
+test('a deep link past 5,000 lines lands on the exact line, allows paging earlier, and does not fake a missing target', async ({
+  page,
+}) => {
+  await page.goto('/home');
+  const doc = await apiCreateDocument(page, {
+    title: unique('Long transcript meeting'),
+    kind: 'meeting',
+  });
+  const port = new URL(page.url()).port || '80';
+  const db = createDb(readFileSync(databaseUrlFile(port), 'utf8').trim(), { max: 1 });
+  const total = 5001;
+  const lastId = `${doc.id}-scout-${total}`;
+  try {
+    const [m] = await db
+      .insert(meeting)
+      .values({
+        documentId: doc.id,
+        startedAt: new Date('2026-11-12T15:00:00Z'),
+        endedAt: new Date('2026-11-12T17:00:00Z'),
+      })
+      .returning();
+    const rows = Array.from({ length: total }, (_, idx) => {
+      const n = idx + 1;
+      return {
+        id: `${doc.id}-scout-${n}`,
+        meetingId: m!.id,
+        source: (n % 2 === 0 ? 'mic' : 'system') as 'mic' | 'system',
+        startMs: n * 1000,
+        endMs: n * 1000 + 500,
+        text: `Segment ${n}`,
+      };
+    });
+    for (let i = 0; i < rows.length; i += 1000) {
+      await db.insert(transcriptSegment).values(rows.slice(i, i + 1000));
+    }
+  } finally {
+    await db.$client.end();
+  }
+
+  // Deep link to line 5,001: opens the windowed transcript centered on scout-5001, not line 5,000.
+  await page.goto(`/d/${doc.id}?t=5001&seg=${encodeURIComponent(lastId)}`);
+  await settled(page);
+  const focused = panel(page).locator('[data-focused]');
+  await expect(focused).toHaveAttribute('data-segment-id', lastId);
+  await expect(focused).toBeInViewport();
+  await expect(panel(page).getByTestId('transcript-earlier-bar')).toBeVisible();
+  await expect(panel(page).getByTestId('transcript-more-bar')).toHaveCount(0);
+
+  // Loading earlier lines fetches the rest of the transcript back to line 1.
+  const earlierRes = page.waitForResponse(
+    (r) =>
+      r.request().method() === 'GET' &&
+      r.url().includes(`/api/documents/${doc.id}/meeting`) &&
+      r.url().includes('beforeMs=') &&
+      r.ok(),
+    { timeout: 30_000 },
+  );
+  await panel(page).getByTestId('transcript-load-earlier').click();
+  await earlierRes;
+  await expect(panel(page).getByTestId('transcript-earlier-bar')).toHaveCount(0);
+  await expect(panel(page).locator('[data-focused]')).toHaveAttribute('data-segment-id', lastId);
+
+  // A deep link to a missing segment does not silently highlight a boundary line.
+  await page.goto(`/d/${doc.id}?seg=does-not-exist`);
+  await settled(page);
+  await expect(panel(page).getByTestId('transcript-focus-missing')).toBeVisible();
+  await expect(panel(page).locator('[data-focused]')).toHaveCount(0);
+  await expect(panel(page).getByTestId('transcript-more-bar')).toBeVisible();
+});
+
 test('a trashed meeting note is read-only: no attendee changes', async ({ page }) => {
   await page.goto('/home');
   const { doc } = await seedMeeting(page);

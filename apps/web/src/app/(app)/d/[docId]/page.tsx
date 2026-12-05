@@ -47,11 +47,13 @@ export default async function DocumentPage({ params, searchParams }: Props) {
   if (docId === ERROR_PROBE_ID && process.env.NODE_ENV !== 'production') {
     throw new Error('Error-boundary probe: this page always fails in development.');
   }
+  // `?t=<s>&seg=<id>` (citations, transcript search hits) opens the transcript at that moment (6.4).
+  const focus = parseDeepLink(await searchParams);
   // The meeting side (3.4) loads alongside: one round trip less before the page streams.
   const [data, shell, meetingInfo] = await Promise.all([
     loadDocumentPage(docId),
     getShellData(),
-    loadDocumentMeeting(docId),
+    loadDocumentMeeting(docId, wantsTranscript(focus) ? focus : undefined),
   ]);
   if (!data) notFound();
   // The item's own workspace (it can be opened from a link while another one is active).
@@ -61,14 +63,12 @@ export default async function DocumentPage({ params, searchParams }: Props) {
 
   if (data.type === 'document') {
     const doc = data.document;
-    // `?t=<s>&seg=<id>` (citations, transcript search hits) opens the transcript at that moment (6.4).
-    const focus = parseDeepLink(await searchParams);
     // A meeting note (3.4) shows its header and transcript panel itself (the panel opens at a deep link's
     // moment); the assistant's own transcript reader is only for anything else.
     const meeting = doc.kind === 'meeting' ? meetingInfo : null;
     const transcript =
       !meeting && doc.kind === 'meeting' && wantsTranscript(focus)
-        ? await loadDocumentTranscript(doc.id)
+        ? await loadDocumentTranscript(doc.id, focus)
         : null;
     return (
       <>

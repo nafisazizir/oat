@@ -70,7 +70,13 @@ import {
   meetingApi,
   participantError,
 } from '@/lib/meeting';
-import { type DeepLinkFocus, focusedLine, segmentHref, wantsTranscript } from '@/lib/transcript';
+import {
+  clock,
+  type DeepLinkFocus,
+  focusedLine,
+  segmentHref,
+  wantsTranscript,
+} from '@/lib/transcript';
 import { useHydrated } from '@/lib/use-hydrated';
 import { useOpfsPlayback } from '@/lib/use-opfs-playback';
 import type { WorkspaceAudience } from '@/lib/workspace';
@@ -103,6 +109,16 @@ export function MeetingNote({
   const router = useRouter();
   const { user } = useShellData();
   const [info, setInfo] = useState(initial);
+  const [syncedInitial, setSyncedInitial] = useState(initial);
+  const linkKey = wantsTranscript(focus) ? `${focus.seg ?? ''}|${focus.t ?? ''}` : null;
+  const [focusState, setFocusState] = useState<{ key: string; error?: boolean } | null>(() =>
+    linkKey ? { key: linkKey } : null,
+  );
+  if (initial !== syncedInitial) {
+    setSyncedInitial(initial);
+    setInfo(initial);
+    setFocusState(linkKey ? { key: linkKey } : null);
+  }
   const lines = useMemo(() => info.transcript ?? [], [info.transcript]);
   const editable = doc.access.edit && doc.deletedAt === null;
   const recording = useBrowserRecording();
@@ -146,7 +162,6 @@ export function MeetingNote({
     requestAnimationFrame(() => toggleRef.current?.focus({ preventScroll: true }));
   };
   usePanelEscape(open, closePanel);
-  const linkKey = wantsTranscript(focus) ? `${focus.seg ?? ''}|${focus.t ?? ''}` : null;
   useEffect(() => {
     if (linkKey) setOpen(true);
   }, [linkKey, setOpen]);
@@ -156,7 +171,93 @@ export function MeetingNote({
   }, [citationRevision, setOpen]);
 
   // The highlighted line: from the deep link, then whatever the user clicks.
-  const linked = useMemo(() => focusedLine(lines, focus), [lines, focus]);
+  const bounds = info.transcriptWindow;
+  const linked = useMemo(() => focusedLine(lines, focus, bounds), [lines, focus, bounds]);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [pageError, setPageError] = useState<string | null>(null);
+  // SSR already loaded a window centered on the initial deep link; only fetch if a client-side deep link
+  // change targets a line outside the currently loaded window.
+  const needsFocusFetch = Boolean(
+    linkKey && !linked && (bounds?.hasBefore || bounds?.hasAfter) && focusState?.key !== linkKey,
+  );
+  const loadingFocus = needsFocusFetch;
+  const focusError = focusState?.key === linkKey && Boolean(focusState.error);
+  useEffect(() => {
+    if (!needsFocusFetch || !linkKey) return;
+    let cancelled = false;
+    void meetingApi
+      .get(doc.id, {
+        transcript: true,
+        ...(focus.seg ? { seg: focus.seg } : {}),
+        ...(focus.t !== undefined ? { t: focus.t } : {}),
+      })
+      .then((next) => {
+        if (cancelled) return;
+        setInfo(next);
+        setFocusState({ key: linkKey });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setFocusState({ key: linkKey, error: true });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [doc.id, focus.seg, focus.t, linkKey, needsFocusFetch]);
+
+  const loadEarlier = useCallback(() => {
+    const first = lines[0];
+    if (!first || loadingEarlier) return;
+    setLoadingEarlier(true);
+    setPageError(null);
+    void meetingApi
+      .get(doc.id, { transcript: true, beforeMs: first.startMs, beforeId: first.id })
+      .then((next) => {
+        setInfo((current) => {
+          const existing = current.transcript ?? [];
+          const seen = new Set(existing.map((l) => l.id));
+          const prepended = (next.transcript ?? []).filter((l) => !seen.has(l.id));
+          return {
+            ...current,
+            transcript: [...prepended, ...existing],
+            transcriptWindow: {
+              hasBefore: next.transcriptWindow?.hasBefore ?? false,
+              hasAfter: current.transcriptWindow?.hasAfter ?? false,
+            },
+          };
+        });
+      })
+      .catch(() => setPageError('Couldn’t load earlier lines. Please try again.'))
+      .finally(() => setLoadingEarlier(false));
+  }, [doc.id, lines, loadingEarlier]);
+
+  const loadMore = useCallback(() => {
+    const last = lines.at(-1);
+    if (!last || loadingMore) return;
+    setLoadingMore(true);
+    setPageError(null);
+    void meetingApi
+      .get(doc.id, { transcript: true, afterMs: last.startMs, afterId: last.id })
+      .then((next) => {
+        setInfo((current) => {
+          const existing = current.transcript ?? [];
+          const seen = new Set(existing.map((l) => l.id));
+          const appended = (next.transcript ?? []).filter((l) => !seen.has(l.id));
+          return {
+            ...current,
+            transcript: [...existing, ...appended],
+            transcriptWindow: {
+              hasBefore: current.transcriptWindow?.hasBefore ?? false,
+              hasAfter: next.transcriptWindow?.hasAfter ?? false,
+            },
+          };
+        });
+      })
+      .catch(() => setPageError('Couldn’t load later lines. Please try again.'))
+      .finally(() => setLoadingMore(false));
+  }, [doc.id, lines, loadingMore]);
+
   const [picked, setPicked] = useState<{ id: string; link: string | null } | null>(null);
   const focusId = picked && picked.link === linkKey ? picked.id : linked;
   const select = useCallback(
@@ -185,6 +286,16 @@ export function MeetingNote({
           setInfo((current) => ({
             ...next,
             transcript: appendLines(current.transcript ?? [], next.transcript ?? [], lastStart),
+            ...(next.transcriptWindow
+              ? {
+                  transcriptWindow: {
+                    hasBefore: current.transcriptWindow?.hasBefore ?? false,
+                    hasAfter: next.transcriptWindow.hasAfter,
+                  },
+                }
+              : current.transcriptWindow
+                ? { transcriptWindow: current.transcriptWindow }
+                : {}),
           }));
           setNow(Date.now());
         })
@@ -283,6 +394,17 @@ export function MeetingNote({
       <TranscriptBody
         items={items}
         focusId={focusId}
+        focusMissing={
+          linkKey !== null && !loadingFocus && items.length > 0 && focusId === undefined
+        }
+        focusError={focusError}
+        hasBefore={bounds?.hasBefore ?? false}
+        hasAfter={bounds?.hasAfter ?? false}
+        loadingEarlier={loadingEarlier}
+        loadingMore={loadingMore}
+        pageError={pageError}
+        onLoadEarlier={loadEarlier}
+        onLoadMore={loadMore}
         onSelect={select}
         live={polling || browserLive}
         activeId={activeId}
@@ -410,6 +532,15 @@ export function MeetingNote({
 function TranscriptBody({
   items,
   focusId,
+  focusMissing,
+  focusError,
+  hasBefore,
+  hasAfter,
+  loadingEarlier,
+  loadingMore,
+  pageError,
+  onLoadEarlier,
+  onLoadMore,
   onSelect,
   live,
   activeId,
@@ -417,6 +548,15 @@ function TranscriptBody({
 }: {
   items: readonly TranscriptItem[];
   focusId: string | undefined;
+  focusMissing: boolean;
+  focusError: boolean;
+  hasBefore: boolean;
+  hasAfter: boolean;
+  loadingEarlier: boolean;
+  loadingMore: boolean;
+  pageError: string | null;
+  onLoadEarlier: () => void;
+  onLoadMore: () => void;
   onSelect: (segment: TranscriptItem) => void;
   live: boolean;
   activeId?: string | undefined;
@@ -438,8 +578,38 @@ function TranscriptBody({
       </Empty>
     );
   }
+  const first = items[0]!;
+  const last = items[items.length - 1]!;
   return (
     <>
+      {focusMissing && (
+        <p
+          role="status"
+          data-testid="transcript-focus-missing"
+          className="shrink-0 border-b border-gray-alpha-400 bg-gray-100/60 px-4 py-2 text-copy-13 text-gray-900"
+        >
+          {focusError
+            ? 'Couldn’t load the linked transcript line.'
+            : 'Couldn’t find the linked line in this transcript.'}
+        </p>
+      )}
+      {hasBefore && (
+        <div
+          data-testid="transcript-earlier-bar"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-alpha-400 px-4 py-1.5 text-label-12 text-gray-900"
+        >
+          <span>Showing from {clock(first.startMs)}</span>
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={loadingEarlier}
+            onClick={onLoadEarlier}
+            data-testid="transcript-load-earlier"
+          >
+            {loadingEarlier ? 'Loading…' : 'Load earlier'}
+          </Button>
+        </div>
+      )}
       <TranscriptList
         segments={items}
         focusId={focusId}
@@ -449,6 +619,28 @@ function TranscriptBody({
         {...(playheadKey !== undefined ? { playheadKey } : {})}
         className="min-h-0"
       />
+      {pageError && (
+        <p role="alert" className="shrink-0 px-4 py-1.5 text-copy-13 text-red-900">
+          {pageError}
+        </p>
+      )}
+      {hasAfter && (
+        <div
+          data-testid="transcript-more-bar"
+          className="flex shrink-0 items-center justify-between gap-2 border-t border-gray-alpha-400 px-4 py-1.5 text-label-12 text-gray-900"
+        >
+          <span>Showing through {clock(last.startMs)}</span>
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={loadingMore}
+            onClick={onLoadMore}
+            data-testid="transcript-load-more"
+          >
+            {loadingMore ? 'Loading…' : 'Load later'}
+          </Button>
+        </div>
+      )}
     </>
   );
 }
