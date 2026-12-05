@@ -80,6 +80,31 @@ test('command palette separators do not break listbox accessibility', async ({ p
   await expect(dialog).toBeHidden();
 });
 
+test('⌘K reopens the command palette while the exit animation is running', async ({ page }) => {
+  const pauseExit = await page.addStyleTag({
+    content:
+      '[data-closed][data-slot="dialog-content"]:has([cmdk-root]) { animation-play-state: paused; }',
+  });
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  const input = palette.getByRole('combobox');
+  await expect(input).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(palette).toHaveAttribute('data-closed', '');
+  await expect(input).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(palette).toHaveAttribute('data-open', '');
+  await pauseExit.evaluate((style) => style.remove());
+
+  await input.fill('Templates');
+  await expect(
+    palette.getByRole('option', { name: 'Templates', exact: true, selected: true }),
+  ).toBeVisible();
+  await input.press('Enter');
+  await expect(page).toHaveURL(/\/templates$/);
+});
+
 test('shared host commands include pages, sidebar, settings and checked themes', async ({
   page,
 }) => {
