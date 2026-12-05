@@ -146,10 +146,9 @@ test('meeting header, attendees, transcript sheet (collapse, click → deep link
   expect(expanded.x).toBeLessThan(collapsed.x);
   expect(expanded.y + expanded.height).toBeGreaterThan(collapsed.y + collapsed.height);
   await expect(panel(page).locator('[data-testid=transcript-segment] time')).toHaveCount(0);
-  await expect(panel(page)).not.toContainText(
-    /Audio stays on the recording device|No audio was saved/,
-  );
-  await expect(page.getByTestId('playback')).toHaveCount(0);
+  const playback = panel(page).getByRole('region', { name: 'Audio playback' });
+  await expect(playback).toContainText('Audio isn’t available in this browser');
+  await expect(playback.getByTestId('playback-toggle')).toHaveCount(0);
   await expect(
     panel(page).locator('[data-testid=transcript-segment][data-source=mic]').first(),
   ).toBeVisible();
