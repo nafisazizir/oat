@@ -1,5 +1,6 @@
 import {
   evidence,
+  readMagicLink,
   readMagicLinkEmail,
   SIGNED_OUT,
   signInWithGoogle,
@@ -65,6 +66,66 @@ test.describe('hardening', () => {
 });
 
 test.describe('magic link', () => {
+  test('resends a fresh link to the same address after the cooldown', async ({ page, baseURL }) => {
+    const email = uniqueAddress('e2e-resend');
+    await page.clock.install();
+    await page.goto('/sign-in?next=%2Fsettings');
+    await page.getByLabel('Work email').fill(email);
+    await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
+    const confirmation = page.getByTestId('magic-link-sent');
+    await expect(confirmation).toContainText(email);
+    const coolingDown = confirmation.getByText(/Resend in \d+s/);
+    const resend = confirmation.getByRole('button', { name: 'Resend link', exact: true });
+    await expect(confirmation.getByRole('button', { name: 'Use a different email' })).toBeEnabled();
+    await expect(coolingDown).toBeVisible();
+    await expect(resend).toHaveCount(0);
+    const firstLink = await readMagicLink(email, baseURL!);
+
+    await page.clock.fastForward(15_000);
+    await expect(coolingDown).toBeVisible();
+    await page.clock.fastForward(16_000);
+    await resend.click();
+    await expect(
+      confirmation.getByRole('status').filter({ hasText: 'New link sent' }),
+    ).toBeVisible();
+    await expect(coolingDown).toBeVisible();
+    await expect(resend).toHaveCount(0);
+
+    const newLink = await readMagicLink(email, baseURL!);
+    expect(newLink).not.toBe(firstLink);
+    expect(new URL(newLink).searchParams.get('next')).toBe('/settings');
+  });
+
+  test.describe('rate-limited resend', () => {
+    test.use({ allowConsoleErrors: true });
+
+    test('keeps the confirmation open and respects the server retry delay', async ({ page }) => {
+      const email = uniqueAddress('e2e-resend-limited');
+      await page.clock.install();
+      await page.goto('/sign-in');
+      await page.getByLabel('Work email').fill(email);
+      await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
+      const confirmation = page.getByTestId('magic-link-sent');
+      await expect(confirmation).toContainText(email);
+      await page.clock.fastForward(31_000);
+
+      await page.route('**/api/auth/sign-in/magic-link', (route) =>
+        route.fulfill({ status: 429, headers: { 'retry-after': '120' }, json: {} }),
+      );
+      await confirmation.getByRole('button', { name: 'Resend link', exact: true }).click();
+      await expect(confirmation.getByText(/Too many attempts/)).toBeVisible();
+      await expect(confirmation).toContainText(email);
+      const coolingDown = confirmation.getByText(/Resend in/);
+      await expect(coolingDown).toBeVisible();
+      await page.clock.fastForward(31_000);
+      await expect(coolingDown).toBeVisible();
+      await page.clock.fastForward(90_000);
+      await expect(
+        confirmation.getByRole('button', { name: 'Resend link', exact: true }),
+      ).toBeEnabled();
+    });
+  });
+
   test('signs up, lands on the requested page in a workspace of their own', async ({
     page,
     baseURL,

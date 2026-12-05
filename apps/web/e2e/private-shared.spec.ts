@@ -79,12 +79,13 @@ async function createFolder(
 }
 
 /** Opens the Share dialog of the open document and picks a "General access" option. */
-async function setAccess(page: Page, option: 'Private' | 'Workspace') {
+async function setAccess(page: Page, option: 'Private' | 'Workspace', summary: string) {
   await page.getByTestId('share-button').click();
   const dialog = page.getByTestId('share-dialog');
   await expect(dialog).toBeVisible();
   await dialog.getByRole('radio', { name: new RegExp(`^${option}`) }).click();
   await expect(dialog.getByRole('radio', { name: new RegExp(`^${option}`) })).toBeChecked();
+  await expect(dialog.getByTestId('share-summary')).toHaveText(summary);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
 }
@@ -128,7 +129,7 @@ for (const theme of ['light', 'dark'] as const) {
     const noteId = me.url().split('/d/')[1]!;
     await expect(row(section(me, 'private'), noteId)).toBeVisible();
     await expect(row(section(me, 'shared'), noteId)).toHaveCount(0);
-    await expect(me.getByTestId('visibility-badge')).toHaveText('Private');
+    await expect(me.getByTestId('meeting-private')).toHaveText('Private');
     await me.getByTestId('document-title').fill('Roadmap draft');
     await expect(me.getByTestId('save-status')).toHaveAttribute('data-state', 'saved');
 
@@ -185,13 +186,13 @@ for (const theme of ['light', 'dark'] as const) {
     ).json()) as DocumentDetail[];
     expect(listed.map((d) => d.id)).toEqual([sharedDoc.id]);
 
-    // Sharing my note moves it to Shared at once — no reload — and its badge says who it reaches.
+    // Sharing my note moves it to Shared at once — no reload — and the Share dialog names its audience.
     await me.goto(`/d/${noteId}`);
     await expect(me.getByTestId('document-title')).toHaveValue('Roadmap draft');
-    await setAccess(me, 'Workspace');
+    await setAccess(me, 'Workspace', `Everyone in ${name} can open this.`);
     await expect(row(section(me, 'shared'), noteId)).toBeVisible();
     await expect(row(section(me, 'private'), noteId)).toHaveCount(0);
-    await expect(me.getByTestId('visibility-badge')).toHaveText(`Everyone in ${name}`);
+    await expect(me.getByTestId('meeting-private')).toHaveCount(0);
     // Now the teammate has it, under Shared.
     await them.goto('/home');
     await expect(row(section(them, 'shared'), noteId)).toBeVisible();
@@ -199,10 +200,10 @@ for (const theme of ['light', 'dark'] as const) {
     expect((await them.request.get(`/api/documents/${noteId}`)).status()).toBe(200);
 
     // Making it private again moves it back, and takes it away from the teammate.
-    await setAccess(me, 'Private');
+    await setAccess(me, 'Private', 'Only you can open this.');
     await expect(row(section(me, 'private'), noteId)).toBeVisible();
     await expect(row(section(me, 'shared'), noteId)).toHaveCount(0);
-    await expect(me.getByTestId('visibility-badge')).toHaveText('Private');
+    await expect(me.getByTestId('meeting-private')).toHaveText('Private');
     await them.reload();
     await expect(row(them.locator(SIDEBAR), noteId)).toHaveCount(0);
     expect((await them.request.get(`/api/documents/${noteId}`)).status()).toBe(404);

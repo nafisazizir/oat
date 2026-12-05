@@ -44,3 +44,6 @@ web gate. Desktop E2E, acceptance and Swift remain local macOS checks.
 - The focused Chromium run of `a11y.spec.ts`, `calendar.spec.ts`, and `meeting.spec.ts` reported
   `10 passed (4.8m)`, including the axe checks in both themes. Meeting UI unit tests reported
   `45 passed (45)`.
+- PR #55's second Web E2E shard found stale meeting visibility assertions in both themes.
+  The spec now checks the meeting's Private indicator and the exact audience in the Share dialog;
+  the sidebar and teammate access checks are unchanged.
