@@ -15,7 +15,8 @@ documents why the previous web job timed out.
 ## Scope
 
 Keep the parallel fast jobs. Add a migration/integration job and two web Playwright shards. The new
-jobs each start the test Compose stack. Desktop E2E, acceptance and Swift remain local macOS checks.
+jobs each start the test Compose stack. Fix the meeting time picker's accessible name exposed by the
+web gate. Desktop E2E, acceptance and Swift remain local macOS checks.
 
 ## Acceptance criteria
 
@@ -30,8 +31,16 @@ jobs each start the test Compose stack. Desktop E2E, acceptance and Swift remain
 ## Evidence
 
 - The pinned actionlint image reported `actionlint: .github/workflows/ci.yml ok`.
+- The first fast run passed format, actionlint, typecheck and lint, but `@oat/audio#test` failed
+  (archive recovery, file source and Opus archive tests).
 - Compose reported all five services healthy. The migration check reported
   `migrate: 16/16 migrations applied, re-run no-op`.
+- The first integration run finished with 22 of 23 tasks successful. The desktop transcript backfill
+  integration at `apps/desktop/src/main/transcript-backfill.int.test.ts:149` reported
+  `expected 'recording' to be 'idle'` after waiting for mock STT recovery.
 - The first browser shard exposed a pre-existing `label-content-name-mismatch` axe finding on the
-  meeting time picker in both themes. The trigger's accessible name is "Calendar event", but its
-  visible text is the meeting time. The CI change leaves the axe checks intact.
+  meeting time picker in both themes. The trigger's accessible name now starts with the same
+  formatted time it displays, followed by "Calendar event". The axe checks are unchanged.
+- The focused Chromium run of `a11y.spec.ts`, `calendar.spec.ts`, and `meeting.spec.ts` reported
+  `10 passed (4.8m)`, including the axe checks in both themes. Meeting UI unit tests reported
+  `45 passed (45)`.
