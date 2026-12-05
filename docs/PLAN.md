@@ -1,5 +1,11 @@
 # Oat — Plan & Task Board
 
+- [ ] Run integration and web E2E gates on hosted CI alongside the fast tier.
+  [task](tasks/ci-full-test-gates.md)
+
+- [ ] Launch scout: My Tasks toolbar fits 320px and 390px phone widths without changing desktop.
+  [task](tasks/tasks-toolbar-mobile.md)
+
 - [x] Web production startup config and site-wide security headers. [task](tasks/web-prod-config.md)
 
 - [ ] Settings load failure copy and retry. [task](tasks/settings-load-error.md)
