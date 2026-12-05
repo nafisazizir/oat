@@ -41,7 +41,8 @@ export type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'con
 
 type Patch = { title?: string; contentJson?: JSONContent };
 type Snapshot = { title: string; contentJson: JSONContent };
-type Draft = { base: Snapshot; version: number; patch: Patch };
+type Draft = { base: Snapshot; version: number; patch: Patch; updatedAt?: number };
+type DraftEntry = { key: string; value: string; draft: Draft };
 
 function parseDraft(value: string | null): Draft | null {
   if (!value) return null;
@@ -94,15 +95,18 @@ export function useAutosave({
   save?: SaveDocument;
 }) {
   const { client, registerNavigationGuard } = useWorkspaceHost();
-  const draftKey = `oat:document-draft:v1:${encodeURIComponent(accountId)}:${encodeURIComponent(id)}`;
+  const draftPrefix = `oat:document-draft:v1:${encodeURIComponent(accountId)}:${encodeURIComponent(id)}`;
   const [state, setState] = useState<SaveState>('idle');
   const [error, setError] = useState<string | null>(null);
   const versionRef = useRef(version);
   const base = useRef<Snapshot>(initial);
   const pending = useRef<Patch | null>(null);
   const inFlight = useRef<Patch | null>(null);
-  const storedDraft = useRef<string | null>(null);
-  const otherTabDraft = useRef<Draft | null>(null);
+  const draftKey = useRef<string | null>(null);
+  const ownPatch = useRef<Patch | null>(null);
+  const editedAt = useRef(0);
+  const recoveredDrafts = useRef<DraftEntry[]>([]);
+  const recoveredFields = useRef<{ title?: DraftEntry; contentJson?: DraftEntry }>({});
   const loadedDraft = useRef(false);
   const rebases = useRef(0);
   const firstDirtyAt = useRef<number | null>(null);
@@ -114,50 +118,41 @@ export function useAutosave({
     callbacks.current = { onSaved, onExternalChange, onRestore };
   });
 
-  const persist = useCallback(
-    (patch: Patch | null, replace = false) => {
-      try {
-        const storage = window.localStorage;
-        // A response from an older editor must not clear or replace a more recent draft.
-        const current = storage.getItem(draftKey);
-        if (current !== storedDraft.current) {
-          if (!replace) return;
-          otherTabDraft.current = parseDraft(current);
-        }
-        const other = otherTabDraft.current;
-        if (other && patch) {
-          if (patch.title !== undefined) delete other.patch.title;
-          if (patch.contentJson !== undefined) delete other.patch.contentJson;
-          if (other.patch.title === undefined && other.patch.contentJson === undefined) {
-            otherTabDraft.current = null;
-          }
-        }
-        const carried = otherTabDraft.current;
-        if (patch || carried) {
-          const otherPatch = carried?.patch;
-          const draft = JSON.stringify({
-            base: {
-              title: otherPatch?.title !== undefined ? carried!.base.title : base.current.title,
-              contentJson:
-                otherPatch?.contentJson !== undefined
-                  ? carried!.base.contentJson
-                  : base.current.contentJson,
-            },
-            version: carried ? Math.min(carried.version, versionRef.current) : versionRef.current,
-            patch: { ...otherPatch, ...patch },
-          } satisfies Draft);
-          storage.setItem(draftKey, draft);
-          storedDraft.current = draft;
-        } else {
-          storage.removeItem(draftKey);
-          storedDraft.current = null;
-        }
-      } catch {
-        // Storage can be disabled or full; keep the draft in the editor and still warn on exit.
+  const persist = useCallback(() => {
+    try {
+      const storage = window.localStorage;
+      const patch = ownPatch.current;
+      if (patch?.title !== undefined || patch?.contentJson !== undefined) {
+        draftKey.current ??= `${draftPrefix}:${crypto.getRandomValues(new Uint32Array(4)).join('-')}`;
+        storage.setItem(
+          draftKey.current,
+          JSON.stringify({
+            base: base.current,
+            version: versionRef.current,
+            patch,
+            updatedAt: editedAt.current,
+          } satisfies Draft),
+        );
+      } else if (draftKey.current) {
+        storage.removeItem(draftKey.current);
       }
-    },
-    [draftKey],
-  );
+    } catch {
+      // Storage can be disabled or full; keep the draft in the editor and still warn on exit.
+    }
+  }, [draftPrefix]);
+
+  const retireRecoveredDrafts = useCallback(() => {
+    try {
+      const storage = window.localStorage;
+      for (const { key, value } of recoveredDrafts.current) {
+        if (storage.getItem(key) === value) storage.removeItem(key);
+      }
+    } catch {
+      // Storage can be disabled.
+    }
+    recoveredDrafts.current = [];
+    recoveredFields.current = {};
+  }, []);
 
   /** `flush` itself, for retries and follow-up saves scheduled from inside it. */
   const again = useRef<() => Promise<void>>(async () => {});
@@ -168,6 +163,37 @@ export function useAutosave({
       const patch = pending.current;
       pending.current = null;
       firstDirtyAt.current = null;
+      const retired: Patch = {};
+      try {
+        const storage = window.localStorage;
+        const { title, contentJson } = recoveredFields.current;
+        if (
+          title &&
+          ownPatch.current?.title === undefined &&
+          storage.getItem(title.key) !== title.value
+        ) {
+          delete patch.title;
+          retired.title = base.current.title;
+        }
+        if (
+          contentJson &&
+          ownPatch.current?.contentJson === undefined &&
+          storage.getItem(contentJson.key) !== contentJson.value
+        ) {
+          delete patch.contentJson;
+          retired.contentJson = base.current.contentJson;
+        }
+      } catch {
+        // Storage can be disabled.
+      }
+      if (retired.title !== undefined || retired.contentJson !== undefined) {
+        callbacks.current.onRestore?.(retired);
+      }
+      if (patch.title === undefined && patch.contentJson === undefined) {
+        setState('idle');
+        setError(null);
+        return;
+      }
       inFlight.current = patch;
       setState('saving');
       const body = { baseVersion: versionRef.current, ...patch };
@@ -181,7 +207,12 @@ export function useAutosave({
         versionRef.current = doc.version;
         base.current = { title: doc.title, contentJson: doc.contentJson };
         rebases.current = 0;
-        persist(pending.current);
+        retireRecoveredDrafts();
+        if (ownPatch.current) {
+          if (pending.current?.title === undefined) delete ownPatch.current.title;
+          if (pending.current?.contentJson === undefined) delete ownPatch.current.contentJson;
+        }
+        persist();
         setError(null);
         // Keeps the sidebar's copy of the version current (renames from there send it).
         announceDocumentChange(doc);
@@ -197,7 +228,7 @@ export function useAutosave({
           rebases.current += 1;
           versionRef.current = server.version;
           base.current = { title: server.title, contentJson: server.contentJson };
-          persist(pending.current);
+          persist();
           sendNext = true;
         } else if (isApiError(err, 'stale_version')) {
           stopped.current = true;
@@ -216,7 +247,7 @@ export function useAutosave({
       }
       if (sendNext) void again.current();
     },
-    [id, client, save, persist],
+    [id, client, save, persist, retireRecoveredDrafts],
   );
 
   useEffect(() => {
@@ -239,7 +270,9 @@ export function useAutosave({
     (patch: Patch) => {
       if (!enabled) return;
       pending.current = { ...pending.current, ...patch };
-      persist({ ...inFlight.current, ...pending.current }, true);
+      ownPatch.current = { ...ownPatch.current, ...patch };
+      editedAt.current = Date.now();
+      persist();
       if (stopped.current) return;
       setState('pending');
       if (!inFlight.current) schedule();
@@ -250,15 +283,41 @@ export function useAutosave({
   useEffect(() => {
     if (!enabled || loadedDraft.current) return;
     loadedDraft.current = true;
-    let draft: Draft | null;
+    const entries: DraftEntry[] = [];
     try {
-      const value = window.localStorage.getItem(draftKey);
-      draft = parseDraft(value);
-      if (!draft) return;
-      storedDraft.current = value;
+      const storage = window.localStorage;
+      for (let index = 0; index < storage.length; index++) {
+        const key = storage.key(index);
+        if (!key || (key !== draftPrefix && !key.startsWith(`${draftPrefix}:`))) continue;
+        const value = storage.getItem(key);
+        const draft = parseDraft(value);
+        if (value && draft) entries.push({ key, value, draft });
+      }
     } catch {
       return;
     }
+    if (!entries.length) return;
+    recoveredDrafts.current = entries;
+    entries.sort((a, b) => (a.draft.updatedAt ?? 0) - (b.draft.updatedAt ?? 0));
+    let titleEntry: DraftEntry | undefined;
+    let contentEntry: DraftEntry | undefined;
+    for (const entry of entries) {
+      if (entry.draft.patch.title !== undefined) titleEntry = entry;
+      if (entry.draft.patch.contentJson !== undefined) contentEntry = entry;
+    }
+    const title = titleEntry?.draft;
+    const content = contentEntry?.draft;
+    const draft = {
+      base: {
+        title: title?.base.title ?? initial.title,
+        contentJson: content?.base.contentJson ?? initial.contentJson,
+      },
+      version: Math.min(title?.version ?? Infinity, content?.version ?? Infinity),
+      patch: {
+        ...(title?.patch.title !== undefined && { title: title.patch.title }),
+        ...(content?.patch.contentJson !== undefined && { contentJson: content.patch.contentJson }),
+      },
+    };
 
     const patch = draft.patch;
     if (versionRef.current >= draft.version) {
@@ -266,7 +325,7 @@ export function useAutosave({
       if (patch.title === base.current.title) delete patch.title;
       if (jsonEqual(patch.contentJson, base.current.contentJson)) delete patch.contentJson;
       if (patch.title === undefined && patch.contentJson === undefined) {
-        persist(null);
+        retireRecoveredDrafts();
         return;
       }
       if (!canRebase(patch, draft.base, base.current)) {
@@ -280,14 +339,17 @@ export function useAutosave({
       versionRef.current = draft.version;
       base.current = draft.base;
     }
+    recoveredFields.current = {
+      title: patch.title === undefined ? undefined : titleEntry,
+      contentJson: patch.contentJson === undefined ? undefined : contentEntry,
+    };
     pending.current = patch;
     callbacks.current.onRestore?.(patch);
     if (!stopped.current) {
-      persist(patch);
       setState('pending');
       schedule();
     }
-  }, [draftKey, enabled, persist, schedule]);
+  }, [draftPrefix, enabled, initial, retireRecoveredDrafts, schedule]);
 
   // Same-tab changes made elsewhere (sidebar rename/move, restore): adopt their version.
   useEffect(() => {
@@ -333,8 +395,10 @@ export function useAutosave({
     stopped.current = true;
     pending.current = null;
     clearTimeout(timer.current);
-    persist(null);
-  }, [persist]);
+    ownPatch.current = null;
+    persist();
+    retireRecoveredDrafts();
+  }, [persist, retireRecoveredDrafts]);
 
   /**
    * Saves everything pending and waits until nothing is in flight (before a server-side write such as
@@ -393,11 +457,13 @@ export function useAutosave({
       firstDirtyAt.current = null;
       versionRef.current = doc.version;
       base.current = { title: doc.title, contentJson: doc.contentJson };
-      persist(null);
+      ownPatch.current = null;
+      persist();
+      retireRecoveredDrafts();
       setState('idle');
       setError(null);
     },
-    [persist],
+    [persist, retireRecoveredDrafts],
   );
 
   return { state, error, queue, retry, flush, discard, settle, adopt, currentVersion, reset };

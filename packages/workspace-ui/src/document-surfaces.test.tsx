@@ -384,6 +384,47 @@ describe('PageEditor', () => {
     );
     await waitFor(() => expect(screen.getByTestId('save-status').dataset.state).toBe('saved'));
   });
+  it('does not restore a saved title from a second tab’s failed body draft', async () => {
+    const first = fake('unavailable');
+    const second = fake('unavailable');
+    const page = <PageEditor document={doc} workspace={workspace} />;
+    const a = render(page, { wrapper: first.Wrapper });
+    const b = render(page, { wrapper: second.Wrapper });
+    fireEvent.change(within(a.container).getByRole('textbox', { name: 'Title' }), {
+      target: { value: 'First tab title' },
+    });
+    await within(a.container).findByText('Couldn’t save');
+    const user = userEvent.setup();
+    await user.type(within(b.container).getByRole('textbox', { name: 'Note' }), 'Second tab body');
+    await within(b.container).findByText('Couldn’t save');
+
+    first.update.mockResolvedValueOnce({ ...doc, title: 'First tab title', version: 2 });
+    await user.click(within(a.container).getByRole('button', { name: 'Retry' }));
+    await waitFor(() =>
+      expect(within(a.container).getByTestId('save-status').dataset.state).toBe('saved'),
+    );
+    a.unmount();
+    b.unmount();
+
+    const reopened = fake();
+    render(
+      <PageEditor
+        document={{ ...doc, title: 'Renamed later', version: 3 }}
+        workspace={workspace}
+      />,
+      {
+        wrapper: reopened.Wrapper,
+      },
+    );
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Renamed later');
+    expect(await screen.findByRole('textbox', { name: 'Note' })).toHaveProperty(
+      'textContent',
+      expect.stringContaining('Second tab body'),
+    );
+    await waitFor(() => expect(screen.getByTestId('save-status').dataset.state).toBe('saved'));
+    expect(reopened.update).toHaveBeenCalledOnce();
+    expect(reopened.update.mock.calls[0]?.[1]).not.toHaveProperty('title');
+  });
   it('dismisses and disables the conflict toast when leaving its editor', async () => {
     const { Wrapper } = fake('conflict');
     const onReload = vi.fn();
