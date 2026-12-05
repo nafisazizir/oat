@@ -236,10 +236,8 @@ test('pages folder contents, keeps nested folders and hides private folders from
   await expect(rows.last()).toContainText('Planning note 25');
   await expect(more).toHaveCount(0);
 
-  await page
-    .getByTestId('page-tree')
-    .getByRole('button', { name: 'Expand Planning notes' })
-    .click();
+  const tree = page.getByTestId('page-tree');
+  await tree.getByRole('button', { name: 'Expand Planning notes' }).click();
   await rowAction(page, 'Planning note 3', 'Rename');
   const rename = page.getByRole('textbox', { name: /^Rename/ });
   await rename.fill('Planning note renamed');
@@ -248,6 +246,24 @@ test('pages folder contents, keeps nested folders and hides private folders from
   await expect(rows).toHaveCount(26);
   await expect(rows.last()).toContainText('Planning note 25');
   await expect(more).toHaveCount(0);
+
+  await tree.getByRole('button', { name: 'Load more' }).click();
+  await rowAction(page, 'Planning note 25', 'Rename');
+  await rename.fill('Final planning note');
+  await rename.press('Enter');
+  await expect(contents.getByRole('link', { name: 'Final planning note' })).toBeVisible();
+
+  await rowAction(page, 'Planning notes', 'New folder inside');
+  await expect(contents.getByRole('link', { name: 'New folder' })).toBeVisible();
+  await expect(contents.getByRole('link', { name: 'Planning note 23' })).toBeVisible();
+  await expect(rows).toHaveCount(27);
+  await expect(more).toHaveCount(0);
+
+  await rowAction(page, 'Planning note 24', 'Move to trash');
+  await expect(tree.getByRole('link', { name: 'Planning note 24' })).toHaveCount(0);
+  await expect(rows).toHaveCount(26);
+  await expect(contents.getByRole('link', { name: 'Planning note 24' })).toHaveCount(0);
+  await expect(contents.getByRole('link', { name: 'Final planning note' })).toBeVisible();
 
   await contents.getByRole('link', { name: /Reference material/ }).click();
   await expect(page).toHaveURL(`/d/${nested.id}`);
