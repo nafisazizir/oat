@@ -766,6 +766,37 @@ describe('ChatSession transport and navigation', () => {
     expect(input.value).toBe(question);
   });
 
+  it.each(['unchanged', 'edited'] as const)(
+    'only clears an unchanged composer when resending an %s dock suggestion',
+    async (draft) => {
+      const reply = stream();
+      const env = setup(async (request) =>
+        env.transport.mock.calls.length === 1
+          ? json({ error: { message: 'Service unavailable' } }, 503)
+          : reply.response(request.signal),
+      );
+      render(<ChatSession {...sessionProps} layout="dock" />, env);
+      const user = userEvent.setup();
+      const suggestion = screen.getByRole('button', { name: 'Summarize meeting' });
+      await user.click(suggestion);
+      await screen.findByRole('button', { name: 'Retry' });
+      const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask the assistant' });
+      expect(input.value).toBe('Summarize my notes');
+      const edit = ' with action items';
+      if (draft === 'edited') await user.type(input, edit);
+      await user.click(suggestion);
+      await act(async () => {
+        reply.start();
+        reply.text('Here is the summary.');
+        reply.finish();
+      });
+      expect(await screen.findByText('Here is the summary.')).toBeTruthy();
+      expect(input.value).toBe(draft === 'edited' ? `Summarize my notes${edit}` : '');
+      expect(screen.getAllByText('Summarize my notes')).toHaveLength(1);
+      expect(env.transport).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it('does not offer a resend when the answer stream fails after accepting the question', async () => {
     const reply = stream();
     const env = setup(async (request) => reply.response(request.signal));

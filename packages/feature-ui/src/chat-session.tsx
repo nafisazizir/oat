@@ -239,14 +239,19 @@ export function ChatSession({
   const rejectedQuestion = rejected?.parts.find((part) => part.type === 'text')?.text;
   const ask = useCallback(
     (text: string, { keepRejectedDraft = true } = {}) => {
-      const question = text.trim();
+      const question = text.trim().slice(0, MAX_QUESTION_CHARS);
       if (!question || busy) return;
-      if (keepRejectedDraft && rejectedQuestion) setDraft((current) => current ?? rejectedQuestion);
+      if (keepRejectedDraft) {
+        setDraft((current) => {
+          const composerText = current ?? rejectedQuestion;
+          return composerText === question ? null : (composerText ?? null);
+        });
+      }
       clearError();
       setSendRejected(false);
       setAnnouncement('The assistant is answering…');
       void sendMessage({
-        text: question.slice(0, MAX_QUESTION_CHARS),
+        text: question,
         ...(rejected ? { messageId: rejected.id } : {}),
       });
     },
@@ -323,14 +328,7 @@ export function ChatSession({
                 <AlertDescription>{failure.message}</AlertDescription>
                 {rejectedQuestion && (
                   <AlertAction>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        if (draft === rejectedQuestion) setDraft(null);
-                        ask(rejectedQuestion, { keepRejectedDraft: false });
-                      }}
-                    >
+                    <Button size="sm" variant="outline" onClick={() => ask(rejectedQuestion)}>
                       Retry
                     </Button>
                   </AlertAction>
