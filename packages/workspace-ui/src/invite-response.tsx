@@ -76,8 +76,17 @@ export function InviteResponse({
       {label}
     </Button>
   );
+  const openWorkspace = (workspaceId: string) =>
+    action(
+      'Open workspace',
+      async () => {
+        await client.workspaces.switchActive(workspaceId);
+        await onHome(true);
+      },
+      'default',
+    );
   let title = 'Invitation';
-  let description = '';
+  let description: React.ReactNode = '';
   let content: React.ReactNode;
   let notice = true;
   if (!invite) {
@@ -105,8 +114,22 @@ export function InviteResponse({
       title = 'Invitation declined';
       description = `You won’t be added to ${workspace.name}. If you change your mind, ask ${inviter} to invite you again.`;
     } else if (state === 'accepted') {
-      title = 'This invitation was already used';
-      description = `Sign in as ${email} to open ${workspace.name}.`;
+      if (invite.access === 'member') {
+        title = `You’re already in ${workspace.name}`;
+        description = (
+          <>
+            This invitation was already accepted. You’re signed in as{' '}
+            <span className="text-gray-1000">{invite.viewerEmail}</span>.
+          </>
+        );
+        content = openWorkspace(workspace.id);
+      } else {
+        title = 'This invitation was already used';
+        description =
+          invite.access === 'invited'
+            ? `Ask ${inviter} if you still need access to ${workspace.name}.`
+            : `Sign in as ${email} to open ${workspace.name}.`;
+      }
     } else {
       notice = false;
       title = `Join ${workspace.name}`;
@@ -131,10 +154,7 @@ export function InviteResponse({
             <p className="text-center text-copy-14 text-gray-900">
               You’re already a member of {workspace.name}.
             </p>
-            {action('Open workspace', async () => {
-              await client.workspaces.switchActive(workspace.id);
-              await onHome(true);
-            })}
+            {openWorkspace(workspace.id)}
           </>
         );
       else
@@ -180,7 +200,7 @@ export function InviteResponse({
       </AuthHeader>
       <AuthContent className="gap-4">
         {content}
-        {invite && notice && action('Go to Oat', onHome)}
+        {invite && notice && !content && action('Go to Oat', onHome)}
         {error && (
           <p role="alert" className="text-center text-copy-14 text-red-900">
             {error}

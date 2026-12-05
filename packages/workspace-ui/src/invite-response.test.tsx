@@ -72,6 +72,49 @@ it('switches an existing member into the workspace', async () => {
     expect.objectContaining({ path: '/api/workspaces/active', body: { workspaceId: 'w' } }),
   );
 });
+it('offers Open workspace when a signed-in member reopens an accepted invite', async () => {
+  const { transport, onHome } = setup({ ...initial, state: 'accepted', access: 'member' });
+  expect(screen.getByRole('heading', { name: 'You’re already in Acme' })).toBeDefined();
+  expect(screen.getByText(/This invitation was already accepted\./).textContent).toContain(
+    'You’re signed in as me@acme.test.',
+  );
+  expect(screen.queryByRole('button', { name: 'Go to Oat' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
+  await waitFor(() => expect(onHome).toHaveBeenCalledWith(true));
+  expect(transport).toHaveBeenCalledWith(
+    expect.objectContaining({ path: '/api/workspaces/active', body: { workspaceId: 'w' } }),
+  );
+});
+it('keeps the used-invite notice for another signed-in account or a removed invitee', () => {
+  const wrongAccount = render(
+    <InviteResponse
+      client={createOatClient(vi.fn())}
+      token={token}
+      initial={{
+        ...initial,
+        state: 'accepted',
+        viewerEmail: 'other@acme.test',
+        access: 'wrong-account',
+      }}
+      onHome={vi.fn()}
+      onSwitchAccount={vi.fn()}
+    />,
+  );
+  expect(
+    wrongAccount.getByRole('heading', { name: 'This invitation was already used' }),
+  ).toBeDefined();
+  expect(wrongAccount.getByText('Sign in as me@acme.test to open Acme.')).toBeDefined();
+  expect(wrongAccount.queryByRole('button', { name: 'Open workspace' })).toBeNull();
+  expect(wrongAccount.getByRole('button', { name: 'Go to Oat' })).toBeDefined();
+  wrongAccount.unmount();
+
+  setup({ ...initial, state: 'accepted', access: 'invited' });
+  expect(screen.getByRole('heading', { name: 'This invitation was already used' })).toBeDefined();
+  expect(screen.getByText('Ask Alex if you still need access to Acme.')).toBeDefined();
+  expect(screen.queryByText(/Sign in as/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Open workspace' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Go to Oat' })).toBeDefined();
+});
 it('shows action errors and allows retry', async () => {
   const transport = vi.fn<OatTransport>().mockResolvedValueOnce({
     status: 403,
