@@ -57,10 +57,21 @@ export function DesktopHandoff({
 
   async function continueToApp() {
     setUi({ step: 'ready', pending: true, error: null });
-    const { data, error } = await authClient.$fetch<{ redirectUrl: string }>(
-      DESKTOP_CODE_ENDPOINT,
-      { method: 'POST', body: { state, challenge } },
-    );
+    const result = await authClient
+      .$fetch<{ redirectUrl: string }>(DESKTOP_CODE_ENDPOINT, {
+        method: 'POST',
+        body: { state, challenge },
+      })
+      .catch(() => null);
+    if (!result) {
+      setUi({
+        step: 'ready',
+        pending: false,
+        error: 'Couldn’t reach Oat. Check your connection and try again.',
+      });
+      return;
+    }
+    const { data, error } = result;
     if (error || !data) {
       setUi({
         step: 'ready',

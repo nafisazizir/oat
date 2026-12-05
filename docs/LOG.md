@@ -516,5 +516,8 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Saved-chat load retry](tasks/saved-chat-retry.md) · Added an in-place Retry for
   saved conversations. Chromium recovered the same thread after an injected 503 without resending
   a prompt. The missing-conversation fallback remains New chat.
+- 2026-12-05 · [Browser shortcut hints](tasks/platform-shortcut-hints.md) · The web label regressions
+  went from two failures to three passing platform cases. Signed-in Linux Chromium runs captured the
+  before and after sidebar and verified Ctrl+K and Ctrl+, still open the intended views.
 - 2026-12-05 · [Trash pagination](tasks/trash-pagination.md) · The web Trash requests up to 24
   notes on open and appends older notes on demand. Desktop keeps its existing list contract.
