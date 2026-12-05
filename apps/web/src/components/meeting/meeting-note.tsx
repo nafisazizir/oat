@@ -238,7 +238,9 @@ export function MeetingNote({
       .get(doc.id, { transcript: true, beforeMs: first.startMs, beforeId: first.id })
       .then((next) => {
         setInfo((current) => {
-          const existing = current.transcript ?? [];
+          const existing = current.transcript ?? lines;
+          const existingWindow =
+            current.transcript !== undefined ? current.transcriptWindow : bounds;
           const seen = new Set(existing.map((l) => l.id));
           const prepended = (next.transcript ?? []).filter((l) => !seen.has(l.id));
           return {
@@ -246,14 +248,14 @@ export function MeetingNote({
             transcript: [...prepended, ...existing],
             transcriptWindow: {
               hasBefore: next.transcriptWindow?.hasBefore ?? false,
-              hasAfter: current.transcriptWindow?.hasAfter ?? false,
+              hasAfter: existingWindow?.hasAfter ?? false,
             },
           };
         });
       })
       .catch(() => setPageError('Couldn’t load earlier lines. Please try again.'))
       .finally(() => setLoadingEarlier(false));
-  }, [doc.id, lines, loadingEarlier]);
+  }, [bounds, doc.id, lines, loadingEarlier]);
 
   const loadMore = useCallback(() => {
     const last = lines.at(-1);
@@ -264,14 +266,16 @@ export function MeetingNote({
       .get(doc.id, { transcript: true, afterMs: last.startMs, afterId: last.id })
       .then((next) => {
         setInfo((current) => {
-          const existing = current.transcript ?? [];
+          const existing = current.transcript ?? lines;
+          const existingWindow =
+            current.transcript !== undefined ? current.transcriptWindow : bounds;
           const seen = new Set(existing.map((l) => l.id));
           const appended = (next.transcript ?? []).filter((l) => !seen.has(l.id));
           return {
             ...current,
             transcript: [...existing, ...appended],
             transcriptWindow: {
-              hasBefore: current.transcriptWindow?.hasBefore ?? false,
+              hasBefore: existingWindow?.hasBefore ?? false,
               hasAfter: next.transcriptWindow?.hasAfter ?? false,
             },
           };
@@ -279,7 +283,7 @@ export function MeetingNote({
       })
       .catch(() => setPageError('Couldn’t load later lines. Please try again.'))
       .finally(() => setLoadingMore(false));
-  }, [doc.id, lines, loadingMore]);
+  }, [bounds, doc.id, lines, loadingMore]);
 
   const [picked, setPicked] = useState<{ id: string; link: string | null } | null>(null);
   const focusId = picked && picked.link === linkKey ? picked.id : linked;
@@ -306,20 +310,28 @@ export function MeetingNote({
         .get(doc.id, { transcript: true, after: lastStart })
         .then((next) => {
           if (stop) return;
-          setInfo((current) => ({
-            ...next,
-            transcript: appendLines(current.transcript ?? lines, next.transcript ?? [], lastStart),
-            ...(next.transcriptWindow
-              ? {
-                  transcriptWindow: {
-                    hasBefore: current.transcriptWindow?.hasBefore ?? false,
-                    hasAfter: next.transcriptWindow.hasAfter,
-                  },
-                }
-              : current.transcriptWindow
-                ? { transcriptWindow: current.transcriptWindow }
-                : {}),
-          }));
+          setInfo((current) => {
+            const existingWindow =
+              current.transcript !== undefined ? current.transcriptWindow : bounds;
+            return {
+              ...next,
+              transcript: appendLines(
+                current.transcript ?? lines,
+                next.transcript ?? [],
+                lastStart,
+              ),
+              ...(next.transcriptWindow
+                ? {
+                    transcriptWindow: {
+                      hasBefore: existingWindow?.hasBefore ?? false,
+                      hasAfter: next.transcriptWindow.hasAfter,
+                    },
+                  }
+                : existingWindow
+                  ? { transcriptWindow: existingWindow }
+                  : {}),
+            };
+          });
           setNow(Date.now());
         })
         .catch(() => !stop && setNow(Date.now()));
@@ -328,7 +340,7 @@ export function MeetingNote({
       stop = true;
       clearTimeout(timer);
     };
-  }, [polling, doc.id, lastStart, lines, now]);
+  }, [bounds, polling, doc.id, lastStart, lines, now]);
 
   const items = useMemo<TranscriptItem[]>(() => {
     const merged = new Map<string, TranscriptItem>(
