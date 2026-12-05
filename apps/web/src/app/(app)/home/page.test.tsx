@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import HomePage from './page';
 
 const shell = vi.hoisted(() => ({
-  getShellData: vi.fn(),
+  loadHomeNotes: vi.fn(),
 }));
 
 vi.mock('@/server/shell', () => shell);
@@ -17,13 +17,14 @@ vi.mock('@/components/calendar/upcoming-meetings', () => ({
 }));
 
 describe('Home', () => {
+  const firstPage = { searchParams: Promise.resolve({}) };
   beforeEach(() => {
     vi.resetAllMocks();
-    shell.getShellData.mockResolvedValue({ documents: [] });
+    shell.loadHomeNotes.mockResolvedValue({ documents: [], hasMore: false });
   });
 
   it('shows a shared empty state without duplicating the shell note action', async () => {
-    const html = renderToStaticMarkup(await HomePage());
+    const html = renderToStaticMarkup(await HomePage(firstPage));
     expect(html).toContain('No notes yet');
     expect(html).toContain('data-slot="empty"');
     expect(html).toContain('Create a note or start a meeting to capture what matters.');
@@ -39,10 +40,10 @@ describe('Home', () => {
       kind: 'meeting',
       updatedAt: '2026-01-01T12:00:00Z',
     };
-    shell.getShellData.mockResolvedValue({
+    shell.loadHomeNotes.mockResolvedValue({
       documents: [document, { ...document, id: 'page-1', title: 'Ideas', kind: 'page' }],
     });
-    const html = renderToStaticMarkup(await HomePage());
+    const html = renderToStaticMarkup(await HomePage(firstPage));
     expect(html).toContain('href="/d/note-1"');
     expect(html).toContain('href="/d/page-1"');
     expect(html).toContain('Design sync');
@@ -54,7 +55,18 @@ describe('Home', () => {
   });
 
   it('lets loader failures reach the route error boundary', async () => {
-    shell.getShellData.mockRejectedValue(new Error('Unavailable'));
-    await expect(HomePage()).rejects.toThrow('Unavailable');
+    shell.loadHomeNotes.mockRejectedValue(new Error('Unavailable'));
+    await expect(HomePage(firstPage)).rejects.toThrow('Unavailable');
+  });
+
+  it('links to adjacent bounded pages', async () => {
+    shell.loadHomeNotes.mockResolvedValue({ documents: [], hasMore: true });
+    const html = renderToStaticMarkup(
+      await HomePage({ searchParams: Promise.resolve({ page: '2' }) }),
+    );
+    expect(shell.loadHomeNotes).toHaveBeenCalledWith(2);
+    expect(html).toContain('href="/home"');
+    expect(html).toContain('href="/home?page=3"');
+    expect(html).toMatch(/<a [^>]*href="\/home\?page=3"[^>]*>Load more<\/a>/);
   });
 });

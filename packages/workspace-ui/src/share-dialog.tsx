@@ -76,8 +76,8 @@ export function accessSummary(s: DocumentSharing, isOwner: boolean): string {
  * The document page's "Share" button + dialog (5.3): general access (private / workspace / anyone with
  * the link), copy and reset the link, and — for meetings shared by link — whether link viewers see the
  * transcript (off by default). Access and transcript changes apply optimistically: the dialog shows the new
- * state at once, `PATCH /api/documents/:id/share` confirms it, and a failure puts the previous state back with
- * a toast. Sharing doesn't bump the content version, so the open editor's autosave is unaffected.
+ * state at once, `PATCH /api/documents/:id/share` confirms it, and a failure puts the last server-confirmed state back
+ * with a toast. Sharing doesn't bump the content version, so the open editor's autosave is unaffected.
  */
 export function ShareDialog({ documentId }: { documentId: string }) {
   const host = useWorkspaceHost();
@@ -90,6 +90,8 @@ export function ShareDialog({ documentId }: { documentId: string }) {
   const ids = { transcript: useId(), link: useId() };
   /** Each change gets a number: only the newest one's answer (or rollback) is applied. */
   const latest = useRef(0);
+  /** The settings the server last confirmed: what a failed change rolls back to, never optimistic state. */
+  const confirmed = useRef<DocumentSharing | null>(null);
   /**
    * Writes go out one at a time, in the order the user made them: two overlapping PATCHes could otherwise
    * commit in reverse and leave the server more open than the dialog shows.
@@ -112,42 +114,49 @@ export function ShareDialog({ documentId }: { documentId: string }) {
     setOpen(next);
     if (!next || !host.online) return;
     setLoadError(null);
-    host.client.documents
-      .sharing(documentId)
-      .then(setSharing, (error: unknown) =>
+    host.client.documents.sharing(documentId).then(
+      (next) => {
+        confirmed.current = next;
+        setSharing(next);
+      },
+      (error: unknown) =>
         setLoadError(error instanceof Error ? error.message : 'Couldn’t load sharing settings.'),
-      );
+    );
   }
+
+  /** Writes settle in order: record each answer, and show it only if no newer change is pending. */
+  const settle = useCallback((seq: number, next?: DocumentSharing) => {
+    if (next) confirmed.current = next;
+    if (seq === latest.current) setSharing(confirmed.current);
+  }, []);
 
   /** Optimistic change: show `optimistic` now, confirm with the server, roll back on failure. */
   const change = useCallback(
     async (input: UpdateSharingInput, optimistic: Partial<DocumentSharing>) => {
-      const previous = sharing;
-      if (!previous) return;
+      if (!sharing) return;
       const seq = ++latest.current;
-      setSharing({ ...previous, ...optimistic });
+      setSharing({ ...sharing, ...optimistic });
       try {
-        const next = await send(input);
-        if (seq === latest.current) setSharing(next);
+        settle(seq, await send(input));
         host.refresh();
       } catch (error) {
-        if (seq === latest.current) setSharing(previous);
+        settle(seq);
         toast.error(
           error instanceof OatApiError ? error.message : 'Couldn’t update sharing. Try again.',
         );
       }
     },
-    [host, send, sharing],
+    [host, send, settle, sharing],
   );
 
   async function rotate() {
     setRotating(true);
     const seq = ++latest.current;
     try {
-      const next = await send({ rotateLink: true });
-      if (seq === latest.current) setSharing(next);
+      settle(seq, await send({ rotateLink: true }));
       toast.success('New link created. The old link no longer works.');
     } catch (error) {
+      settle(seq);
       toast.error(
         error instanceof OatApiError ? error.message : 'Couldn’t reset the link. Try again.',
       );

@@ -222,6 +222,30 @@ describe('ShareDialog', () => {
     expect(toast.error).toHaveBeenCalledWith('Sharing denied');
     expect(host.refresh).not.toHaveBeenCalled();
   });
+  it('shows the last confirmed access after two overlapping changes both fail', async () => {
+    const { Wrapper, updateSharing } = fake();
+    const rejects: ((error: Error) => void)[] = [];
+    const pending = () => new Promise<never>((_, reject) => rejects.push(reject));
+    updateSharing.mockImplementationOnce(pending).mockImplementationOnce(pending);
+    render(<ShareDialog documentId={doc.id} />, { wrapper: Wrapper });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Share' }));
+    await user.click(await screen.findByRole('radio', { name: /Workspace Everyone/ }));
+    await user.click(screen.getByRole('radio', { name: /Anyone with the link/ }));
+    expect(updateSharing).toHaveBeenCalledTimes(1);
+
+    const unavailable = new OatApiError(503, 'unavailable', 'Sharing is unavailable');
+    await act(async () => rejects[0]!(unavailable));
+    await waitFor(() => expect(updateSharing).toHaveBeenCalledTimes(2));
+    await act(async () => rejects[1]!(unavailable));
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('radio', { name: /Private Only you/ }).getAttribute('aria-checked'),
+      ).toBe('true'),
+    );
+    expect(screen.getByTestId('share-summary').textContent).toBe('Only you can open this.');
+  });
 });
 
 describe('PageEditor', () => {

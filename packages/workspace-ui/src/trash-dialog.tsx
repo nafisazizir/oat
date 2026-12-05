@@ -24,7 +24,7 @@ import { useState } from 'react';
 
 import { type DocumentNode, titleOf } from './tree';
 
-import { useShellData } from './shell-data';
+import { useOptimisticTree, useShellData } from './shell-data';
 import { useTreeActions } from './tree-actions';
 import { OfflineState } from './offline-state';
 
@@ -46,6 +46,7 @@ export function TrashDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { trash } = useShellData();
+  const { trashStatus } = useOptimisticTree();
   const { online } = useWorkspaceHost();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -56,6 +57,10 @@ export function TrashDialog({
         </DialogHeader>
         {!online ? (
           <OfflineState />
+        ) : trashStatus === 'loading' ? (
+          <p role="status">Loading trash…</p>
+        ) : trashStatus === 'error' ? (
+          <p role="alert">Couldn’t load trash. Close and reopen Trash to try again.</p>
         ) : trash.length === 0 ? (
           <EmptyState
             icon={IconTrash}
