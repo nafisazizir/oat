@@ -47,11 +47,14 @@ export default async function DocumentPage({ params, searchParams }: Props) {
   if (docId === ERROR_PROBE_ID && process.env.NODE_ENV !== 'production') {
     throw new Error('Error-boundary probe: this page always fails in development.');
   }
+  // `?t=<s>&seg=<id>` opens the transcript at that moment (citations, transcript search hits).
+  const focus = searchParams.then(parseDeepLink);
   // The meeting side (3.4) loads alongside: one round trip less before the page streams.
-  const [data, shell, meetingInfo] = await Promise.all([
+  const [data, shell, meetingInfo, link] = await Promise.all([
     loadDocumentPage(docId),
     getShellData(),
-    loadDocumentMeeting(docId),
+    focus.then((link) => loadDocumentMeeting(docId, wantsTranscript(link))),
+    focus,
   ]);
   if (!data) notFound();
   // The item's own workspace (it can be opened from a link while another one is active).
@@ -61,13 +64,11 @@ export default async function DocumentPage({ params, searchParams }: Props) {
 
   if (data.type === 'document') {
     const doc = data.document;
-    // `?t=<s>&seg=<id>` (citations, transcript search hits) opens the transcript at that moment (6.4).
-    const focus = parseDeepLink(await searchParams);
     // A meeting note (3.4) shows its header and transcript panel itself (the panel opens at a deep link's
     // moment); the assistant's own transcript reader is only for anything else.
     const meeting = doc.kind === 'meeting' ? meetingInfo : null;
     const transcript =
-      !meeting && doc.kind === 'meeting' && wantsTranscript(focus)
+      !meeting && doc.kind === 'meeting' && wantsTranscript(link)
         ? await loadDocumentTranscript(doc.id)
         : null;
     return (
@@ -79,7 +80,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
           available={doc.deletedAt === null}
           layout={meeting ? 'dock' : 'panel'}
           transcript={transcript}
-          focus={focus}
+          focus={link}
         >
           {/* A conflicted copy (3.5): where it came from and how to resolve it. Streams in on its own. */}
           <Suspense fallback={null}>
@@ -91,7 +92,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
               document={doc}
               workspace={workspace}
               initial={meeting}
-              focus={focus}
+              focus={link}
               eventLine={
                 // Keyed: rendered among the client header's children (React warns otherwise).
                 <Suspense key="calendar-event" fallback={null}>
