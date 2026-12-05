@@ -20,6 +20,7 @@ import { formatDay } from './format';
 import { featureListClass, featureRowClass } from './list-styles';
 import {
   formatTimestamp,
+  MAX_SEARCH_QUERY_LENGTH,
   type NoteHit,
   type SearchResponse,
   type SearchSection,
@@ -172,7 +173,10 @@ export function SearchView({
 }) {
   const { workspaceId, searchSources: sources, notify } = useFeatureUi();
   const [attempt, setAttempt] = useState(0);
-  const search = useSearch(query, { type: 'all', workspaceId, limit: PAGE, attempt });
+  const [draft, setDraft] = useState<{ forQuery: string; value: string }>();
+  if (draft && draft.forQuery !== query) setDraft(undefined);
+  const inputQuery = draft?.forQuery === query ? draft.value : query;
+  const search = useSearch(inputQuery, { type: 'all', workspaceId, limit: PAGE, attempt });
   // "Load more" pages per tab, kept only while the first page they continue is on screen.
   const [more, setMore] = useState<Extra>({});
   const [loadingMore, setLoadingMore] = useState(false);
@@ -181,7 +185,7 @@ export function SearchView({
     () => () => {
       paging.current?.abort();
     },
-    [query, workspaceId, sources],
+    [inputQuery, workspaceId, sources],
   );
 
   const result = search.status === 'done' || search.status === 'loading' ? search : undefined;
@@ -224,7 +228,7 @@ export function SearchView({
     }
   }
 
-  const q = query.trim();
+  const q = inputQuery.trim();
   const pending = search.status === 'loading';
 
   return (
@@ -240,9 +244,15 @@ export function SearchView({
             type="search"
             aria-label="Search notes and transcripts"
             placeholder="Search notes and transcripts…"
-            value={query}
+            value={inputQuery}
             onChange={(event) => {
-              onQueryChange(event.target.value);
+              const next = event.target.value;
+              if (next.length > MAX_SEARCH_QUERY_LENGTH) {
+                setDraft({ forQuery: query, value: next });
+              } else {
+                setDraft(undefined);
+                onQueryChange(next);
+              }
             }}
           />
           <InputGroupAddon>

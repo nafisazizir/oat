@@ -333,6 +333,31 @@ describe('SearchDialog', () => {
 });
 
 describe('SearchView', () => {
+  it('keeps an overlong paste editable without sending it to the Search page route', async () => {
+    const onQueryChange = vi.fn();
+    const search = vi.fn(async (query: string) => ({ query }));
+    render(
+      <SearchView query="word" type="notes" onQueryChange={onQueryChange} onTypeChange={vi.fn()} />,
+      { wrapper: wrap(adapter([{ id: 'server', search }])) },
+    );
+    const user = userEvent.setup();
+    const input = screen.getByRole<HTMLInputElement>('searchbox');
+    await user.click(input);
+    await user.keyboard('{Control>}a{/Control}');
+    const pasted = 'word '.repeat(210);
+    await user.paste(pasted);
+    expect(onQueryChange).not.toHaveBeenCalled();
+    expect(input.value).toBe(pasted);
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Search queries can be up to 200 characters.',
+    );
+
+    await user.keyboard('{Control>}a{/Control}');
+    await user.paste('shorter');
+    expect(onQueryChange).toHaveBeenCalledExactlyOnceWith('shorter');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('explains an overlong query from the URL without searching or offering retry', async () => {
     const search = vi.fn();
     render(
