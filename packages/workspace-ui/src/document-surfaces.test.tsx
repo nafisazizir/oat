@@ -4,7 +4,7 @@ import type { DocumentDetail, DocumentSharing, FolderSummary } from '@oat/servic
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
 import { FolderView, ShellFolderView } from './folder-view';
 import { WorkspaceHost } from './host';
@@ -77,7 +77,13 @@ const shell: ShellData = {
 
 function fake(
   mode:
-    'success' | 'conflict' | 'rebase' | 'error' | 'share-error' | 'share-update-error' = 'success',
+    | 'success'
+    | 'conflict'
+    | 'rebase'
+    | 'error'
+    | 'unavailable'
+    | 'share-error'
+    | 'share-update-error' = 'success',
 ) {
   let current = doc;
   let access = sharing;
@@ -97,6 +103,11 @@ function fake(
       body = access;
     } else if (request.method === 'PATCH') {
       updates++;
+      if (mode === 'unavailable')
+        return {
+          status: 503,
+          json: async () => ({ error: { code: 'unavailable', message: 'Unavailable' } }),
+        };
       if (mode === 'error')
         return {
           status: 403,
@@ -197,6 +208,8 @@ describe('ShareDialog', () => {
 });
 
 describe('PageEditor', () => {
+  beforeEach(() => window.localStorage.clear());
+
   it('autosaves title and real editor body changes with the current baseVersion', async () => {
     const { Wrapper, update, host } = fake();
     let state: ReturnType<typeof usePageEditor> | undefined;
@@ -294,6 +307,52 @@ describe('PageEditor', () => {
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Unsaved title');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+  });
+  it('restores a failed title and body on remount, then retries the save', async () => {
+    const { Wrapper } = fake('unavailable');
+    const page = <PageEditor document={doc} workspace={workspace} />;
+    const { unmount } = render(page, { wrapper: Wrapper });
+    const body = await screen.findByRole('textbox', { name: 'Note' });
+    await userEvent.setup().type(body, 'Draft body');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Draft title' },
+    });
+    expect(await screen.findByText('Couldn’t save')).toBeTruthy();
+    unmount();
+
+    const recovered = fake();
+    const reopened = render(page, { wrapper: recovered.Wrapper });
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Draft title');
+    expect(await screen.findByRole('textbox', { name: 'Note' })).toHaveProperty(
+      'textContent',
+      expect.stringContaining('Draft body'),
+    );
+    await waitFor(() => expect(screen.getByTestId('save-status').dataset.state).toBe('saved'));
+    expect(recovered.update).toHaveBeenCalledTimes(1);
+    reopened.unmount();
+
+    render(page, { wrapper: recovered.Wrapper });
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', doc.title);
+  });
+  it('keeps a recovered draft visible without overwriting a newer server edit', async () => {
+    const { Wrapper } = fake('unavailable');
+    const { unmount } = render(<PageEditor document={doc} workspace={workspace} />, {
+      wrapper: Wrapper,
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Local title' },
+    });
+    expect(await screen.findByText('Couldn’t save')).toBeTruthy();
+    unmount();
+
+    const reopened = fake();
+    render(
+      <PageEditor document={{ ...doc, title: 'Server title', version: 2 }} workspace={workspace} />,
+      { wrapper: reopened.Wrapper },
+    );
+    expect(await screen.findByText('Changed elsewhere')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Local title');
+    expect(reopened.update).not.toHaveBeenCalled();
   });
   it('renders empty, read-only pages without saving', async () => {
     const { Wrapper, update } = fake();

@@ -11,7 +11,6 @@ import {
   IconPlayerPlay,
   IconPlayerStop,
 } from '@tabler/icons-react';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -19,6 +18,7 @@ import { createPortal } from 'react-dom';
 import { browserRecording, supportsRecording } from '@/lib/browser-recording';
 import { useHydrated } from '@/lib/use-hydrated';
 import { useShellData } from '@oat/workspace-ui/shell-data';
+import { useWorkspaceHost } from '@oat/workspace-ui/host';
 
 export function useBrowserRecording() {
   return useSyncExternalStore(
@@ -260,6 +260,7 @@ function SyncWarning({ message, recovery = false }: { message: string; recovery?
 
 /** The singleton keeps capture and queued sync alive across client-side navigation. */
 export function BrowserRecordingBanner() {
+  const { Link } = useWorkspaceHost();
   const state = useBrowserRecording();
   const pathname = usePathname();
   const recovery = state.recoveryError ? (
@@ -278,7 +279,10 @@ export function BrowserRecordingBanner() {
       {recovery}
       <div className="flex flex-col gap-2 border-b border-gray-alpha-400 bg-background-100 px-4 py-2">
         <div className="flex items-center gap-3">
-          <Link href={`/d/${state.documentId}`} className="text-label-14 text-brand-900 underline">
+          <Link
+            route={{ view: 'document', id: state.documentId }}
+            className="text-label-14 text-brand-900 underline"
+          >
             Open recording note
           </Link>
           {!['idle', 'ended'].includes(state.status) && <LiveControls state={state} />}

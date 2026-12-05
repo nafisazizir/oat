@@ -217,6 +217,65 @@ test('edit the body, then rename from the sidebar: no false conflict, the editor
   await expect(editor(page).getByText('First line and more')).toBeVisible();
 });
 
+test.describe('failed saves', () => {
+  test.use({ allowConsoleErrors: true });
+
+  test('Oat navigation warns and reopening restores the draft', async ({ page }, testInfo) => {
+    const doc = await apiCreateDocument(page, { title: 'Meeting input' });
+    const api = `/api/documents/${doc.id}`;
+    const endpoint = `**${api}`;
+    await page.route(endpoint, (route) =>
+      route.request().method() === 'PATCH'
+        ? route.fulfill({
+            status: 503,
+            json: { error: { code: 'unavailable', message: 'Service unavailable' } },
+          })
+        : route.continue(),
+    );
+    const href = `/d/${doc.id}`;
+    await page.goto(href);
+    await editor(page).fill('Irreplaceable meeting input');
+    await expect(page.getByText('Couldn’t save')).toBeVisible();
+    const screenshot = (name: string) =>
+      page.screenshot({
+        path: testInfo.outputPath(name),
+        style: 'nextjs-portal { display: none !important; }',
+      });
+    await screenshot('01-failed-save-before-leaving.png');
+
+    const home = page.getByRole('link', { name: 'Oat', exact: true });
+    const cancel = page.waitForEvent('dialog').then(async (dialog) => {
+      await dialog.dismiss();
+      expect(dialog.message()).toContain('Leave this page?');
+    });
+    await home.click();
+    await cancel;
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    await expect(editor(page)).toHaveText('Irreplaceable meeting input');
+
+    const leave = page.waitForEvent('dialog').then((dialog) => dialog.accept());
+    await home.click();
+    await leave;
+    await expect(page).toHaveURL(/\/home$/);
+    await treeRow(page, doc.title).getByRole('link').click();
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    await expect(editor(page)).toHaveText('Irreplaceable meeting input');
+    await expect(page.getByText('Couldn’t save')).toBeVisible();
+    await screenshot('02-failed-save-after-reopening.png');
+
+    await page.unroute(endpoint);
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await saved(page);
+    const response = await page.request.get(api);
+    expect(response.ok()).toBe(true);
+    expect(JSON.stringify((await response.json()).contentJson)).toContain(
+      'Irreplaceable meeting input',
+    );
+    await home.click();
+    await expect(page).toHaveURL(/\/home$/);
+  });
+});
+
 test.describe('conflicts', () => {
   // The 409 itself is logged by the browser as a failed resource load.
   test.use({ allowConsoleErrors: true });

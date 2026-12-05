@@ -10,6 +10,8 @@ export type WorkspaceHost = {
   client: OatClient;
   route: AppRoute;
   navigate(route: AppRoute, options?: { replace?: boolean }): void;
+  registerNavigationGuard?(guard: () => Promise<boolean>): () => void;
+  confirmNavigation?(): Promise<boolean>;
   hrefOf(route: AppRoute): string;
   Link: ComponentType<{ route: AppRoute } & Omit<ComponentProps<'a'>, 'href'>>;
   refresh(): void;

@@ -14,7 +14,7 @@ import type {
   DocumentDetail,
   UpdateDocumentInput,
 } from '@oat/services/dto/api-types';
-import { canRebase } from '@oat/services/json-equal';
+import { canRebase, jsonEqual } from '@oat/services/json-equal';
 import { useWorkspaceHost } from './host';
 
 const isApiError = (error: unknown, code?: string): error is OatApiError =>
@@ -41,6 +41,7 @@ export type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'con
 
 type Patch = { title?: string; contentJson?: JSONContent };
 type Snapshot = { title: string; contentJson: JSONContent };
+type Draft = { base: Snapshot; version: number; patch: Patch };
 
 /** Puts a failed patch back in front of anything typed since (newer values win). */
 function keepUnsaved(pending: { current: Patch | null }, failed: Patch) {
@@ -56,43 +57,76 @@ function keepUnsaved(pending: { current: Patch | null }, failed: Patch) {
  * fields this patch writes (e.g. the page was only renamed from the sidebar while the body was edited),
  * the patch is re-sent on the new version. Otherwise saving stops and the state becomes `conflict` (the
  * page offers a reload; 3.5 adds conflicted copies). Network/server errors keep the edits and retry while
- * the editor is open; leaving the page flushes what's pending once.
+ * the editor is open. A local draft survives leaving; it is replayed only if it won't overwrite newer
+ * server changes.
  */
 export function useAutosave({
+  accountId,
   id,
   version,
   initial,
   enabled,
+  onRestore,
   onSaved,
   onExternalChange,
   save,
 }: {
+  accountId: string;
   id: string;
   version: number;
   /** The document as loaded (the base the first patch is made on). */
   initial: Snapshot;
   enabled: boolean;
+  onRestore?: (patch: Patch) => void;
   onSaved?: (doc: DocumentDetail, patch: Patch) => void;
   /** Same-tab change from elsewhere in the app (e.g. a sidebar rename) — already applied server-side. */
   onExternalChange?: (change: DocumentChangedDetail) => void;
   save?: SaveDocument;
 }) {
-  const { client } = useWorkspaceHost();
+  const { client, registerNavigationGuard } = useWorkspaceHost();
+  const draftKey = `oat:document-draft:v1:${encodeURIComponent(accountId)}:${encodeURIComponent(id)}`;
   const [state, setState] = useState<SaveState>('idle');
   const [error, setError] = useState<string | null>(null);
   const versionRef = useRef(version);
   const base = useRef<Snapshot>(initial);
   const pending = useRef<Patch | null>(null);
-  const inFlight = useRef(false);
+  const inFlight = useRef<Patch | null>(null);
+  const storedDraft = useRef<string | null>(null);
+  const loadedDraft = useRef(false);
   const rebases = useRef(0);
   const firstDirtyAt = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const stopped = useRef(false);
   const unmounted = useRef(false);
-  const callbacks = useRef({ onSaved, onExternalChange });
+  const callbacks = useRef({ onSaved, onExternalChange, onRestore });
   useEffect(() => {
-    callbacks.current = { onSaved, onExternalChange };
+    callbacks.current = { onSaved, onExternalChange, onRestore };
   });
+
+  const persist = useCallback(
+    (patch: Patch | null, replace = false) => {
+      try {
+        const storage = window.localStorage;
+        // A response from an older editor must not clear or replace a more recent draft.
+        if (!replace && storage.getItem(draftKey) !== storedDraft.current) return;
+        if (patch) {
+          const draft = JSON.stringify({
+            base: base.current,
+            version: versionRef.current,
+            patch,
+          } satisfies Draft);
+          storage.setItem(draftKey, draft);
+          storedDraft.current = draft;
+        } else {
+          storage.removeItem(draftKey);
+          storedDraft.current = null;
+        }
+      } catch {
+        // Storage can be disabled or full; keep the draft in the editor and still warn on exit.
+      }
+    },
+    [draftKey],
+  );
 
   /** `flush` itself, for retries and follow-up saves scheduled from inside it. */
   const again = useRef<() => Promise<void>>(async () => {});
@@ -103,7 +137,7 @@ export function useAutosave({
       const patch = pending.current;
       pending.current = null;
       firstDirtyAt.current = null;
-      inFlight.current = true;
+      inFlight.current = patch;
       setState('saving');
       const body = { baseVersion: versionRef.current, ...patch };
       const keepalive = options.keepalive && JSON.stringify(body).length < KEEPALIVE_LIMIT;
@@ -116,6 +150,7 @@ export function useAutosave({
         versionRef.current = doc.version;
         base.current = { title: doc.title, contentJson: doc.contentJson };
         rebases.current = 0;
+        persist(pending.current);
         setError(null);
         // Keeps the sidebar's copy of the version current (renames from there send it).
         announceDocumentChange(doc);
@@ -131,6 +166,7 @@ export function useAutosave({
           rebases.current += 1;
           versionRef.current = server.version;
           base.current = { title: server.title, contentJson: server.contentJson };
+          persist(pending.current);
           sendNext = true;
         } else if (isApiError(err, 'stale_version')) {
           stopped.current = true;
@@ -145,11 +181,11 @@ export function useAutosave({
           }
         }
       } finally {
-        inFlight.current = false;
+        inFlight.current = null;
       }
       if (sendNext) void again.current();
     },
-    [id, client, save],
+    [id, client, save, persist],
   );
 
   useEffect(() => {
@@ -170,22 +206,69 @@ export function useAutosave({
   /** Records a change (title and/or content) to be saved soon. */
   const queue = useCallback(
     (patch: Patch) => {
-      if (!enabled || stopped.current) return;
+      if (!enabled) return;
       pending.current = { ...pending.current, ...patch };
+      persist({ ...inFlight.current, ...pending.current }, true);
+      if (stopped.current) return;
       setState('pending');
       if (!inFlight.current) schedule();
     },
-    [enabled, schedule],
+    [enabled, persist, schedule],
   );
+
+  useEffect(() => {
+    if (!enabled || loadedDraft.current) return;
+    loadedDraft.current = true;
+    let draft: Draft;
+    try {
+      const value = window.localStorage.getItem(draftKey);
+      if (!value) return;
+      draft = JSON.parse(value) as Draft;
+      if (!draft.base || !draft.patch || !Number.isInteger(draft.version)) return;
+      storedDraft.current = value;
+    } catch {
+      return;
+    }
+
+    const patch = draft.patch;
+    if (versionRef.current >= draft.version) {
+      // An earlier request may have succeeded after the editor unmounted.
+      if (patch.title === base.current.title) delete patch.title;
+      if (jsonEqual(patch.contentJson, base.current.contentJson)) delete patch.contentJson;
+      if (patch.title === undefined && patch.contentJson === undefined) {
+        persist(null);
+        return;
+      }
+      if (!canRebase(patch, draft.base, base.current)) {
+        base.current = draft.base;
+        versionRef.current = draft.version;
+        stopped.current = true;
+        setState('conflict');
+      }
+    } else {
+      // The router may have cached a server snapshot older than the draft's base.
+      versionRef.current = draft.version;
+      base.current = draft.base;
+    }
+    pending.current = patch;
+    callbacks.current.onRestore?.(patch);
+    if (!stopped.current) {
+      persist(patch);
+      setState('pending');
+      schedule();
+    }
+  }, [draftKey, enabled, persist, schedule]);
 
   // Same-tab changes made elsewhere (sidebar rename/move, restore): adopt their version.
   useEffect(() => {
     const listener = (event: Event) => {
       const detail = (event as CustomEvent<DocumentChangedDetail>).detail;
-      if (detail.id !== id || detail.version <= versionRef.current) return;
+      if (stopped.current || detail.id !== id || detail.version <= versionRef.current) return;
       versionRef.current = detail.version;
       base.current = { ...base.current, title: detail.title };
-      callbacks.current.onExternalChange?.(detail);
+      if (pending.current?.title === undefined && inFlight.current?.title === undefined) {
+        callbacks.current.onExternalChange?.(detail);
+      }
     };
     window.addEventListener(DOCUMENT_CHANGED_EVENT, listener);
     return () => window.removeEventListener(DOCUMENT_CHANGED_EVENT, listener);
@@ -220,7 +303,8 @@ export function useAutosave({
     stopped.current = true;
     pending.current = null;
     clearTimeout(timer.current);
-  }, []);
+    persist(null);
+  }, [persist]);
 
   /**
    * Saves everything pending and waits until nothing is in flight (before a server-side write such as
@@ -240,6 +324,26 @@ export function useAutosave({
     return false;
   }, [flush]);
 
+  useEffect(
+    () =>
+      registerNavigationGuard?.(async () => {
+        if (!pending.current && !inFlight.current) return true;
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const settled = await Promise.race([
+            settle(),
+            new Promise<false>((resolve) => {
+              timeout = setTimeout(() => resolve(false), 3000);
+            }),
+          ]);
+          return settled || window.confirm('Your changes haven’t synced yet. Leave this page?');
+        } finally {
+          clearTimeout(timeout);
+        }
+      }),
+    [registerNavigationGuard, settle],
+  );
+
   /** Takes over a version the server wrote itself (e.g. the enhanced body), as the base for later saves. */
   const adopt = useCallback((doc: { version: number; contentJson: JSONContent }) => {
     if (doc.version <= versionRef.current) return;
@@ -250,17 +354,21 @@ export function useAutosave({
   /** The version the next save is based on (e.g. a restore's `baseVersion`). */
   const currentVersion = useCallback(() => versionRef.current, []);
 
-  const reset = useCallback((doc: DocumentDetail) => {
-    clearTimeout(timer.current);
-    pending.current = null;
-    stopped.current = false;
-    rebases.current = 0;
-    firstDirtyAt.current = null;
-    versionRef.current = doc.version;
-    base.current = { title: doc.title, contentJson: doc.contentJson };
-    setState('idle');
-    setError(null);
-  }, []);
+  const reset = useCallback(
+    (doc: DocumentDetail) => {
+      clearTimeout(timer.current);
+      pending.current = null;
+      stopped.current = false;
+      rebases.current = 0;
+      firstDirtyAt.current = null;
+      versionRef.current = doc.version;
+      base.current = { title: doc.title, contentJson: doc.contentJson };
+      persist(null);
+      setState('idle');
+      setError(null);
+    },
+    [persist],
+  );
 
   return { state, error, queue, retry, flush, discard, settle, adopt, currentVersion, reset };
 }
