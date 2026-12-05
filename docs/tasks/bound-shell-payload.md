@@ -39,6 +39,9 @@ Keep the signed-in web payload and initial DOM bounded as workspaces grow.
 - Focused Chromium verified Home and sidebar root/folder pagination and lazy Trash loading
   (`2 passed` including sign-in), and restored notes, permanently deleted trashed notes, and
   verified folder deletion puts its notes in Trash (`3 passed` including sign-in).
+- The PR follow-up Chromium run printed `2 passed (48.5s)` for sidebar and Home pagination and
+  finding an unloaded folder in the command palette. The workspace UI regression tests verify
+  that a folder can be renamed after a bounded refresh and a moved note remains visible.
 
 ## Design notes
 
@@ -49,7 +52,9 @@ the same outlined “Load more” control as Search; Home uses a link so paginat
 
 ## Review
 
-Pending.
+- Keep successful sidebar mutations visible if the refreshed page does not yet include the item.
+- Read folders only when opening the command palette in a paginated workspace, through the same
+  permission-checked folder API as the move picker.
 
 ## Evidence
 

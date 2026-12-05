@@ -10,6 +10,7 @@ import { useAppShortcut } from '@oat/ui/hooks/use-app-shortcut';
 
 import { useTheme } from '../theme-provider';
 import { useShellData } from '@oat/workspace-ui/shell-data';
+import { useWorkspaceFolders } from '@oat/workspace-ui/tree-actions';
 import { useNewNote } from './use-new-note';
 
 type CommandMenuContextValue = { open: boolean; setOpen: (open: boolean) => void };
@@ -40,9 +41,13 @@ export function CommandMenu() {
   const { theme, setTheme } = useTheme();
   const newNote = useNewNote();
   const { documents, workspaces, workspace } = useShellData();
+  const folders = useWorkspaceFolders(open)?.folders;
+  const paletteDocuments = folders?.length
+    ? [...new Map([...folders, ...documents].map((node) => [node.id, node])).values()]
+    : documents;
   const local = buildHostCommands({
     navigate: host.navigate,
-    documents,
+    documents: paletteDocuments,
     workspaces,
     activeWorkspaceId: workspace.id,
     toggleSidebar,

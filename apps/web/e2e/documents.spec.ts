@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { createDb, document } from '@oat/db';
+import { createDb, document, folder as folderTable } from '@oat/db';
 import type { Page } from '@playwright/test';
 
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
@@ -83,6 +83,42 @@ test('pages Home and the sidebar, expands folders, and reads trash only when ope
   await runCommand(page, 'Trash');
   await expect(page.getByTestId('trash-item')).toHaveText(/Already deleted/);
   expect(trashReads).toHaveLength(1);
+});
+
+test('finds an unloaded folder in the command palette without fetching it before open', async ({
+  page,
+}) => {
+  const first = await apiCreateFolder(page, { name: 'First folder' });
+  const hiddenId = 'hidden-palette-folder';
+  const db = createDb(readFileSync(databaseUrlFile(new URL(page.url()).port), 'utf8').trim());
+  try {
+    await db.insert(folderTable).values(
+      Array.from({ length: 25 }, (_, i) => ({
+        id: i === 24 ? hiddenId : `palette-folder-${i}`,
+        workspaceId: first.workspaceId,
+        ownerId: first.ownerId,
+        name: i === 24 ? 'Quarterly project archive' : `Project folder ${i}`,
+        visibility: 'private' as const,
+        createdAt: new Date(2026, 0, i + 1),
+      })),
+    );
+  } finally {
+    await db.$client.end();
+  }
+  const folderReads: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/folders') {
+      folderReads.push(request.url());
+    }
+  });
+  await page.goto('/home');
+  const tree = page.getByTestId('page-tree');
+  await expect(tree.getByRole('button', { name: 'Load more' })).toBeVisible();
+  await expect(tree.getByRole('link', { name: 'Quarterly project archive' })).toHaveCount(0);
+  expect(folderReads).toHaveLength(0);
+  await runCommand(page, 'Quarterly project archive');
+  await expect(page).toHaveURL(`/d/${hiddenId}`);
+  expect(folderReads).toHaveLength(1);
 });
 
 test('creates a page, writes with the slash menu, and it persists across a reload', async ({

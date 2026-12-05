@@ -499,6 +499,43 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
   );
 }
 
+export function useWorkspaceFolders(open: boolean) {
+  const { workspace, user } = useShellData();
+  const { client } = useWorkspaceHost();
+  const enabled = useTreePagination() !== null && open;
+  const workspaceId = workspace.id;
+  const userId = user.id;
+  const [read, setRead] = useState<{
+    workspaceId: string;
+    userId: string;
+    folders: DocumentNode[] | null;
+  }>();
+  if (read && (!enabled || read.workspaceId !== workspaceId || read.userId !== userId)) {
+    setRead(undefined);
+  }
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    void client.folders.tree(workspaceId, { signal: controller.signal }).then(
+      (folders) => {
+        if (!controller.signal.aborted) {
+          setRead({ workspaceId, userId, folders: folders.map(folderNode) });
+        }
+      },
+      () => {
+        if (!controller.signal.aborted) setRead({ workspaceId, userId, folders: null });
+      },
+    );
+    return () => controller.abort();
+  }, [client, enabled, userId, workspaceId]);
+  if (!enabled) return null;
+  const loaded = read?.workspaceId === workspaceId && read.userId === userId ? read : undefined;
+  return {
+    status: !loaded ? 'loading' : loaded.folders === null ? 'error' : 'ready',
+    folders: loaded?.folders ?? [],
+  } as const;
+}
+
 /**
  * "Move to…": a searchable list of the workspace root and every folder the user can add to, minus the
  * item itself and (for folders) everything inside it. Private folders are marked, since moving into
@@ -514,32 +551,8 @@ function MoveDialog({
   onPick: (folderId: string | null, folder?: DocumentNode) => void;
 }) {
   const { documents: shellDocuments, workspace, user } = useShellData();
-  const { client } = useWorkspaceHost();
-  const paginated = useTreePagination() !== null;
-  const [read, setRead] = useState<{
-    id: string;
-    workspaceId: string;
-    folders: DocumentNode[] | null;
-  }>();
-  const id = node?.id;
-  const workspaceId = workspace.id;
-  useEffect(() => {
-    if (!id || !paginated) return;
-    let ignore = false;
-    void client.folders.tree(workspaceId).then(
-      (folders) => {
-        if (!ignore) setRead({ id, workspaceId, folders: folders.map(folderNode) });
-      },
-      () => {
-        if (!ignore) setRead({ id, workspaceId, folders: null });
-      },
-    );
-    return () => {
-      ignore = true;
-    };
-  }, [client, id, paginated, workspaceId]);
-  const result = read && read.id === id && read.workspaceId === workspaceId ? read : null;
-  const documents = paginated ? (result?.folders ?? []) : shellDocuments;
+  const read = useWorkspaceFolders(node !== null);
+  const documents = read?.folders ?? shellDocuments;
   const excluded = node ? subtreeIds(documents, node.id) : new Set<string>();
   const folders = documents
     .filter((d) => d.kind === 'folder' && d.access.edit && !excluded.has(d.id))
@@ -557,9 +570,9 @@ function MoveDialog({
       <Command size="sm">
         <CommandInput placeholder="Move to…" />
         <CommandList data-testid="move-dialog">
-          {paginated && (!result || result.folders === null) ? (
+          {read && read.status !== 'ready' ? (
             <p role="status" className="p-2">
-              {result ? 'Couldn’t load folders' : 'Loading folders…'}
+              {read.status === 'error' ? 'Couldn’t load folders' : 'Loading folders…'}
             </p>
           ) : (
             <CommandEmpty>No folders match.</CommandEmpty>
