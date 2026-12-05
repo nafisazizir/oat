@@ -1,5 +1,7 @@
 # Oat — Plan & Task Board
 
+- [ ] Recover web recording after losing its tab. [task](tasks/stale-live-recording.md)
+
 - [ ] Page desktop Trash using the shared cursor API. [task](tasks/desktop-trash-pagination.md)
 
 - [ ] Fifth scout finding 3: page the web Trash dialog. [task](tasks/trash-pagination.md)
