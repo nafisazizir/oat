@@ -1083,6 +1083,38 @@ describe('ChatSession transport and navigation', () => {
 });
 
 describe('proposal decisions', () => {
+  it('refreshes an approved proposal without losing a rejected follow-up', async () => {
+    let status: ChatProposal['status'] = 'pending';
+    const env = setup(async (request) => {
+      if (request.path === '/api/chat')
+        return json({ error: { message: 'Service unavailable' } }, 503);
+      if (request.method === 'POST') {
+        status = 'applied';
+        return json({ proposal: { ...proposal, status }, document: { id: 'd1', version: 4 } });
+      }
+      return json(detail(status));
+    });
+    render(
+      <ChatSession
+        {...sessionProps}
+        threadId="th1"
+        initialMessages={messages}
+        initialSources={sources}
+      />,
+      env,
+    );
+    const question = 'What should we do next?';
+    await send(question);
+    await screen.findByRole('button', { name: 'Retry' });
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('proposal-card').getAttribute('data-status')).toBe('applied'),
+    );
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(within(screen.getByTestId('chat-messages')).getByText(question)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
   it.each(['approve', 'reject'] as const)(
     'sends %s and refreshes the persisted proposal',
     async (decision) => {

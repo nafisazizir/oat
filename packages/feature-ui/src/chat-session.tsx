@@ -199,9 +199,16 @@ export function ChatSession({
         if (signal.aborted) return;
         if (detail && (!expectMessageId || detail.messages.some((m) => m.id === expectMessageId))) {
           const current = statusRef.current;
-          // Keep turns that are in progress or still waiting to be retried.
-          if (!current.sendRejected && (current.status === 'ready' || current.status === 'error')) {
-            setMessages(detail.messages);
+          // Don't clobber a turn in progress. Keep a rejected question after the refreshed history.
+          if (current.status === 'ready' || current.status === 'error') {
+            if (current.sendRejected) {
+              setMessages((previous) => {
+                const rejected = previous.at(-1);
+                return rejected?.role === 'user' ? [...detail.messages, rejected] : detail.messages;
+              });
+            } else {
+              setMessages(detail.messages);
+            }
             setSavedIds(new Set(detail.messages.map((m) => m.id)));
           }
           setSources(detail.sources);
