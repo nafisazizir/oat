@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert, AlertTitle, AlertDescription } from '@oat/ui/components/alert';
+import { Alert, AlertTitle, AlertDescription, AlertAction } from '@oat/ui/components/alert';
 import { Button } from '@oat/ui/components/button';
 import { ButtonGroup } from '@oat/ui/components/button-group';
 import { Popover, PopoverTrigger, PopoverContent } from '@oat/ui/components/popover';
@@ -224,14 +224,14 @@ export function RecordingFeedback({ documentId }: { documentId: string }) {
   return (
     <>
       {state.error && (
-        <Alert variant="destructive">
-          <AlertTitle>Recording needs attention</AlertTitle>
-          <AlertDescription>
-            {state.error}
+        <Alert>
+          <AlertTitle className="text-red-900">Recording needs attention</AlertTitle>
+          <AlertDescription>{state.error}</AlertDescription>
+          <AlertAction>
             <Button variant="secondary" size="sm" onClick={() => browserRecording.retry()}>
               Retry
             </Button>
-          </AlertDescription>
+          </AlertAction>
         </Alert>
       )}
       {state.notice && (

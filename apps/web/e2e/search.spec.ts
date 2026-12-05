@@ -116,7 +116,10 @@ test('shared host commands include pages, sidebar, settings and checked themes',
   await page.keyboard.press('ControlOrMeta+k');
   const palette = page.getByRole('dialog', { name: 'Command palette' });
   await expect(palette.getByRole('option', { name: 'New page', exact: true })).toBeVisible();
-  await expect(palette.getByRole('option', { name: /Toggle sidebar/ })).toBeVisible();
+  const toggleSidebar = palette.getByRole('option', { name: /Toggle sidebar/ });
+  await expect(toggleSidebar).toBeVisible();
+  const mac = await page.evaluate(() => /^Mac/.test(navigator.platform));
+  await expect(toggleSidebar.getByText(mac ? '⌘B' : 'Ctrl+B', { exact: true })).toBeVisible();
   await palette.getByRole('option', { name: 'Templates', exact: true }).click();
   await expect(page).toHaveURL(/\/templates$/);
   await page.keyboard.press('ControlOrMeta+k');

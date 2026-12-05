@@ -58,6 +58,44 @@ export function supportsRecording() {
     typeof WebSocket !== 'undefined'
   );
 }
+
+const tabAudioNotShared =
+  'Tab audio wasn’t shared. Retry, choose a browser tab, and turn on “Share tab audio”.';
+
+function mediaRequestMessage(source: 'mic' | 'tab', error: unknown): string {
+  const name = error instanceof Error ? error.name : undefined;
+  if (source === 'tab') {
+    return name === 'AbortError' || name === 'NotAllowedError'
+      ? tabAudioNotShared
+      : 'Couldn’t share tab audio. Retry or choose Mic only from the Record menu.';
+  }
+  switch (name) {
+    case 'NotFoundError':
+    case 'OverconstrainedError':
+      return 'No microphone found. Connect a microphone or select an input in your device settings, then retry.';
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return 'Microphone access is blocked. Allow it for this site in your browser settings, and for your browser in your system settings, then retry.';
+    case 'NotReadableError':
+    case 'AbortError':
+      return 'Microphone is unavailable. Close other apps or tabs using the microphone, then retry.';
+    default:
+      return 'Couldn’t open the microphone. Check that it’s connected and allowed, then retry.';
+  }
+}
+
+async function requestMedia(source: 'mic' | 'tab'): Promise<MediaStream> {
+  try {
+    return source === 'tab'
+      ? await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true })
+      : await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true },
+        });
+  } catch (error) {
+    throw new Error(mediaRequestMessage(source, error), { cause: error });
+  }
+}
+
 export async function recordingPost<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
     signal: AbortSignal.timeout(10000),
@@ -187,16 +225,13 @@ export class BrowserRecording {
     window.addEventListener('beforeunload', this.#warn);
     try {
       if (tab) {
-        const shared = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
+        const shared = await requestMedia('tab');
         this.#media.push(shared);
         this.#checkSession();
         shared.getVideoTracks().forEach((track) => track.stop());
-        if (!shared.getAudioTracks().length)
-          throw new Error('Choose a browser tab and tick “Share tab audio”, then retry.');
+        if (!shared.getAudioTracks().length) throw new Error(tabAudioNotShared);
       }
-      const mic = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
-      });
+      const mic = await requestMedia('mic');
       this.#media.unshift(mic);
       this.#checkSession();
       const info = await meetingApi.get(documentId, { recording: true, transcript: true });

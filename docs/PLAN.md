@@ -1,5 +1,8 @@
 # Oat — Plan & Task Board
 
+- [ ] Launch scout: Browser shortcut hints match the user's platform.
+  [task](tasks/platform-shortcut-hints.md)
+
 - [ ] Third scout finding 6: retry opening a saved chat in place after a load failure.
   [task](tasks/saved-chat-retry.md)
 

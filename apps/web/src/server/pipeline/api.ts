@@ -2,8 +2,8 @@
  * Post-meeting pipeline routes (8.3, D-29) on the shared API layer (`../api/route.ts`: CSRF check for cookie
  * writes → session → actor). The rules live in `@oat/services/pipeline`; contract: `@/lib/pipeline`.
  *
- *   GET  /api/documents/:id/pipeline      { run, meetingEnded, canRun } (read access; a due waiting run is
- *                                         handed over again)
+ *   GET  /api/documents/:id/pipeline      { run, meetingEnded, meetingInProgress, canRun } (read access;
+ *                                         a due waiting run is handed over again)
  *   POST /api/documents/:id/pipeline      same: start / run again after a newer end / retry (owner or editor;
  *                                         the meeting has ended)
  *   GET  /api/settings/pipeline?workspaceId=   PipelineSettingsDto (member; the caller's own settings)
