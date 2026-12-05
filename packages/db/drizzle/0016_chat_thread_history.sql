@@ -1,0 +1,2 @@
+DROP INDEX "chat_thread_user_workspace_updated_idx";--> statement-breakpoint
+CREATE INDEX "chat_thread_user_workspace_updated_idx" ON "chat_thread" USING btree ("user_id","workspace_id","updated_at" DESC NULLS FIRST,"id" DESC NULLS FIRST);

@@ -10,6 +10,8 @@ import { createMemoryRateLimiter, type RateLimiter } from '@oat/auth';
 import { createMockEmbeddingModel, createMockModel } from '@oat/ai/testing';
 import {
   chatMessage,
+  chatThread,
+  document,
   meeting,
   membership,
   newId,
@@ -20,7 +22,7 @@ import { indexDocument } from '@oat/indexing/indexer';
 import { searchChunks } from '@oat/indexing/retrieval';
 import { waitFor } from '@oat/testkit';
 import type { LanguageModel } from 'ai';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { DocumentDetail } from '@/lib/api-types';
@@ -488,6 +490,70 @@ describe('loadTranscript (document page reader, 6.4)', () => {
 });
 
 describe('GET /api/chat/threads', () => {
+  it('pages past 100 chats, including timestamp ties and a gap of unreadable threads', async () => {
+    const workspaceId = await h.teamWorkspace(alice, [[bob, 'member']]);
+    const privateNote = await created(alice, { workspaceId, kind: 'page', title: 'Private' });
+    const trashedNote = await created(bob, { workspaceId, kind: 'page', title: 'Trashed' });
+    await h.db
+      .update(document)
+      .set({ deletedAt: new Date() })
+      .where(eq(document.id, trashedNote.id));
+    const oldestId = 'history-oldest';
+    const newerIds = Array.from(
+      { length: 100 },
+      (_, i) => `history-visible-${String(i).padStart(3, '0')}`,
+    );
+    const updatedAt = sql`'2025-12-05T12:00:00.123456Z'::timestamptz`;
+    await h.db.insert(chatThread).values([
+      ...[oldestId, ...newerIds].map((id) => ({
+        id,
+        workspaceId,
+        userId: bob.id,
+        scope: 'workspace' as const,
+        updatedAt,
+      })),
+      ...Array.from({ length: 101 }, (_, i) => ({
+        id: `history-unreadable-${i}`,
+        workspaceId,
+        userId: bob.id,
+        scope: 'document' as const,
+        documentId: i % 2 === 0 ? privateNote.id : trashedNote.id,
+        updatedAt,
+      })),
+    ]);
+    const list = (cursor?: string) =>
+      call<{ threads: ChatThreadSummary[]; nextCursor: string | null }>(
+        api.threads.GET,
+        'GET',
+        `/api/chat/threads?${new URLSearchParams({ workspaceId, ...(cursor === undefined ? {} : { cursor }) })}`,
+        { as: bob },
+      );
+    const first = await list();
+    expect(first.status).toBe(200);
+    expect(first.body.threads.map(({ id }) => id)).toEqual(newerIds.toReversed());
+    expect(first.body.nextCursor).toEqual(expect.any(String));
+    const second = await list(first.body.nextCursor!);
+    expect(second.status).toBe(200);
+    expect(second.body.threads.map(({ id }) => id)).toEqual([oldestId]);
+    expect(second.body.nextCursor).toBeNull();
+  });
+
+  it('rejects malformed chat history cursors', async () => {
+    for (const cursor of [
+      '',
+      'not-a-cursor',
+      Buffer.from('["not-a-timestamp","id"]').toString('base64url'),
+    ]) {
+      const result = await call(
+        api.threads.GET,
+        'GET',
+        `/api/chat/threads?workspaceId=${team}&cursor=${cursor}`,
+        { as: bob },
+      );
+      expect(result.status).toBe(400);
+    }
+  });
+
   it('lists only the actor’s own threads in a workspace they belong to', async () => {
     denies('GET /api/chat/threads', 'GET /api/chat/threads/[id]');
     const bobs = await call<{ threads: ChatThreadSummary[] }>(
