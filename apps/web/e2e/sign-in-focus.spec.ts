@@ -31,7 +31,7 @@ for (const theme of ['light', 'dark'] as const) {
     const heading = page.getByRole('heading', { name: 'Check your email' });
     await expect(heading).toBeVisible();
     await expect(heading, 'focus after sending a link').toBeFocused({ timeout: 1000 });
-    await expect(heading.and(page.locator(':focus-visible'))).toBeVisible({ timeout: 1000 });
+    await expect(heading).toHaveCSS('outline-style', 'none');
 
     const differentEmail = page.getByRole('button', { name: 'Use a different email' });
     await page.keyboard.press('Tab');

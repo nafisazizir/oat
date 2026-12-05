@@ -171,11 +171,7 @@ export function SignInForm({
       <AuthPanel data-testid="magic-link-sent">
         <AuthHeader>
           <AuthTitle>
-            <h1
-              ref={sentHeading}
-              tabIndex={-1}
-              className="mx-auto w-fit rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gray-600"
-            >
+            <h1 ref={sentHeading} tabIndex={-1} className="outline-none">
               Check your email
             </h1>
           </AuthTitle>
