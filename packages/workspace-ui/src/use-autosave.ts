@@ -208,9 +208,10 @@ export function useAutosave({
         base.current = { title: doc.title, contentJson: doc.contentJson };
         rebases.current = 0;
         retireRecoveredDrafts();
+        const queued = pending as { current: Patch | null };
         if (ownPatch.current) {
-          if (pending.current?.title === undefined) delete ownPatch.current.title;
-          if (pending.current?.contentJson === undefined) delete ownPatch.current.contentJson;
+          if (queued.current?.title === undefined) delete ownPatch.current.title;
+          if (queued.current?.contentJson === undefined) delete ownPatch.current.contentJson;
         }
         persist();
         setError(null);
