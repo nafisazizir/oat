@@ -32,6 +32,119 @@ type Logged = { method: string; path: string; body: string | null };
 
 const scale = Math.max(1, Number(process.env.E2E_TIMEOUT_SCALE) || 1);
 
+test.describe('pipeline status reads', () => {
+  test.use({ allowConsoleErrors: true });
+
+  test('the note shows status unavailable only after repeated failures and clears it on recovery', async ({
+    page,
+    baseURL,
+  }) => {
+    test.setTimeout(90_000 * scale);
+    await page.goto('/sign-in');
+    await signInWithMagicLink(page, uniqueAddress('e2e-pipeline-status'), baseURL!);
+    const note = await apiCreateDocument(page, { title: 'Pilot launch check-in', kind: 'meeting' });
+    const saved = await apiUpdateDocument(page, note.id, {
+      baseVersion: note.version,
+      contentJson: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'Confirm the rollout dates and share the launch brief.' },
+            ],
+          },
+        ],
+      },
+    });
+    expect(saved.status()).toBe(200);
+    const sync = await page.request.post('/api/sync/push', {
+      headers: { origin: baseURL! },
+      data: {
+        entries: [
+          {
+            version: 1,
+            op: 'upsert',
+            table: 'meeting',
+            row: {
+              id: randomUUID(),
+              documentId: note.id,
+              startedAt: new Date().toISOString(),
+              endedAt: null,
+              calendarEventId: null,
+              platform: 'zoom',
+            },
+          },
+        ],
+      },
+    });
+    expect(sync.status(), await sync.text()).toBe(200);
+    expect((await sync.json()).results).toEqual([expect.objectContaining({ status: 'ok' })]);
+
+    const path = `/api/documents/${note.id}/pipeline`;
+    let unavailable = true;
+    await page.route(path, (route) =>
+      route.request().method() === 'GET' && unavailable
+        ? route.fulfill({ status: 503, json: { error: { message: 'Service unavailable' } } })
+        : route.continue(),
+    );
+    const read = (status: number, timeout?: number) =>
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === path &&
+          response.request().method() === 'GET' &&
+          response.status() === status,
+        { timeout },
+      );
+    const rendered = () =>
+      page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+    const poll = async (status: number) => {
+      const response = read(status);
+      await page.clock.fastForward(15_000);
+      const result = await response;
+      await result.finished();
+      await rendered();
+      return result;
+    };
+    const notice = page.getByText('Post-meeting status unavailable', { exact: true });
+    await page.clock.install();
+    const [initial] = await Promise.all([read(503, 45_000 * scale), page.goto(`/d/${note.id}`)]);
+    await initial.finished();
+    await rendered();
+    await expect(notice).toBeHidden();
+    await evidence(page, 'status-transient');
+
+    unavailable = false;
+    expect((await (await poll(200)).json()).meetingInProgress).toBe(true);
+    await expect(notice).toBeHidden();
+
+    unavailable = true;
+    await poll(503);
+    await expect(notice).toBeHidden();
+    await poll(503);
+    if (process.env.E2E_SCREENSHOTS) {
+      await evidence(page, 'status-unavailable-light');
+      await page.evaluate(() => {
+        localStorage.setItem('oat-theme', 'dark');
+        window.dispatchEvent(new StorageEvent('storage', { key: 'oat-theme', newValue: 'dark' }));
+      });
+      await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+      await evidence(page, 'status-unavailable-dark');
+    }
+    await expect(notice).toBeVisible();
+    await expect(
+      page.getByText('Confirm the rollout dates and share the launch brief.'),
+    ).toBeVisible();
+
+    unavailable = false;
+    await poll(200);
+    await expect(notice).toBeHidden();
+    await evidence(page, 'status-recovered');
+  });
+});
+
 test('an open note polls only during a recording or a post-meeting run', async ({
   page,
   baseURL,
