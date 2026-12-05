@@ -89,6 +89,8 @@ import { TestRecording, TestRecordingError } from './test-recording.ts';
 import { TranscriptBackfill } from './transcript-backfill.ts';
 import { createWindowFactory } from './windows.ts';
 
+declare const __OAT_BUILT_WEB_ORIGIN__: string;
+
 const log: Logger = {
   info: (message) => console.log(`[oat] ${message}`),
   warn: (message) => console.warn(`[oat] ${message}`),
@@ -105,7 +107,10 @@ if (!app.isPackaged) {
   const rootEnv = join(app.getAppPath(), '..', '..', '.env');
   if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 }
-const config = desktopConfigFromEnv(process.env, { isPackaged: app.isPackaged });
+const config = desktopConfigFromEnv(process.env, {
+  isPackaged: app.isPackaged,
+  bakedWebUrl: __OAT_BUILT_WEB_ORIGIN__,
+});
 if (config.userDataDir) app.setPath('userData', config.userDataDir);
 
 const origins = trustedOrigins(config.rendererDevUrl);

@@ -268,6 +268,16 @@ Every integration is selected by env: a base URL plus a key. With the key blank,
 Real credentials are human checkpoints (FACTORY §7) and never go in `.env.example`. Real-provider smoke
 tests run only when their key is set.
 
+Production web startup validates Postgres, Redis, Better Auth, SMTP and Google OAuth settings, plus
+an AI backend (AI Gateway key, Vercel OIDC, or an explicit OpenAI-compatible `AI_BASE_URL`).
+Transcription uses AI Gateway credentials (a key or Vercel OIDC); `AI_BASE_URL` does not enable it.
+Leave `MOCKS_URL` unset, and either omit Notion or supply both OAuth credentials. Production config is
+checked at startup, without connecting to providers; the standalone image can be built without secrets.
+The local Compose app and production-build Playwright tests explicitly opt into mocks
+(`OAT_LOCAL_MOCKS=1`, accepted only with a loopback `BETTER_AUTH_URL` and an explicit `MOCKS_URL`).
+If you override the AI Gateway or Notion API origin, set `AI_GATEWAY_BASE_URL` or
+`NOTION_BASE_URL` at build time too so the Content Security Policy allows it.
+
 **Who reads the root `.env`.** Integration tests do: `vitest.shared.ts` loads it in `--mode int` (variables
 already exported in the shell win). `apps/web` does in `next dev`/`next build` (`next.config.ts`). Compose uses
 it only for interpolation: the `web` container takes the provider keys and Google issuer/client from it, and
@@ -341,7 +351,8 @@ writes `out/` (`out/main` ESM, `out/preload/index.cjs`, `out/renderer`). Run the
   `{ ok: true, value } | { ok: false, error: { code, message } }`.
 - **Shared live state.** `MainStore` in main (auth status, recording placeholder, active meeting) with a
   `seq` per change, pushed to every window; components read it with `useMainState()`.
-- **Sign-in.** "Sign in with your browser" opens `${OAT_WEB_URL}/desktop/sign-in?state=…&challenge=…`; after
+- **Sign-in.** "Sign in with your browser" opens `/desktop/sign-in?state=…&challenge=…` on the configured
+  server; after
   the normal web sign-in, "Continue to the app" opens `oat://auth?code=…&state=…`; main checks `state`,
   exchanges the code + PKCE verifier at `/api/auth/desktop/token` for a bearer token and stores it with
   `safeStorage` (`<userData>/session.bin`; Keychain key "Oat Dev Safe Storage" in dev). The renderer never
@@ -365,6 +376,21 @@ writes `out/` (`out/main` ESM, `out/preload/index.cjs`, `out/renderer`). Run the
   live-transcription websocket the API names (e2e points it at a closed port to test "transcription down").
   `OAT_SYNC_URL` sends `/api/sync/*` to another origin than `OAT_WEB_URL` (same https/loopback rules; e2e
   points it at a dead port, then starts a proxy there, to test offline → drain).
+- **macOS installers.** With Node, pnpm and Xcode (Swift 6+) installed, run
+  `OAT_SERVER_URL=https://oat.your-domain.com pnpm --filter @oat/desktop run package arm64`
+  (or `x64` for Intel). The DMG and ZIP go in `apps/desktop/dist/` and include the matching Swift
+  audio sidecar. `OAT_SERVER_URL` is baked into main at build time; it accepts HTTPS (or loopback HTTP)
+  and is reduced to its origin. An unset value defaults to `http://localhost:3000` locally. Packaged
+  apps ignore runtime overrides; `pnpm dev` continues to use the development settings above.
+- **CI and future signing.** The **Desktop installer** workflow uploads unsigned DMGs and ZIPs for
+  Apple Silicon and Intel. Set the repository variable `OAT_SERVER_URL` or supply `server_url` when
+  dispatching manually. With neither, CI uses the reserved `https://oat.example.com` to prove the
+  build wiring; an installer built with that placeholder cannot sign in to a real server.
+  After Apple enrollment, supply `CSC_LINK` (Developer ID Application certificate with private key)
+  and `CSC_KEY_PASSWORD` to the packaging command to sign; also supply `APPLE_ID`,
+  `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` to notarize. Before wiring those secrets into a
+  trusted release workflow, test a signed build on a Mac. The current CI workflow does not receive
+  signing secrets or publish releases.
 - **Calendar notes + detection (7.3).** The sidebar's "Upcoming" merges the Mac's calendars with Google Calendar
   (through `/api/calendar/upcoming`); clicking an event makes (or reopens) its meeting note. Meeting detection
   shows a "Start notes?" banner + native notification. In dev both Mac sources are **off** unless asked for:

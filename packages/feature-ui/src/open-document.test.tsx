@@ -103,6 +103,17 @@ it('uses the native writer only after explicit approval, then releases editing',
   application!.release();
   expect(env.edit).toHaveBeenLastCalledWith(true, false);
 });
+it('does not unlock an editor that entered a conflict while settling', async () => {
+  const env = setup(true);
+  let locked = false;
+  env.handle.isConflictLocked = () => locked;
+  vi.mocked(env.handle.settle).mockImplementationOnce(async () => {
+    locked = true;
+    return false;
+  });
+  await expect(env.integration.prepareProposal!(proposal)).rejects.toThrow('latest edits');
+  expect(env.edit.mock.calls).toEqual([[false, false]]);
+});
 it('keeps the existing web/page adopt-and-replace fallback', async () => {
   const env = setup();
   const application = await env.integration.prepareProposal!(proposal);
