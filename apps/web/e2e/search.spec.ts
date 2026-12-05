@@ -273,6 +273,41 @@ test('switching URL tabs retains loaded pages without refetching the first page'
   expect(requests).toEqual(['first', 'next']);
 });
 
+test('⌘K Enter does not open a stale search hit while a new query is pending', async ({ page }) => {
+  const word = uniqueWord();
+  const note = await apiCreateDocument(page, { title: `Orchid Planning ${word}` });
+  await page.goto('/home');
+  await page.keyboard.press('ControlOrMeta+k');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await expect(palette).toBeVisible();
+  const input = palette.getByRole('combobox');
+  await input.fill(`Orchid ${word}`);
+  const noteHit = palette.getByTestId('search-result-note');
+  await expect(noteHit).toContainText(`Orchid Planning ${word}`);
+  await expect(noteHit).toHaveAttribute('aria-selected', 'true');
+
+  let releaseSearch!: () => void;
+  const searchPending = new Promise<void>((resolve) => {
+    releaseSearch = resolve;
+  });
+  await page.route(/\/api\/search\?/, async (route) => {
+    const q = new URL(route.request().url()).searchParams.get('q');
+    if (q === 'zzzxxyy') {
+      await searchPending;
+    }
+    await route.continue();
+  });
+
+  await input.fill('zzzxxyy');
+  await expect(noteHit).toHaveCount(0);
+  const searchAll = palette.getByRole('option', { name: 'Search all results for “zzzxxyy”' });
+  await expect(searchAll).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/search\?q=zzzxxyy$/);
+  expect(page.url()).not.toContain(`/d/${note.id}`);
+  releaseSearch();
+});
+
 test('search results in dark mode (evidence only)', async ({ page }) => {
   test.skip(!process.env.E2E_SCREENSHOTS, 'screenshots only');
   await page.emulateMedia({ colorScheme: 'dark' });
