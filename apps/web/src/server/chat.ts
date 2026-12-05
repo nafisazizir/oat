@@ -30,7 +30,7 @@ import {
 } from '@oat/db';
 import { searchChunks } from '@oat/indexing/retrieval';
 import { consumeStream, type LanguageModel, type UIMessage } from 'ai';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { DocumentDetail } from '@/lib/api-types';
@@ -39,7 +39,9 @@ import type {
   ChatProposal,
   ChatSources,
   ChatThreadDetail,
+  ChatThreadList,
   ChatThreadSummary,
+  ChatThreadsQuery,
   ProposalDecisionResult,
 } from '@/lib/chat-types';
 
@@ -58,7 +60,7 @@ import { aiProfile } from './profile';
  *   POST /api/chat                           { threadId?, scope, messages } → AI SDK UI message stream.
  *        Only the last message (the new user turn) is taken from the client; history comes from the thread.
  *        Response header `x-oat-thread-id`; the `start` part's metadata carries `{ threadId, userMessageId }`.
- *   GET  /api/chat/threads?workspaceId=…[&documentId=…]       ChatThreadSummary[] (newest first)
+ *   GET  /api/chat/threads?workspaceId=…[&documentId=…][&cursor=…]  ChatThreadList (newest first)
  *   GET  /api/chat/threads/:id                                 ChatThreadDetail (+ `sources`: what its
  *        citations and proposals point at, re-resolved against the reader's current access, 6.4)
  *   POST /api/chat/threads/:id/proposals/:proposalId           { decision: approve|reject }
@@ -201,28 +203,84 @@ function publicProposal(p: NonNullable<StoredContext['proposals']>[number]): Cha
 // Threads
 // ---------------------------------------------------------------------------------------------------------
 
+const THREAD_PAGE_SIZE = 100;
+const ThreadCursor = z.tuple([
+  z.iso.datetime({ precision: 6 }).refine((value) => !value.startsWith('0000')),
+  Id.refine((id) => !id.includes('\0')),
+]);
+
+function readThreadCursor(cursor: string): z.infer<typeof ThreadCursor> {
+  try {
+    const bytes = Buffer.from(cursor, 'base64url');
+    if (bytes.toString('base64url') === cursor) {
+      const parsed = ThreadCursor.safeParse(
+        JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
+      );
+      if (parsed.success) return parsed.data;
+    }
+  } catch {
+    // Invalid JSON.
+  }
+  throw badRequest('Invalid chat history cursor.');
+}
+
 export async function listThreads(
   db: Db,
   actor: Actor,
-  input: { workspaceId: string; documentId?: string },
-): Promise<{ threads: ChatThreadSummary[] }> {
+  input: ChatThreadsQuery,
+): Promise<ChatThreadList> {
+  const cursor = input.cursor === undefined ? undefined : readThreadCursor(input.cursor);
   if (roleIn(actor.ctx, input.workspaceId) === undefined) throw notFound('Workspace');
   if (input.documentId) await readableDocument(db, actor, input.documentId);
   const rows = await db
-    .select()
+    .select({
+      thread: getTableColumns(chatThread),
+      note: {
+        workspaceId: document.workspaceId,
+        ownerId: document.ownerId,
+        visibility: document.visibility,
+        deletedAt: document.deletedAt,
+        shareToken: document.shareToken,
+      },
+      timestamp: sql<string>`to_char(${chatThread.updatedAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+    })
     .from(chatThread)
+    .leftJoin(document, eq(chatThread.documentId, document.id))
     .where(
       and(
         eq(chatThread.userId, actor.userId),
         eq(chatThread.workspaceId, input.workspaceId),
         input.documentId ? eq(chatThread.documentId, input.documentId) : undefined,
+        cursor
+          ? sql`(${chatThread.updatedAt}, ${chatThread.id}) < (${cursor[0]}::timestamptz, ${cursor[1]})`
+          : undefined,
+        // Apply live-document access before LIMIT. Chat actors have memberships but no share token.
+        or(
+          eq(chatThread.scope, 'workspace'),
+          and(
+            isNull(document.deletedAt),
+            inArray(document.workspaceId, [...actor.ctx.memberships.keys()]),
+            or(eq(document.ownerId, actor.userId), ne(document.visibility, 'private')),
+          ),
+        ),
       ),
     )
     .orderBy(desc(chatThread.updatedAt), desc(chatThread.id))
-    .limit(100);
-  const visible: ChatThreadSummary[] = [];
-  for (const row of rows) if (await threadVisible(db, actor, row)) visible.push(summary(row));
-  return { threads: visible };
+    .limit(THREAD_PAGE_SIZE + 1);
+  const page = rows.slice(0, THREAD_PAGE_SIZE);
+  const last = page.at(-1);
+  return {
+    threads: page
+      .filter(
+        ({ thread, note }) =>
+          thread.scope === 'workspace' || (note && canReadDocument(actor.ctx, note)),
+      )
+      .map(({ thread }) => summary(thread)),
+    nextCursor:
+      rows.length > THREAD_PAGE_SIZE && last
+        ? Buffer.from(JSON.stringify([last.timestamp, last.thread.id])).toString('base64url')
+        : null,
+  };
 }
 
 async function threadMessages(db: Db, threadId: string) {
@@ -702,7 +760,11 @@ export async function decideProposal(
 type ThreadParams = { id: string };
 type ProposalParams = { id: string; proposalId: string };
 
-const ListQuery = z.object({ workspaceId: Id, documentId: Id.optional() });
+const ListQuery = z.object({
+  workspaceId: Id,
+  documentId: Id.optional(),
+  cursor: z.string().max(1024).optional(),
+});
 
 export function createChatApi(deps: ApiDeps, chatDeps: ChatDeps) {
   return {
@@ -714,11 +776,12 @@ export function createChatApi(deps: ApiDeps, chatDeps: ChatDeps) {
     threads: {
       GET: apiRoute(deps, async ({ db, actor, url }) => {
         const parsed = ListQuery.safeParse(Object.fromEntries(url.searchParams));
-        if (!parsed.success) throw badRequest('workspaceId is required.');
-        return listThreads(db, actor, {
-          workspaceId: parsed.data.workspaceId,
-          ...(parsed.data.documentId ? { documentId: parsed.data.documentId } : {}),
-        });
+        if (!parsed.success) {
+          if (parsed.error.issues.some((issue) => issue.path[0] === 'cursor'))
+            throw badRequest('Invalid chat history cursor.');
+          throw badRequest('workspaceId is required.');
+        }
+        return listThreads(db, actor, parsed.data);
       }),
     },
     /** `/api/chat/threads/[id]` */
