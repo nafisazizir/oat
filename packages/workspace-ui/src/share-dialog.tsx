@@ -28,6 +28,7 @@ import {
 } from '@oat/ui/components/input-group';
 import { RadioGroup, RadioGroupItem } from '@oat/ui/components/radio-group';
 import { Skeleton } from '@oat/ui/components/skeleton';
+import { Spinner } from '@oat/ui/components/spinner';
 import { Switch } from '@oat/ui/components/switch';
 import { IconCheck, IconCopy, IconInfoCircle, IconRefresh, IconShare } from '@tabler/icons-react';
 import { useWorkspaceHost } from './host';
@@ -85,9 +86,13 @@ export function ShareDialog({ documentId }: { documentId: string }) {
   const [open, setOpen] = useState(false);
   const [sharing, setSharing] = useState<DocumentSharing | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [copied, setCopied] = useState(false);
   const ids = { transcript: useId(), link: useId() };
+  const loadAttempt = useRef(0);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const doneButton = useRef<HTMLButtonElement>(null);
   /** Each change gets a number: only the newest one's answer (or rollback) is applied. */
   const latest = useRef(0);
   /** The settings the server last confirmed: what a failed change rolls back to, never optimistic state. */
@@ -109,19 +114,35 @@ export function ShareDialog({ documentId }: { documentId: string }) {
     [documentId, host.client],
   );
 
+  async function loadSharing(retry = false) {
+    const attempt = ++loadAttempt.current;
+    if (retry) setRetrying(true);
+    try {
+      const next = await host.client.documents.sharing(documentId);
+      if (attempt !== loadAttempt.current) return;
+      if (retryButton.current === document.activeElement) doneButton.current?.focus();
+      confirmed.current = next;
+      setSharing(next);
+      setLoadError(null);
+    } catch (error) {
+      if (attempt !== loadAttempt.current) return;
+      setLoadError(error instanceof Error ? error.message : 'Couldn’t load sharing settings.');
+    } finally {
+      if (attempt === loadAttempt.current) setRetrying(false);
+    }
+  }
+
   /** Fresh settings every time the dialog opens (someone else may have changed them). */
   function onOpenChange(next: boolean) {
     setOpen(next);
-    if (!next || !host.online) return;
+    if (!next) {
+      loadAttempt.current++;
+      return;
+    }
+    if (!host.online) return;
     setLoadError(null);
-    host.client.documents.sharing(documentId).then(
-      (next) => {
-        confirmed.current = next;
-        setSharing(next);
-      },
-      (error: unknown) =>
-        setLoadError(error instanceof Error ? error.message : 'Couldn’t load sharing settings.'),
-    );
+    setRetrying(false);
+    void loadSharing();
   }
 
   /** Writes settle in order: record each answer, and show it only if no newer change is pending. */
@@ -194,16 +215,34 @@ export function ShareDialog({ documentId }: { documentId: string }) {
         <DialogHeader>
           <DialogTitle>Share</DialogTitle>
           <DialogDescription data-testid="share-summary">
-            {sharing ? accessSummary(sharing, isOwner) : 'Choose who can open this.'}
+            {sharing && !loadError ? accessSummary(sharing, isOwner) : 'Choose who can open this.'}
           </DialogDescription>
         </DialogHeader>
 
         {!host.online ? (
           <OfflineState />
         ) : loadError ? (
-          <p role="alert" className="text-copy-14 text-red-900">
-            {loadError}
-          </p>
+          <div className="flex items-center justify-between gap-3">
+            <p role="alert" className="text-copy-14 text-red-900">
+              {loadError}
+            </p>
+            <Button
+              ref={retryButton}
+              variant="secondary"
+              size="sm"
+              className="min-w-28"
+              disabled={retrying}
+              focusableWhenDisabled
+              onClick={() => void loadSharing(true)}
+            >
+              {retrying ? (
+                <Spinner data-icon="inline-start" aria-hidden />
+              ) : (
+                <IconRefresh data-icon="inline-start" />
+              )}
+              {retrying ? 'Retrying…' : 'Retry'}
+            </Button>
+          </div>
         ) : !sharing ? (
           <div
             className="flex flex-col gap-3"
@@ -340,7 +379,9 @@ export function ShareDialog({ documentId }: { documentId: string }) {
         )}
 
         <DialogFooter>
-          <Button onClick={() => setOpen(false)}>Done</Button>
+          <Button ref={doneButton} onClick={() => onOpenChange(false)}>
+            Done
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
