@@ -1,6 +1,6 @@
 # Bound the web app shell's document tree
 
-status: in-progress
+status: in-review
 
 milestone: M9 · branch: devin/1796433984-bound-shell-payload
 
@@ -15,19 +15,29 @@ Keep the signed-in web payload and initial DOM bounded as workspaces grow.
 
 ## Acceptance criteria
 
-- [ ] Visiting Home or Settings does not query or serialize trash; opening Trash loads it and preserves restore/delete.
+- [x] Visiting Home or Settings does not query or serialize trash; opening Trash loads it and preserves restore/delete.
 - [x] Home shows up to 24 live notes per page; the sidebar reads bounded pages and can browse additional roots and nested folders.
 - [x] Record decoded HTML bytes and element counts at four notes and at 404 live / 400 trashed notes, and warm timings at large scale, before and after.
 
 ## Verification
 
-- `pnpm run ci --fast`: format, actionlint, typecheck and lint passed; the audio crash-recovery test
-  timed out at 5 seconds during the full unit run. The isolated audio suite passed on main and this branch.
+- `pnpm run ci --fast`: final feature run printed `Tasks:    24 successful, 24 total` and
+  `ci: ok`; format, actionlint, typecheck, lint and tests passed in 109.1s. Main (`812e3bf`) also
+  printed `ci: ok` (147.8s).
+- The earlier audio timeout did not recur in the feature rerun (`archive-recovery.test.ts`: 6 passed)
+  or the main run (6 passed); the audio code is unchanged. The first feature rerun instead hit a
+  5s editor markdown timeout, which did not recur on main. A quieter retry exposed a real branch
+  failure: `GET /api/sidebar` was missing from the client route inventory. The sidebar now uses
+  the shared client; its suite printed `Tests  60 passed (60)` in the green feature gate.
 - Full-gate attempt: web integration reported 370 passing tests. The attempt predates the typecheck fix
   and also hit the audio timeout; it is not a green full-gate run.
-- Focused Chromium passed Home pagination, sidebar root and folder pagination, and verified there was
-  no Trash request before the dialog opened.
-- Compare Chromium Home/Settings navigation and screenshots on main and the feature branch.
+- Focused folders/sidebar integration: `Tests  11 passed (11)`.
+- On the 404-live / 400-trashed fixture, Home and Settings returned HTTP 200 with no Trash in the
+  decoded HTML and no Trash API reads. Opening Trash sent one GET, returned HTTP 200 and loaded all
+  400 rows. The shell's live page queries also exclude deleted documents at the SQL boundary.
+- Focused Chromium verified Home and sidebar root/folder pagination and lazy Trash loading
+  (`2 passed` including sign-in), and restored notes, permanently deleted trashed notes, and
+  verified folder deletion puts its notes in Trash (`3 passed` including sign-in).
 
 ## Design notes
 
@@ -77,5 +87,11 @@ node docs/tasks/evidence/bound-shell-payload.mjs after 3108 > /home/ubuntu/evide
 ```
 
 The before warm timing here was captured separately using `BENCH_SKIP_HARD=1` with the same
-before command. Screenshots in `/home/ubuntu/evidence/`:
-`before-home-sidebar.png`, `after-home-sidebar.png`, `before-trash.png`, and `after-trash.png`.
+before command. Final screenshots in `/home/ubuntu/evidence/` use the same 404 live / 400 trash
+fixture and a 1440 × 1320 viewport per side. The originals are joined without resizing or annotations,
+main (`812e3bf`) on the left and the feature branch on the right:
+
+- [Home and sidebar, showing “Older notes” and “Load more”](/home/ubuntu/evidence/home-sidebar-compare.png)
+- [Trash open](/home/ubuntu/evidence/trash-compare.png)
+- [Feature Home and sidebar](/home/ubuntu/evidence/after-home-sidebar-final.png)
+- [Feature Trash](/home/ubuntu/evidence/after-trash-final.png)
