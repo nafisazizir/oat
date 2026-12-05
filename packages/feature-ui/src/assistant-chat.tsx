@@ -156,7 +156,7 @@ export function AssistantChat({
                 loadedMore: true,
               };
             });
-            setThreadError(null);
+            if (!cursor) setThreadError(null);
           },
           (error) => {
             if (signal.aborted) return;
