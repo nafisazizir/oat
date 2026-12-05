@@ -228,7 +228,7 @@ export function TreeSection({ area }: { area: Area }) {
           <DropdownMenuTrigger
             render={
               <SidebarGroupAction
-                className="opacity-0 group-hover/tree-section:opacity-100 group-focus-within/tree-section:opacity-100 data-popup-open:opacity-100"
+                className="opacity-0 group-hover/tree-section:opacity-100 group-focus-within/tree-section:opacity-100 data-popup-open:opacity-100 [@media(hover:none)]:opacity-100"
                 title={`Add to ${label}`}
                 aria-label={`Add to ${label}`}
               />

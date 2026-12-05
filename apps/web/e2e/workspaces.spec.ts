@@ -355,3 +355,45 @@ test('wrong account, revoked invite, leave and delete', async ({ browser }) => {
 
   await owner.context.close();
 });
+
+test('switching workspaces from an open note flushes edits and routes Home', async ({
+  browser,
+}) => {
+  const { context, page } = await newUser(browser, 'switch-note');
+  try {
+    const secondName = `Second ${Math.random().toString(36).slice(2, 6)}`;
+    await createTeam(page, secondName);
+
+    const switcher = page.getByTestId('workspace-switcher');
+    await switcher.click();
+    await page.getByTestId('workspace-option').filter({ hasText: 'My workspace' }).click();
+    await expect(switcher).toContainText('My workspace');
+    await expect(switcher).not.toHaveAttribute('aria-busy');
+
+    await page.getByRole('button', { name: 'Add to Private' }).click();
+    await page.getByRole('menuitem', { name: 'New page' }).click();
+    await page.waitForURL(/\/d\//);
+    const title = page.getByTestId('document-title');
+    await expect(title).toBeFocused();
+    await page.keyboard.type('Draft before switch');
+
+    // Switch immediately before the autosave debounce fires: draft protection flushes, then routes Home.
+    await switcher.click();
+    await page.getByTestId('workspace-option').filter({ hasText: secondName }).click();
+    await expect(page).toHaveURL(/\/home$/);
+    await expect(switcher).toContainText(secondName);
+    await expect(switcher).not.toHaveAttribute('aria-busy');
+    await expect(page.getByTestId('document-title')).toHaveCount(0);
+
+    // Switch back to verify the pending title edit was saved before leaving.
+    await switcher.click();
+    await page.getByTestId('workspace-option').filter({ hasText: 'My workspace' }).click();
+    await expect(switcher).toContainText('My workspace');
+    await expect(switcher).not.toHaveAttribute('aria-busy');
+    await expect(
+      page.getByTestId('page-tree').getByRole('link', { name: 'Draft before switch' }),
+    ).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});

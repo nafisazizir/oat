@@ -2,7 +2,7 @@
 
 import { SearchDialog } from '@oat/feature-ui/search';
 import { buildHostCommands } from '@oat/feature-ui';
-import { useWorkspaceHost, useTreeActions } from '@oat/workspace-ui';
+import { switchWorkspace, useWorkspaceHost, useTreeActions } from '@oat/workspace-ui';
 import { toast } from 'sonner';
 import { useSidebar } from '@oat/ui/components/sidebar';
 import { createContext, useContext, useMemo, useState } from 'react';
@@ -59,13 +59,9 @@ export function CommandMenu() {
     newNote: tree.canCreate ? newNote : undefined,
     openTrash: tree.openTrash,
     switchWorkspace: (id) => {
-      void host.client.workspaces
-        .switchActive(id)
-        .then(() => {
-          host.navigate({ view: 'home' });
-          host.refresh();
-        })
-        .catch(() => toast.error('Couldn’t switch workspace. Try again.'));
+      void switchWorkspace(host, id).catch(() =>
+        toast.error('Couldn’t switch workspace. Try again.'),
+      );
     },
   });
   return <SearchDialog open={open} onOpenChange={setOpen} commandGroups={local} />;
