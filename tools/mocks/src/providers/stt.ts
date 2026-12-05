@@ -8,42 +8,11 @@ import standupShort from '../../../../fixtures/audio/standup-short.segments.json
 import type { MockProvider, MockUpgradeRejection } from '../provider.ts';
 
 /**
- * Deepgram-compatible live transcription (subset), mounted at `/stt`:
- *
- * - `POST /stt/v1/auth/grant` → `{ access_token, expires_in }`: short-lived token (D-17). Body
- *   `{ ttl_seconds }` optional (1–3600, default 30). Any (or no) API key is accepted in dev.
- * - `WS /stt/v1/listen?encoding=linear16&sample_rate=16000&…`: binary linear16 mono audio in, JSON `Results`
- *   out (`is_final`, `speech_final`, `start`, `duration`, `channel.alternatives[0].{transcript,words}`),
- *   `KeepAlive` / `Finalize` / `CloseStream` text messages, `Metadata` + close 1000 after `CloseStream`,
- *   close 1011 after `mock_idle_timeout_ms` (default 10 s) without audio or a text message. Auth: header
- *   `Authorization: Token <any>` or `Bearer <granted token>`, or the `token`/`bearer` subprotocol pair.
- *
- * Transcripts: an energy VAD finds speech in the audio; while speech goes on, interim results arrive every
- * 500 ms of audio; a final is emitted once `endpointing` ms of silence follow (`speech_final`; with
- * `endpointing=false` the speech region still ends after 300 ms but nothing is finalized then), after 8 s of
- * continuous speech, after 3 s of silence (empty transcript, keeps results contiguous like Deepgram), and
- * on `Finalize`/`CloseStream`; with `interim_results`, an (often empty) interim every 1 s of silence.
- * Words come from a deterministic sentence corpus, timed at the speech; or, with the dev-only
- * `mock_fixture=<name>&mock_channel=mic|system`, from that fixture's ground truth
- * (`fixtures/audio/<name>.segments.json`) by time, so tests can assert the exact text. Production code
- * never sends `mock_*` params.
- *
- * - `POST /stt/v1/listen` (pre-recorded, task 2.7): audio in the body — a WAV (`Content-Type: audio/wav` or a
- *   RIFF body; 16-bit PCM, first channel used) or raw `encoding=linear16&sample_rate=…` — → Deepgram's
- *   pre-recorded JSON (`metadata.duration`, `results.channels[0].alternatives[0].{transcript, words}`,
- *   `results.utterances[]` with `utterances=true`, split at pauses ≥ `utt_split` s, default 0.8). Same auth
- *   and the same word sources as the live socket (`mock_fixture`/`mock_channel`/`mock_offset_ms` = clock
- *   time of the body's first sample; corpus words over the VAD's speech otherwise), plus `reject_status`,
- *   `reject_auth`, `latency_ms`.
- * - `POST /stt/_mock/outage {"down": true|false}`: while down every listen handshake and batch request gets
- *   503 and open listen sockets are dropped (tests: "STT is down for 3 minutes, then back").
- *
- * Scenario params (dev/test only): `mock_offset_ms` (recording time of the first audio sample on this
- * socket, for fixture lookups after a reconnect), `drop_after_ms` (terminate the socket abruptly once that
- * much audio arrived; only the first `drop_times`, default 1, connections with the same params are
- * dropped — add `mock_session=<id>` to tell otherwise identical streams apart), `latency_ms` (delay every
- * server message), `reject_auth=1` (401 on the handshake and on grant), `reject_status=<4xx/5xx>` (that
- * HTTP status on the handshake, e.g. 402 or 429), `mock_idle_timeout_ms`.
+ * AI Gateway STT mock: model-scoped single-use websocket grants, streaming PCM transcription, and
+ * pre-recorded WAV transcription. Speech comes from an energy VAD and deterministic vocabulary, or
+ * a fixture's ground truth if `mock_fixture` and `mock_channel` are set. Test-only query options:
+ * `mock_offset_ms`, `drop_after_ms`, `drop_times`, `mock_session`, `latency_ms`, `reject_status`,
+ * and `mock_idle_timeout_ms`. The outage switch drops active sockets and rejects requests.
  */
 
 /** RMS above this (≈ −40 dBFS) counts as speech. Fixture noise floor is ≈ 10, speech is in the thousands. */
@@ -58,7 +27,6 @@ const DEFAULT_ENDPOINTING_MS = 300;
 const DEFAULT_IDLE_TIMEOUT_MS = 10_000;
 /** Corpus mode: one word every this many ms of speech. */
 const CORPUS_WORD_MS = 400;
-const DEFAULT_TOKEN_TTL_S = 30;
 
 interface GroundTruthSegment {
   source: string;
@@ -113,25 +81,18 @@ export function fixtureWords(segments: readonly GroundTruthSegment[], channel: s
   return words;
 }
 
-function bareWord(token: string): string {
-  return token.toLowerCase().replace(/[^\p{L}\p{N}']/gu, '');
-}
+const LIVE_MODEL = 'elevenlabs/scribe-v2-realtime';
+const BATCH_MODEL = 'elevenlabs/scribe-v2';
+const WS_PROTOCOL = 'ai-gateway-transcription.v1';
+const AUTH_PREFIX = 'ai-gateway-auth.';
 
-function parseAuth(request: IncomingMessage): { scheme: 'token' | 'bearer'; value: string } | null {
-  const header = request.headers.authorization;
-  const match = header?.match(/^\s*(token|bearer)\s+(\S+)\s*$/i);
-  if (match) return { scheme: match[1]!.toLowerCase() as 'token' | 'bearer', value: match[2]! };
+function sessionToken(request: IncomingMessage): string | undefined {
   const protocols = (request.headers['sec-websocket-protocol'] ?? '')
     .split(',')
     .map((p) => p.trim());
-  const scheme = protocols[0]?.toLowerCase();
-  if ((scheme === 'token' || scheme === 'bearer') && protocols[1]) {
-    return { scheme, value: protocols[1] };
-  }
-  return null;
+  if (protocols[0] !== WS_PROTOCOL) return;
+  return protocols.find((p) => p.startsWith(AUTH_PREFIX))?.slice(AUTH_PREFIX.length);
 }
-
-const truthy = (v: string | null) => v !== null && v !== 'false' && v !== '0';
 
 function numberParam(url: URL, name: string): number | undefined {
   const raw = url.searchParams.get(name);
@@ -142,13 +103,8 @@ function numberParam(url: URL, name: string): number | undefined {
 
 interface ListenConfig {
   sampleRate: number;
-  interim: boolean;
-  smartFormat: boolean;
   /** Silence that ends a speech region. */
   endpointingMs: number;
-  /** `endpointing=false`: no `speech_final` finalization at the end of a region. */
-  endpointingOff: boolean;
-  model: string;
   fixtureWords?: MockWord[];
   offsetMs: number;
   latencyMs: number;
@@ -161,26 +117,11 @@ function badRequest(message: string): MockUpgradeRejection {
 }
 
 /** Validates the listen query; returns the config or a 400. */
-function parseListenQuery(url: URL): ListenConfig | MockUpgradeRejection {
+function parseListenQuery(url: URL, rate: unknown): ListenConfig | MockUpgradeRejection {
   const q = url.searchParams;
-  const encoding = q.get('encoding');
-  if (encoding !== 'linear16') return badRequest('mock supports encoding=linear16 only');
-  const sampleRate = numberParam(url, 'sample_rate');
-  if (sampleRate === undefined || !Number.isInteger(sampleRate) || sampleRate < 8000) {
-    return badRequest('sample_rate is required for linear16 (integer ≥ 8000)');
+  if (typeof rate !== 'number' || !Number.isInteger(rate) || rate < 8000) {
+    return badRequest('PCM sample rate must be an integer ≥ 8000');
   }
-  const channels = numberParam(url, 'channels');
-  if (channels !== undefined && channels !== 1) return badRequest('mock supports channels=1 only');
-
-  const endpointingRaw = q.get('endpointing');
-  const endpointing =
-    endpointingRaw === null || endpointingRaw === 'false' || endpointingRaw === ''
-      ? DEFAULT_ENDPOINTING_MS
-      : Number(endpointingRaw);
-  if (!Number.isFinite(endpointing) || endpointing < 0) {
-    return badRequest('endpointing must be a number of ms or false');
-  }
-
   let words: MockWord[] | undefined;
   const fixture = q.get('mock_fixture');
   if (fixture !== null) {
@@ -201,13 +142,8 @@ function parseListenQuery(url: URL): ListenConfig | MockUpgradeRejection {
   }
 
   return {
-    sampleRate,
-    interim: truthy(q.get('interim_results')),
-    smartFormat: truthy(q.get('smart_format')),
-    // Our VAD works on 20 ms windows; very short endpointing would split every word.
-    endpointingMs: Math.max(100, endpointing),
-    endpointingOff: endpointingRaw === 'false',
-    model: q.get('model') ?? 'base',
+    sampleRate: rate,
+    endpointingMs: DEFAULT_ENDPOINTING_MS,
     fixtureWords: words,
     offsetMs: nums.mock_offset_ms ?? 0,
     latencyMs: nums.latency_ms ?? 0,
@@ -216,12 +152,11 @@ function parseListenQuery(url: URL): ListenConfig | MockUpgradeRejection {
   };
 }
 
-/** One `/v1/listen` socket. Audio time on this socket starts at 0 (Deepgram semantics). */
+/** One streaming session. Audio time starts at its first sample. */
 class ListenSession {
   readonly #socket: WebSocket;
   readonly #config: ListenConfig;
   readonly #shouldDrop: () => boolean;
-  readonly #requestId = randomUUID();
   readonly #windowSamples: number;
 
   #remainder: Buffer = Buffer.alloc(0);
@@ -263,9 +198,7 @@ class ListenSession {
     clearTimeout(this.#idleTimer);
     this.#idleTimer = setTimeout(() => {
       this.#closing = true;
-      this.#later(() =>
-        this.#socket.close(1011, 'NET-0001: no audio or KeepAlive within the timeout window'),
-      );
+      this.#later(() => this.#socket.close(1011, 'NET-0001: no audio within the timeout window'));
     }, this.#config.idleTimeoutMs);
   }
 
@@ -285,11 +218,11 @@ class ListenSession {
     try {
       message = JSON.parse(bytes.toString('utf8')) as { type?: unknown };
     } catch {
-      return; // Deepgram ignores text it can't parse; so do we.
+      this.#socket.close(1002, 'invalid frame');
+      return;
     }
-    if (message.type === 'Finalize') this.#finalize(true, true);
-    else if (message.type === 'CloseStream') this.#closeStream();
-    // KeepAlive only resets the idle timer (done above).
+    if (message.type === 'transcription-stream.audio-done') this.#closeStream();
+    else this.#socket.close(1002, 'unexpected frame');
   }
 
   #onAudio(bytes: Buffer): void {
@@ -337,28 +270,19 @@ class ListenSession {
       if (!this.#config.fixtureWords && this.#wordsInRegion === 0) {
         this.#addCorpusWord((this.#speechStartMs + now - this.#silenceMs) / 2);
       }
-      // Without endpointing the words wait for the next periodic/silence/Finalize final.
-      if (!this.#config.endpointingOff) this.#finalize(true);
+      this.#finalize();
     } else if (this.#inSpeech && now - this.#finalizedUntilMs >= MAX_CHUNK_MS) {
-      this.#finalize(false);
+      this.#finalize();
     } else if (!this.#inSpeech && now - this.#finalizedUntilMs >= SILENCE_FINAL_MS) {
-      this.#finalize(false);
-    } else if (
-      this.#config.interim &&
-      this.#inSpeech &&
-      now - this.#lastInterimMs >= INTERIM_EVERY_MS
-    ) {
+      this.#finalize();
+    } else if (this.#inSpeech && now - this.#lastInterimMs >= INTERIM_EVERY_MS) {
       this.#lastInterimMs = now;
       const words = this.#wordsUpTo(now);
-      if (words.length > 0) this.#sendResults(words, false, false, false);
-    } else if (
-      this.#config.interim &&
-      !this.#inSpeech &&
-      now - this.#lastInterimMs >= SILENCE_INTERIM_MS
-    ) {
-      // Like Deepgram, keep talking while audio flows: (usually empty) interims during silence.
+      if (words.length > 0) this.#sendPartial(words);
+    } else if (!this.#inSpeech && now - this.#lastInterimMs >= SILENCE_INTERIM_MS) {
+      // (Usually empty) interim updates during silence.
       this.#lastInterimMs = now;
-      this.#sendResults(this.#wordsUpTo(now), false, false, false);
+      this.#sendPartial(this.#wordsUpTo(now));
     }
 
     if (
@@ -392,51 +316,40 @@ class ListenSession {
     return this.#words.slice(0, n);
   }
 
-  #finalize(speechFinal: boolean, fromFinalize = false): void {
+  #sendPartial(words: MockWord[]): void {
+    this.#send({
+      type: 'transcript-partial',
+      text: words.map((w) => w.punctuated).join(' '),
+      durationInSeconds: this.#cursorMs / 1000,
+    });
+  }
+
+  #finalize(): void {
     const now = this.#cursorMs;
     const words = this.#wordsUpTo(now);
     if (now <= this.#finalizedUntilMs && words.length === 0) return;
-    this.#sendResults(words, true, speechFinal, fromFinalize);
     this.#words = this.#words.slice(words.length);
     this.#finalizedUntilMs = now;
     this.#lastInterimMs = now;
-  }
-
-  #sendResults(
-    words: MockWord[],
-    isFinal: boolean,
-    speechFinal: boolean,
-    fromFinalize: boolean,
-  ): void {
-    const startMs = this.#finalizedUntilMs;
-    const endMs = Math.max(startMs, this.#cursorMs);
-    const toSocketS = (recMs: number) =>
+    const text = words.map((w) => w.punctuated).join(' ');
+    if (!text) {
+      this.#send({ type: 'transcript-final', text: '', endSecond: now / 1000 });
+      return;
+    }
+    const toSocketSecond = (recMs: number) =>
       Math.round(Math.max(0, recMs - this.#config.offsetMs)) / 1000;
-    const outWords = words.map((w, i) => ({
-      word: bareWord(w.punctuated),
-      start: toSocketS(w.startMs),
-      end: toSocketS(w.endMs),
-      confidence: 0.9 + ((i * 7) % 10) / 100,
-      ...(this.#config.smartFormat ? { punctuated_word: w.punctuated } : {}),
-    }));
-    const transcript = (
-      this.#config.smartFormat ? words.map((w) => w.punctuated) : outWords.map((w) => w.word)
-    ).join(' ');
+    this.#send({ type: 'transcript-final', text });
     this.#send({
-      type: 'Results',
-      channel_index: [0, 1],
-      duration: Math.round(endMs - startMs) / 1000,
-      start: Math.round(startMs) / 1000,
-      is_final: isFinal,
-      speech_final: speechFinal,
-      from_finalize: fromFinalize,
-      channel: {
-        alternatives: [{ transcript, confidence: words.length ? 0.95 : 0, words: outWords }],
-      },
-      metadata: {
-        request_id: this.#requestId,
-        model_info: { name: `mock-${this.#config.model}`, version: 'mock', arch: 'mock' },
-        model_uuid: '00000000-0000-4000-8000-000000000000',
+      type: 'raw',
+      rawValue: {
+        message_type: 'committed_transcript_with_timestamps',
+        text,
+        words: words.map((w) => ({
+          type: 'word',
+          text: w.punctuated,
+          start: toSocketSecond(w.startMs),
+          end: toSocketSecond(w.endMs),
+        })),
       },
     });
   }
@@ -448,17 +361,13 @@ class ListenSession {
       this.#remainder = Buffer.alloc(0);
     }
     this.#inSpeech = false;
-    this.#finalize(true);
+    this.#finalize();
     this.#closing = true;
     this.#send({
-      type: 'Metadata',
-      transaction_key: 'deprecated',
-      request_id: this.#requestId,
-      sha256: '',
-      created: new Date().toISOString(),
-      duration: Math.round(this.#cursorMs) / 1000,
-      channels: 1,
-      models: ['00000000-0000-4000-8000-000000000000'],
+      type: 'finish',
+      text: '',
+      segments: [],
+      durationInSeconds: this.#cursorMs / 1000,
     });
     this.#later(() => this.#socket.close(1000));
   }
@@ -477,16 +386,7 @@ class ListenSession {
   }
 }
 
-export interface SttProviderOptions {
-  /**
-   * Accept any `Bearer` token, not only ones this instance granted. For an in-process mock in tests whose
-   * client gets its tokens from another mock instance (the desktop e2e: grants come via the web app from
-   * the shared container). Default false.
-   */
-  acceptAnyBearer?: boolean;
-}
-
-export function sttProvider(options: SttProviderOptions = {}): MockProvider {
+export function sttProvider(): MockProvider {
   /** Granted token → expiry (epoch ms). */
   const tokens = new Map<string, number>();
   /** `POST /_mock/outage`: everything answers 503 while set. */
@@ -496,35 +396,28 @@ export function sttProvider(options: SttProviderOptions = {}): MockProvider {
   const drops = new Map<string, number>();
   const app = new Hono();
 
-  app.post('/v1/auth/grant', async (c) => {
-    if (truthy(c.req.query('reject_auth') ?? null)) {
-      return c.json(
-        { err_code: 'INVALID_AUTH', err_msg: 'mock: auth rejected (reject_auth)' },
-        401,
-      );
+  app.post('/client-secrets', async (c) => {
+    if (down) return c.json(outage.body ?? {}, 503);
+    if (!c.req.header('authorization')?.startsWith('Bearer ')) {
+      return c.json({ error: 'missing Gateway credentials' }, 401);
     }
-    let ttl = DEFAULT_TOKEN_TTL_S;
-    const text = await c.req.text();
-    if (text.trim() !== '') {
-      let body: { ttl_seconds?: unknown };
-      try {
-        body = JSON.parse(text) as { ttl_seconds?: unknown };
-      } catch {
-        return c.json({ err_code: 'Bad Request', err_msg: 'body must be JSON' }, 400);
-      }
-      if (body.ttl_seconds !== undefined) {
-        const n = Number(body.ttl_seconds);
-        if (!Number.isFinite(n) || n < 1 || n > 3600) {
-          return c.json({ err_code: 'Bad Request', err_msg: 'ttl_seconds must be 1–3600' }, 400);
-        }
-        ttl = n;
-      }
+    const input = (await c.req.json().catch(() => null)) as {
+      model?: string;
+      routeKind?: string;
+      expiresIn?: number;
+    } | null;
+    if (input?.model !== LIVE_MODEL || input.routeKind !== 'transcription') {
+      return c.json({ error: 'invalid transcription model' }, 400);
     }
-    const token = `mock-dg-${randomUUID()}`;
+    const ttl = input.expiresIn ?? 60;
+    if (!Number.isInteger(ttl) || ttl < 1 || ttl > 300)
+      return c.json({ error: 'invalid expiry' }, 400);
+    const token = `mock-stt-${randomUUID()}`;
     const t = Date.now();
     for (const [old, expires] of tokens) if (expires < t) tokens.delete(old);
-    tokens.set(token, t + ttl * 1000);
-    return c.json({ access_token: token, expires_in: ttl });
+    const expiry = t + ttl * 1000;
+    tokens.set(token, expiry);
+    return c.json({ token, expiresAt: Math.floor(expiry / 1000) });
   });
 
   const unauthorized = (message: string): MockUpgradeRejection => ({
@@ -536,29 +429,12 @@ export function sttProvider(options: SttProviderOptions = {}): MockProvider {
     body: { err_code: 'MOCK_OUTAGE', err_msg: 'mock: STT is down (/_mock/outage)' },
   };
 
-  /** Shared by the listen handshake and the batch endpoint. */
-  function checkRequest(
-    url: URL,
-    auth: { scheme: 'token' | 'bearer'; value: string } | null,
-  ): MockUpgradeRejection | undefined {
+  function checkRequest(url: URL): MockUpgradeRejection | undefined {
     if (down) return outage;
-    if (truthy(url.searchParams.get('reject_auth'))) {
-      return unauthorized('mock: auth rejected (reject_auth)');
+    const status = Number(url.searchParams.get('reject_status'));
+    if (Number.isInteger(status) && status >= 400 && status <= 599) {
+      return { status, body: { error: `mock: reject_status=${status}` } };
     }
-    const rejectStatus = Number(url.searchParams.get('reject_status'));
-    if (Number.isInteger(rejectStatus) && rejectStatus >= 400 && rejectStatus <= 599) {
-      return {
-        status: rejectStatus,
-        body: { err_code: 'MOCK_REJECTED', err_msg: `mock: reject_status=${rejectStatus}` },
-      };
-    }
-    if (!auth) return unauthorized('missing credentials');
-    if (auth.scheme === 'bearer' && !options.acceptAnyBearer) {
-      const expires = tokens.get(auth.value);
-      if (expires === undefined) return unauthorized('unknown token');
-      if (expires < Date.now()) return unauthorized('token expired');
-    }
-    return undefined;
   }
 
   app.post('/_mock/outage', async (c) => {
@@ -571,57 +447,82 @@ export function sttProvider(options: SttProviderOptions = {}): MockProvider {
     return c.json({ down });
   });
 
-  app.post('/v1/listen', async (c) => {
+  app.post('/transcription-model', async (c) => {
     const url = new URL(c.req.url);
-    const match = c.req.header('authorization')?.match(/^\s*(token|bearer)\s+(\S+)\s*$/i);
-    const auth = match
-      ? { scheme: match[1]!.toLowerCase() as 'token' | 'bearer', value: match[2]! }
-      : null;
-    const rejected = checkRequest(url, auth);
-    if (rejected) return c.json(rejected.body ?? {}, rejected.status as 401);
-    const body = new Uint8Array(await c.req.arrayBuffer());
-    const result = transcribeBatch(url, body, c.req.header('content-type') ?? '');
+    const rejected = checkRequest(url);
+    if (rejected) return c.json(rejected.body ?? {}, rejected.status as 503);
+    if (c.req.header('ai-model-id') !== BATCH_MODEL) return c.json({ error: 'invalid model' }, 400);
+    const input = (await c.req.json().catch(() => null)) as {
+      audio?: string;
+      mediaType?: string;
+    } | null;
+    if (typeof input?.audio !== 'string' || input.mediaType !== 'audio/wav')
+      return c.json({ error: 'expected WAV' }, 400);
+    const result = transcribeBatch(url, Buffer.from(input.audio, 'base64'));
     if (!result.ok) return c.json(result.rejection.body ?? {}, result.rejection.status as 400);
     const latency = numberParam(url, 'latency_ms');
-    if (latency !== undefined && latency > 0) {
+    if (latency !== undefined && latency > 0)
       await new Promise((resolve) => setTimeout(resolve, latency));
-    }
     return c.json(result.json);
   });
 
   return {
     name: 'stt',
-    description: 'Deepgram-compatible live transcription (WS /stt/v1/listen) + token grant.',
+    description: 'AI Gateway streaming and batch transcription with single-use live tokens.',
     app,
     websockets: [
       {
-        path: '/v1/listen',
+        path: '/transcription-model',
         verify(request, url) {
-          const rejected = checkRequest(url, parseAuth(request));
+          const rejected = checkRequest(url);
           if (rejected) return rejected;
-          const config = parseListenQuery(url);
-          return 'status' in config ? config : undefined;
+          if (url.searchParams.get('ai-model-id') !== LIVE_MODEL) {
+            return badRequest('invalid transcription model');
+          }
+          const token = sessionToken(request);
+          if (!token) return unauthorized('missing transcription token');
+          const expiry = tokens.get(token);
+          if (expiry === undefined || expiry < Date.now()) {
+            return unauthorized('unknown, expired, or previously used token');
+          }
+          tokens.delete(token);
+          return undefined;
         },
         handle(socket, _request, url) {
-          if (down) {
-            socket.terminate();
-            return;
-          }
           sockets.add(socket);
           socket.on('close', () => sockets.delete(socket));
-          const config = parseListenQuery(url) as ListenConfig;
-          const key = [...url.searchParams]
-            .filter(([k]) => k !== 'mock_offset_ms')
-            .map(([k, v]) => `${k}=${v}`)
-            .sort()
-            .join('&');
-          const dropTimesRaw = Number(url.searchParams.get('drop_times') ?? 1);
-          const dropTimes = Number.isFinite(dropTimesRaw) ? dropTimesRaw : 1;
-          new ListenSession(socket, config, () => {
-            const done = drops.get(key) ?? 0;
-            if (done >= dropTimes) return false;
-            drops.set(key, done + 1);
-            return true;
+          socket.once('message', (data, isBinary) => {
+            let start: { type?: unknown; inputAudioFormat?: { type?: unknown; rate?: unknown } };
+            try {
+              start = JSON.parse(String(data));
+            } catch {
+              socket.close(1002, 'invalid start frame');
+              return;
+            }
+            if (
+              isBinary ||
+              start?.type !== 'transcription-stream.start' ||
+              start.inputAudioFormat?.type !== 'audio/pcm'
+            ) {
+              socket.close(1002, 'expected transcription start frame');
+              return;
+            }
+            const config = parseListenQuery(url, start.inputAudioFormat.rate);
+            if ('status' in config) {
+              socket.close(1002, 'invalid session config');
+              return;
+            }
+            const key = [...url.searchParams]
+              .filter(([k]) => k !== 'mock_offset_ms')
+              .sort()
+              .join('&');
+            new ListenSession(socket, config, () => {
+              const done = drops.get(key) ?? 0;
+              if (done >= Number(url.searchParams.get('drop_times') ?? 1)) return false;
+              drops.set(key, done + 1);
+              return true;
+            });
+            socket.send(JSON.stringify({ type: 'stream-start', warnings: [] }));
           });
         },
       },
@@ -638,7 +539,6 @@ export function sttProvider(options: SttProviderOptions = {}): MockProvider {
 
 /** Silence shorter than this inside speech doesn't end a speech region (batch VAD). */
 const BATCH_MERGE_GAP_MS = 300;
-const DEFAULT_UTT_SPLIT_S = 0.8;
 
 /** 16-bit PCM WAV → first channel (minimal RIFF reader: `fmt ` + `data`, other chunks skipped). */
 function decodeWavPcm(bytes: Uint8Array): { pcm: Int16Array; sampleRate: number } | string {
@@ -698,32 +598,13 @@ export function speechRegions(
 type BatchOutcome =
   { ok: true; json: Record<string, unknown> } | { ok: false; rejection: MockUpgradeRejection };
 
-function transcribeBatch(url: URL, body: Uint8Array, contentType: string): BatchOutcome {
+function transcribeBatch(url: URL, body: Uint8Array): BatchOutcome {
   const fail = (message: string): BatchOutcome => ({ ok: false, rejection: badRequest(message) });
   const q = url.searchParams;
-  let audio: { pcm: Int16Array; sampleRate: number };
-  const isWav =
-    /audio\/(x-)?wave?/i.test(contentType) ||
-    (body.length >= 4 && String.fromCharCode(...body.subarray(0, 4)) === 'RIFF');
-  if (isWav) {
-    const decoded = decodeWavPcm(body);
-    if (typeof decoded === 'string') return fail(decoded);
-    audio = decoded;
-  } else {
-    const sampleRate = numberParam(url, 'sample_rate');
-    if (q.get('encoding') !== 'linear16' || !sampleRate || !Number.isInteger(sampleRate)) {
-      return fail('send a WAV, or raw audio with encoding=linear16&sample_rate=…');
-    }
-    const n = Math.floor(body.length / 2);
-    const view = new DataView(body.buffer, body.byteOffset, n * 2);
-    const pcm = new Int16Array(n);
-    for (let i = 0; i < n; i++) pcm[i] = view.getInt16(i * 2, true);
-    audio = { pcm, sampleRate };
-  }
+  const audio = decodeWavPcm(body);
+  if (typeof audio === 'string') return fail(audio);
   const offset = numberParam(url, 'mock_offset_ms') ?? 0;
   if (Number.isNaN(offset) || offset < 0) return fail('mock_offset_ms must be ≥ 0');
-  const uttSplit = numberParam(url, 'utt_split') ?? DEFAULT_UTT_SPLIT_S;
-  if (Number.isNaN(uttSplit) || uttSplit <= 0) return fail('utt_split must be > 0');
   const durationMs = (audio.pcm.length / audio.sampleRate) * 1000;
 
   // Words on the clock of the body (ms from its first sample).
@@ -761,59 +642,17 @@ function transcribeBatch(url: URL, body: Uint8Array, contentType: string): Batch
     }
   }
 
-  const smart = truthy(q.get('smart_format')) || truthy(q.get('punctuate'));
-  const sec = (ms: number) => Math.round(ms) / 1000;
-  const outWords = words.map((w, i) => ({
-    word: bareWord(w.punctuated),
-    start: sec(w.startMs),
-    end: sec(w.endMs),
-    confidence: 0.9 + ((i * 7) % 10) / 100,
-    ...(smart ? { punctuated_word: w.punctuated } : {}),
-  }));
-  const text = (ws: typeof outWords) => ws.map((w) => w.punctuated_word ?? w.word).join(' ');
-  const results: Record<string, unknown> = {
-    channels: [
-      {
-        alternatives: [
-          { transcript: text(outWords), confidence: outWords.length ? 0.95 : 0, words: outWords },
-        ],
-      },
-    ],
-  };
-  if (truthy(q.get('utterances'))) {
-    const groups: (typeof outWords)[] = [];
-    for (const w of outWords) {
-      const last = groups.at(-1)?.at(-1);
-      if (!last || w.start - last.end >= uttSplit) groups.push([w]);
-      else groups.at(-1)!.push(w);
-    }
-    results.utterances = groups.map((g) => ({
-      start: g[0]!.start,
-      end: g.at(-1)!.end,
-      confidence: 0.95,
-      channel: 0,
-      transcript: text(g),
-      words: g,
-      id: randomUUID(),
-    }));
-  }
-  const model = '00000000-0000-4000-8000-000000000000';
   return {
     ok: true,
     json: {
-      metadata: {
-        transaction_key: 'deprecated',
-        request_id: randomUUID(),
-        sha256: '',
-        created: new Date().toISOString(),
-        duration: sec(durationMs),
-        channels: 1,
-        models: [model],
-        model_info: {
-          [model]: { name: `mock-${q.get('model') ?? 'base'}`, version: 'mock', arch: 'mock' },
-        },
-      },
-      results,
+      text: words.map((w) => w.punctuated).join(' '),
+      durationInSeconds: durationMs / 1000,
+      segments: words.map((w) => ({
+        text: w.punctuated,
+        startSecond: Math.round(w.startMs) / 1000,
+        endSecond: Math.round(w.endMs) / 1000,
+      })),
+      warnings: [],
     },
   };
 }

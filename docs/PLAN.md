@@ -100,7 +100,8 @@ with sign-in working (magic link via Mailpit, Google via mock OAuth).
 ## M2 — Capture & live transcript (biggest risk — de-risk early)
 Exit: start recording in the desktop app → live two-source transcript appears → segments persisted.
 - [x] 2.1 `AudioSource` interface + `FileSource` + two-channel WAV fixtures · deps: 1.1
-- [x] 2.2 `packages/stt`: `SttProvider` interface, `FakeSttProvider`, Deepgram streaming adapter (reconnect, buffering) + Deepgram-compatible mock WS in `tools/mocks` · deps: 2.1, 1.10
+- [x] 2.2 `packages/stt`: `SttProvider` interface, `FakeSttProvider`, AI Gateway streaming adapter (reconnect, buffering) + Gateway-compatible mock WS in `tools/mocks` · deps: 2.1, 1.10
+- [ ] [STT Gateway migration](tasks/stt-ai-gateway.md): use AI Gateway for live transcription and archive backfill (D-44); staging smoke passed, PR #63 pending merge.
 - [x] 2.3 🧑 (pending: real-device capture test) `native/oat-audio` Swift sidecar: mic (AVAudioEngine) + system audio (Core Audio process tap), framed PCM over stdout, permission handling; agent verifies `swift build` + `swift test` + a `--synthetic` mode (tone generator, no permissions); real capture is the human step · deps: —
 - [x] 2.4 `SidecarSource` in desktop main; recording state machine (idle/recording/paused/error) · deps: 2.1, 2.3
 - [x] 2.5 Transcript panel UI (live interim + final segments, me/them labels, autoscroll) · deps: 1.8, 2.2
@@ -223,5 +224,5 @@ Exit: SPEC §9 met.
 - [x] 9.3 (web; desktop = 9.3b) Design pass: tokens tuned, empty/loading/error states everywhere · deps: M6
 - [x] 9.3b Desktop design pass (+ tickets from 9.3: editor checkbox target size, anchor 'Ask about this note' button, header overflow menu) · deps: 7.5, 2.7
 - [x] 9.4 End-to-end acceptance script against the compose stack: sign up → record fixture meeting (FileSource) → enhance → share → chat → Notion (mock) · deps: M8
-- [ ] 9.6 🧑 Production infra: Neon, Vercel link + preview/prod deploys, real keys (Deepgram, AI Gateway, Google OAuth, Notion, email provider) · deps: 9.4
+- [ ] 9.6 🧑 Production infra: Neon, Vercel link + preview/prod deploys, real keys (AI Gateway, Google OAuth, Notion, email provider) · deps: 9.4
 - [ ] 9.5 🧑 Production deploy + one week of real use + human sign-off · deps: 9.6

@@ -2,7 +2,7 @@
   "name": "@oat/stt",
   "version": "0.0.0",
   "private": true,
-  "description": "Speech-to-text provider interface, Deepgram adapter and fake provider for tests.",
+  "description": "Speech-to-text provider interface, AI Gateway adapter and fake provider for tests.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -16,13 +16,11 @@
     "test:int": "vitest run --mode int --passWithNoTests"
   },
   "dependencies": {
-    "@oat/audio": "workspace:*",
-    "ws": "catalog:"
+    "@oat/audio": "workspace:*"
   },
   "devDependencies": {
     "@oat/mocks": "workspace:*",
     "@types/node": "catalog:",
-    "@types/ws": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

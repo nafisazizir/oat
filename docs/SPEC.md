@@ -68,7 +68,7 @@ transcription, Windows, mobile, real-time co-editing, people pages, custom assis
 ┌──────────────────────── apps/desktop (Electron) ────────────────────────┐
 │ main process                                                             │
 │  ├─ capture: spawns `oat-audio` Swift sidecar ─ PCM frames (mic/system)  │
-│  ├─ stt: streams frames → STT provider (Deepgram) → segments             │
+│  ├─ stt: streams frames → STT provider (AI Gateway) → segments             │
 │  ├─ detect: meeting-app/mic-usage + calendar (EventKit)                  │
 │  ├─ store: SQLite cache (documents, segments, outbox)                    │
 │  └─ sync: outbox → apps/web API; pull changes                            │
@@ -92,7 +92,7 @@ packages/ui         shadcn/ui components + design tokens (CSS variables)
 packages/editor     TipTap extensions, schema, JSON↔Markdown conversion
 packages/db         Drizzle schema (Postgres) + migrations; shared types
 packages/ai         prompts, templates, tools, model config (AI SDK)
-packages/stt        STT provider interface + Deepgram impl + fake impl for tests
+packages/stt        STT provider interface + Gateway impl + fake impl for tests
 packages/core       domain types, permissions logic, sync protocol
 agents/             (M8+) eve agents
 research/granola    reverse-engineering findings (reference only)
@@ -106,8 +106,7 @@ docs/               spec, plan, factory, decisions, tasks, log
   (macOS 14.4+), mic via AVAudioEngine. A Node addon can replace it later if needed.
 - **`AudioSource` interface** with `SidecarSource` and `FileSource` (plays WAV fixtures at real-time or
   faster). This is what makes the pipeline testable by agents without a human or a microphone.
-- **STT behind `SttProvider`**: Deepgram streaming first, `FakeSttProvider` for tests, local
-  (Whisper/Parakeet) later.
+- **STT behind `SttProvider`**: ElevenLabs Scribe via Vercel AI Gateway for live transcription and archived audio backfill (D-44); `FakeSttProvider` for tests.
 - **Editor content is TipTap/ProseMirror JSON** (canonical). Markdown is derived for AI input, export and
   Notion sync. Never store Markdown as the source of truth.
 - **Postgres is the source of truth**; desktop SQLite is a cache plus an outbox for offline writes.
@@ -191,11 +190,11 @@ used it for real meetings for one week and signed off.
 
 ## 10. Open questions (human to answer; agents use the defaults until then)
 
-All answered (D-10, D-14): Better Auth · Deepgram streaming behind `SttProvider` (local later) · audio kept
+All answered (D-10, D-14): Better Auth · AI Gateway streaming behind `SttProvider` (local later) · audio kept
 locally only · no Windows in v1 · name "Oat".
 
 ## 11. Development environment
 
 Fully containerised and offline (D-11, D-13): `pnpm dev:up` starts Postgres+pgvector, Redis, Mailpit,
-a mock OAuth/OIDC server and `tools/mocks` (OpenAI-compatible LLM + embeddings, Deepgram-compatible STT
+a mock OAuth/OIDC server and `tools/mocks` (OpenAI-compatible LLM + embeddings, AI Gateway STT
 websocket, Notion and Google Calendar subsets). No keys needed for dev or tests. See `docs/DEV.md`.

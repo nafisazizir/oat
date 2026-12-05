@@ -498,5 +498,8 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Dock Stop](tasks/dock-stop.md) · A recording note with the transcript closed showed
   only the waveform and Pause, so Stop was absent from the page. Web and desktop now show Stop in the
   dock group while the transcript is closed; the open transcript still keeps Stop in its footer.
+- 2026-12-05 · [STT Gateway migration](tasks/stt-ai-gateway.md) · D-44: live transcription and archive backfill moved to AI Gateway; verification tracked in the task file.
+- 2026-12-05 · [STT Gateway review](tasks/stt-ai-gateway.md) · Kept replay-loss warnings visible, preserved timed finals after untimed ones, and added per-account STT request limits.
+- 2026-12-05 · [STT Gateway staging smoke](tasks/stt-ai-gateway.md) · Verified batch with OIDC and realtime with a scoped key; production startup now requires the key for realtime grants.
 - 2026-12-05 · [Copy transcript feedback](tasks/copy-transcript-feedback.md) · Added a confirmation
   beside Copy and an error toast for clipboard failure. Verified both paths in the web app.
