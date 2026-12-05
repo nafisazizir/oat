@@ -89,6 +89,7 @@ test('pages Home and the sidebar, expands folders, and reads trash only when ope
 });
 
 test('pages Trash and restores and deletes notes from both pages', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
   const { workspaceId, ownerId } = await apiCreateFolder(page, { name: 'Trash fixtures' });
   const db = createDb(readFileSync(databaseUrlFile(new URL(page.url()).port), 'utf8').trim());
   const id = (i: number) => `${workspaceId}-trash-${i}`;
@@ -116,6 +117,7 @@ test('pages Trash and restores and deletes notes from both pages', async ({ page
   await expect(rows).toHaveCount(24);
   await expect(rows.first()).toContainText('Deleted note 27');
   await expect(row(3)).toHaveCount(0);
+  await expect(more).toBeInViewport({ ratio: 1 });
   await more.click();
   await expect(rows).toHaveCount(28);
   await expect(rows.last()).toContainText('Deleted note 0');

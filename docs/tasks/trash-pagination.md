@@ -17,6 +17,7 @@ Opening a Trash with thousands of deleted notes should mount and fetch about as 
 
 - Opening web Trash makes one bounded request and shows the newest notes first.
 - **Load more** appends older notes; a failed continuation keeps the rows and can be retried.
+- **Load more** remains visible on short screens while the Trash rows scroll.
 - Workspace membership and visibility apply to every page. Restore and permanent delete work on the first and later pages.
 - Record same-machine before/after payload bytes, mounted rows, dialog elements and median time to first visible row.
 
