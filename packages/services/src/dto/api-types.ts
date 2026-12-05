@@ -197,6 +197,7 @@ export type RenameFolderInput = { name: string };
 
 export type MoveFolderInput = { parentId: string | null; makePrivate?: boolean };
 export type DeleteFolderResult = { trashedDocumentIds: string[] };
+export const TRASH_LOOKUP_BATCH_SIZE = 24;
 export type DocumentListQuery = { workspaceId: string; trash?: boolean };
 export type SetNotionTargetInput = { workspaceId: string; type: 'page' | 'database'; id: string };
 export type NotionPushInput = { timeZone?: string };

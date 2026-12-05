@@ -1,5 +1,6 @@
 import type { DesktopUser, MeetingNoteSummary, WorkspacesSnapshot } from '@oat/core/bridge';
-import { loadShellData, type ShellData, type DocumentNode } from '@oat/workspace-ui';
+import { TRASH_LOOKUP_BATCH_SIZE } from '@oat/client';
+import { documentNode, loadShellData, type ShellData, type DocumentNode } from '@oat/workspace-ui';
 import { homeDocuments, type HomeDocument } from '@oat/workspace-ui/home-model';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call } from '../bridge';
@@ -60,6 +61,7 @@ export function useDesktopShellData(
   snapshot: WorkspacesSnapshot | null,
   lastSyncedAt: number | null,
   pullRevision: number,
+  selectedId?: string,
 ) {
   const [loaded, setLoaded] = useState<{
     data: Omit<ShellData, 'canJoin'>;
@@ -73,6 +75,9 @@ export function useDesktopShellData(
   const [appOrigin, setAppOrigin] = useState('');
   const needsRetry = useRef(false);
   const pendingLoad = useRef<AbortController | null>(null);
+  const [knownTrash, setKnownTrash] = useState<{ scope: string; nodes: DocumentNode[] } | null>(
+    null,
+  );
   const apiOnline = useApiOnline();
   const localWorkspaceId = snapshot?.activeId;
   const refresh = useCallback(() => setRevision((v) => v + 1), []);
@@ -159,7 +164,77 @@ export function useDesktopShellData(
         : (remote ?? local),
     [failed, apiOnline, local, remote],
   );
-  const data = useMemo(() => mergeLocalNotes(base, notes ?? []), [base, notes]);
+  const workspaceId = base.workspace.id;
+  const scope = JSON.stringify([id, workspaceId, base.workspace.role]);
+  const liveIds = useMemo(() => new Set(base.documents.map((node) => node.id)), [base.documents]);
+  const lookupKey = JSON.stringify(
+    [
+      ...new Set([
+        ...(notes ?? [])
+          .filter((note) => note.workspaceId === workspaceId)
+          .map((note) => note.documentId),
+        ...(selectedId ? [selectedId] : []),
+      ]),
+    ]
+      .filter((docId) => !liveIds.has(docId))
+      .sort(),
+  );
+  useEffect(() => {
+    if (loaded?.data.workspace.id !== workspaceId || !apiOnline || failed) return;
+    const ids: string[] = JSON.parse(lookupKey);
+    if (!ids.length) return;
+    const controller = new AbortController();
+    const requests = [];
+    for (let i = 0; i < ids.length; i += TRASH_LOOKUP_BATCH_SIZE) {
+      requests.push(
+        api.documents.trashByIds(workspaceId, ids.slice(i, i + TRASH_LOOKUP_BATCH_SIZE), {
+          signal: controller.signal,
+        }),
+      );
+    }
+    const requested = new Set(ids);
+    void Promise.all(requests).then(
+      (pages) => {
+        if (controller.signal.aborted) return;
+        const nodes = pages
+          .flat()
+          .filter((doc) => requested.has(doc.id))
+          .map(documentNode);
+        setKnownTrash((previous) => ({
+          scope,
+          nodes: [
+            ...(previous?.scope === scope
+              ? previous.nodes.filter(({ id }) => !requested.has(id) && !liveIds.has(id))
+              : []),
+            ...nodes,
+          ],
+        }));
+      },
+      () => {},
+    );
+    return () => controller.abort();
+  }, [loaded, workspaceId, scope, lookupKey, liveIds, failed, apiOnline]);
+  const trash = useMemo(() => {
+    if (knownTrash?.scope !== scope) return base.trash;
+    const ids = new Set<string>(JSON.parse(lookupKey));
+    return knownTrash.nodes.filter((node) => ids.has(node.id));
+  }, [base.trash, knownTrash, scope, lookupKey]);
+  const data = useMemo(
+    () => mergeLocalNotes({ ...base, trash }, notes ?? []),
+    [base, trash, notes],
+  );
+  const loadTrash = useCallback(
+    async (cursor: string | null, signal: AbortSignal) => {
+      const page = await api.documents.trashPage(
+        { workspaceId, cursor: cursor ?? undefined },
+        {
+          signal,
+        },
+      );
+      return { nodes: page.documents.map(documentNode), nextCursor: page.nextCursor };
+    },
+    [workspaceId],
+  );
   const matchingRemote = remote?.workspace.id === base.workspace.id ? remote : null;
   const localHome: HomeDocument[] = (notes ?? [])
     .filter((note) => note.workspaceId === base.workspace.id)
@@ -173,12 +248,12 @@ export function useDesktopShellData(
     }));
   const home = {
     documents: homeDocuments(matchingRemote?.documents ?? [], localHome, {
-      trash: matchingRemote?.trash,
+      trash,
       includeCached: failed || !apiOnline,
     }),
     loading: !matchingRemote && !failed && apiOnline,
     error: failed || !apiOnline ? 'Couldn’t load notes. Showing saved and pending notes.' : null,
     retry: refresh,
   };
-  return { data, home, refresh, revision, appOrigin, online: apiOnline && !failed };
+  return { data, home, refresh, revision, appOrigin, online: apiOnline && !failed, loadTrash };
 }

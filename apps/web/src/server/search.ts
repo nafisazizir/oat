@@ -14,8 +14,10 @@ import {
   decodeSearchCursor,
   encodeSearchCursor,
   MAX_SEARCH_OFFSET,
+  MAX_SEARCH_QUERY_LENGTH,
   type NoteHit,
   SEARCH_TYPES,
+  SEARCH_QUERY_TOO_LONG_MESSAGE,
   type SearchResponse,
   type SearchSection,
   type SearchType,
@@ -114,7 +116,7 @@ export async function search(db: Db, actor: Actor, input: SearchInput): Promise<
 }
 
 const Query = z.object({
-  q: z.string().max(1000).default(''),
+  q: z.string().max(MAX_SEARCH_QUERY_LENGTH, SEARCH_QUERY_TOO_LONG_MESSAGE).default(''),
   type: z.enum(SEARCH_TYPES).default('all'),
   workspaceId: z.string().min(1).max(100).optional(),
   limit: z.coerce.number().int().min(1).max(MAX_SEARCH_LIMIT).default(10),

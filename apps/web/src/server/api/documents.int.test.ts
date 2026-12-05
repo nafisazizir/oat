@@ -485,5 +485,15 @@ describe('Trash pages', () => {
     expect((await page(admin)).body.documents.map(({ id }) => id)).toEqual(['shared']);
     expect((await page(outsider, first.body.nextCursor)).status).toBe(404);
     expect((await page(member, 'not a cursor')).status).toBe(400);
+
+    const lookup = (as: TestUser, ids: string[]) => {
+      const query = new URLSearchParams({ workspaceId, trash: '1', ids: JSON.stringify(ids) });
+      return call<DocumentSummary[]>(docs().GET, 'GET', `/api/documents?${query}`, { as });
+    };
+    const matches = await lookup(member, ['older', 'hidden', 'live']);
+    expect(matches.status).toBe(200);
+    expect(matches.body.map(({ id }) => id)).toEqual(['older']);
+    expect((await lookup(outsider, ['older'])).status).toBe(404);
+    expect((await lookup(member, ownIds)).status).toBe(400);
   });
 });

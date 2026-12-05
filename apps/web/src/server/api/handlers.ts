@@ -1,7 +1,11 @@
 import { DocumentKindSchema, DocumentVisibilitySchema, FolderVisibilitySchema } from '@oat/core';
 import { z } from 'zod';
 import { listSidebarNodesById, listSidebarPage } from '@oat/services/document-pages';
-import { SIDEBAR_ID_BATCH_SIZE, type SidebarPage } from '@oat/services/dto/api-types';
+import {
+  SIDEBAR_ID_BATCH_SIZE,
+  TRASH_LOOKUP_BATCH_SIZE,
+  type SidebarPage,
+} from '@oat/services/dto/api-types';
 import { listTrashPage } from '@oat/services/trash-pages';
 import { documentNode, folderNode } from '@/lib/tree';
 
@@ -32,6 +36,7 @@ import { type ApiDeps, apiRoute, readJson } from './route';
  *   "not in trash" · 422 `confirm_private` (move would make the item private; resend with makePrivate).
  *
  *   GET    /api/documents?workspaceId=…[&trash=1]   live (or trashed) documents the actor can read
+ *          with trash=1, optional ids limits reconciliation to those document IDs
  *   GET    /api/documents/trash?workspaceId=…[&cursor=…]  one page of readable trashed documents
  *   POST   /api/documents                            create → 201 DocumentDetail
  *   GET    /api/documents/:id                        DocumentDetail (incl. trashed, if readable)
@@ -150,9 +155,27 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
     },
     /** `/api/documents` */
     documents: {
-      GET: apiRoute(deps, async ({ db, actor, url }) =>
-        listDocuments(db, actor, workspaceParam(url), { trash: flag(url, 'trash') }),
-      ),
+      GET: apiRoute(deps, async ({ db, actor, url }) => {
+        const trash = flag(url, 'trash');
+        const rawIds = url.searchParams.get('ids');
+        let ids: string[] | undefined;
+        if (rawIds !== null) {
+          if (!trash) throw badRequest('Trash is required for a document ID lookup.');
+          let input: unknown;
+          try {
+            input = JSON.parse(rawIds);
+          } catch {
+            throw badRequest('Invalid document IDs.');
+          }
+          const parsed = z.array(Id).min(1).max(TRASH_LOOKUP_BATCH_SIZE).safeParse(input);
+          if (!parsed.success) throw badRequest('Invalid document IDs.');
+          ids = parsed.data;
+        }
+        return listDocuments(db, actor, workspaceParam(url), {
+          trash,
+          ids,
+        });
+      }),
       POST: apiRoute(
         deps,
         async ({ db, actor, request }) =>

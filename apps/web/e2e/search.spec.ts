@@ -80,6 +80,36 @@ test('command palette separators do not break listbox accessibility', async ({ p
   await expect(dialog).toBeHidden();
 });
 
+test('the palette explains a long paste and accepts a shorter query', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  const input = palette.getByRole('combobox');
+  const pasted = 'word '.repeat(210);
+  const queries: (string | null)[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/search') queries.push(url.searchParams.get('q'));
+  });
+  await input.click();
+  await page.evaluate((text) => navigator.clipboard.writeText(text), pasted);
+  await input.press('Control+v');
+  await expect(palette.getByRole('alert')).toHaveText(
+    'Search queries can be up to 200 characters.',
+  );
+  await expect(input).toHaveValue(pasted);
+  await expect(palette.getByRole('option', { name: 'Try again' })).toHaveCount(0);
+
+  const response = page.waitForResponse((res) => {
+    const url = new URL(res.url());
+    return url.pathname === '/api/search' && url.searchParams.get('q') === 'word';
+  });
+  await input.fill('word');
+  expect((await response).status()).toBe(200);
+  await expect(palette.getByRole('alert')).toHaveCount(0);
+  expect(queries).toEqual(['word']);
+});
+
 test('⌘K reopens the command palette while the exit animation is running', async ({ page }) => {
   const pauseExit = await page.addStyleTag({
     content:

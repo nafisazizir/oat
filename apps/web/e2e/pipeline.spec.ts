@@ -134,11 +134,17 @@ test('a meeting ends → the pipeline enhances it and auto-sends it to Notion', 
   const card = page.locator('[data-testid="notion-card"]:visible');
   await card.getByRole('button', { name: 'Connect Notion' }).click();
   await page.waitForURL(/\/settings\/integrations\?connected=notion$/);
+  const autoSend = card.getByTestId('pipeline-autoSendToNotion');
+  await expect(autoSend).toBeDisabled();
+  await expect(autoSend).not.toBeChecked();
+  await expect(autoSend).toHaveAccessibleDescription(
+    'Choose a Notion page or database to enable auto-send.',
+  );
   await card.getByRole('button', { name: 'Choose page or database' }).click();
   await page.getByRole('combobox', { name: 'Search Notion pages and databases' }).fill('meeting');
   await page.getByTestId('notion-target-option').filter({ hasText: 'Meeting notes' }).click();
   await expect(card.getByTestId('notion-target')).toContainText('Meeting notes');
-  const autoSend = card.getByTestId('pipeline-autoSendToNotion');
+  await expect(autoSend).toBeEnabled();
   await expect(autoSend).not.toBeChecked();
   const saved = page.waitForResponse(
     (r) => r.url().endsWith('/api/settings/pipeline') && r.request().method() === 'PUT',

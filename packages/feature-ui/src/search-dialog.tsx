@@ -129,13 +129,13 @@ export function SearchDialog({
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const q = query.trim();
   const search = useSearch(open ? query : '', {
     type: 'all',
     workspaceId,
     limit: PALETTE_LIMIT,
     attempt,
   });
+  const q = search.status === 'idle' || search.status === 'validation' ? '' : search.query;
   const failed = search.status === 'error';
   const data = search.status === 'done' ? search.data : undefined;
   const notes = q ? (data?.notes?.items ?? []) : [];
@@ -212,7 +212,11 @@ export function SearchDialog({
           onValueChange={setQuery}
         />
         <CommandList className="max-h-[min(28rem,60vh)]">
-          {!q ? (
+          {search.status === 'validation' ? (
+            <p role="alert" className="px-3 py-2 text-copy-14 text-red-900">
+              {search.message}
+            </p>
+          ) : !q ? (
             <>
               <LocalGroups groups={local.slice(0, 2)} />
               <CommandSeparator />

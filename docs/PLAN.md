@@ -3,6 +3,8 @@
 - [ ] Seventh scout finding 9: skip the desktop sidebar dataset reload after an empty sync.
   [task](tasks/idle-sync-sidebar-reload.md)
 
+- [ ] Page desktop Trash using the shared cursor API. [task](tasks/desktop-trash-pagination.md)
+
 - [ ] Fifth scout finding 3: page the web Trash dialog. [task](tasks/trash-pagination.md)
 
 - [ ] Launch scout: Browser shortcut hints match the user's platform.
@@ -137,6 +139,7 @@ Exit: create/edit pages and meeting notes on desktop and web; content syncs; Mar
 - [x] 3.4 Meeting note view: editor + collapsible transcript panel + meeting header (time, attendees) · deps: 2.5, 3.3
 - [x] 3.5 (incl. from 2.6 review: lost-ack false-conflict fix via sent-content hash; subtree backfill when a client first sees a document it gained access to; from 1.5 re-review: statement/idle timeouts vs xmin stalls, deletes on access loss) Desktop sync per D-19: outbox push w/ version acks, cursor pull, 409 → conflicted copy / full resync, SSE invalidation channel + poll backstop, offline property tests · deps: 2.6, 3.3
 - [x] 3.6 Full-text search: Postgres FTS (web/API) + desktop-local SQLite FTS5 (trigram) over notes and segments · deps: 3.3
+  - Follow-up: [explain overlong search queries](tasks/3.6-search.md#follow-up-query-length-validation).
 - [x] 3.7 Audio playback in meeting view: player (mic/system/mixed), click segment → seek, highlight segment while playing; "audio on another device" state · deps: 2.8, 3.4
 - [x] 3.8 Storage settings: retention policy (forever / N days / max GB), per-meeting delete, disk usage, show in Finder · deps: 2.8
 

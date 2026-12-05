@@ -43,7 +43,7 @@ describe('loadShellData', () => {
     });
     expect((await loadShellData(client, user, 'removed')).workspace.id).toBe('w');
   });
-  it('loads the active workspace, tree and trash without asking for join choices', async () => {
+  it('loads the active workspace and live tree without fetching Trash or join choices', async () => {
     const { client, transport } = fake();
     const data = await loadShellData(client, user);
     expect(data.workspace).toMatchObject({ id: 'w', members: 2, icon: '🌱' });
@@ -51,11 +51,11 @@ describe('loadShellData', () => {
       { id: 'f', kind: 'folder' },
       { id: 'doc', parentId: 'f' },
     ]);
-    expect(data.trash).toMatchObject([{ id: 'trash' }]);
+    expect(data.trash).toEqual([]);
     expect(transport.mock.calls.map(([request]) => request.path)).not.toContain(
       '/api/workspaces/joinable',
     );
-    expect(transport.mock.calls.map(([request]) => request.query)).toContainEqual({
+    expect(transport.mock.calls.map(([request]) => request.query)).not.toContainEqual({
       workspaceId: 'w',
       trash: true,
     });

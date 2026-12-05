@@ -520,8 +520,14 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Browser shortcut hints](tasks/platform-shortcut-hints.md) · The web label regressions
   went from two failures to three passing platform cases. Signed-in Linux Chromium runs captured the
   before and after sidebar and verified Ctrl+K and Ctrl+, still open the intended views.
+- 2026-12-05 · [Search query validation](tasks/3.6-search.md#follow-up-query-length-validation) ·
+  Unified the palette, page, and API limit; a long paste now explains the limit instead of showing an outage.
 - 2026-12-05 · [Trash pagination](tasks/trash-pagination.md) · The web Trash requests up to 24
   notes on open and appends older notes on demand. Desktop keeps its existing list contract.
 - 2026-12-05 · [Desktop sidebar idle sync](tasks/idle-sync-sidebar-reload.md) · The Linux Electron benchmark
   went from five sidebar GETs and 210,194 decoded bytes per idle pull to one join check and 30 bytes.
   Remote note and folder changes still appeared via live sync.
+- 2026-12-05 · [Desktop Trash pagination](tasks/desktop-trash-pagination.md) · Desktop now
+  loads 24 rows on open and appends older pages on demand. With 2,000 deleted notes on Linux
+  Chromium, median first visible row fell from 1,018 ms to 268 ms. Both Trash actions passed
+  against Postgres on the first and second pages; native macOS was not tested.

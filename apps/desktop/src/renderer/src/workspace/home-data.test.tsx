@@ -4,13 +4,21 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type * as WorkspaceUi from '@oat/workspace-ui';
 import type { DesktopUser, MeetingNoteSummary } from '@oat/core/bridge';
 import { useDesktopShellData } from './use-desktop-shell-data';
-const model = vi.hoisted(() => ({ load: vi.fn(), call: vi.fn(), joinable: vi.fn(), online: true }));
+const model = vi.hoisted(() => ({
+  load: vi.fn(),
+  call: vi.fn(),
+  trashByIds: vi.fn(),
+  joinable: vi.fn(),
+  online: true,
+}));
 vi.mock('@oat/workspace-ui', async (original) => ({
   ...(await original<typeof WorkspaceUi>()),
   loadShellData: model.load,
 }));
 vi.mock('../bridge', () => ({ call: model.call }));
-vi.mock('../lib/api', () => ({ api: { workspaces: { joinable: model.joinable } } }));
+vi.mock('../lib/api', () => ({
+  api: { documents: { trashByIds: model.trashByIds }, workspaces: { joinable: model.joinable } },
+}));
 vi.mock('./api-status', () => ({ useApiOnline: () => model.online }));
 const user: DesktopUser = { id: 'u', name: 'Ada', email: 'ada@test.dev' };
 const workspace = { id: 'w', name: 'Team', role: 'member' as const, members: 1 };
@@ -49,6 +57,7 @@ const server = {
 beforeEach(() => {
   model.load.mockReset();
   model.joinable.mockReset().mockResolvedValue({ invites: [], workspaces: [] });
+  model.trashByIds.mockReset().mockResolvedValue([]);
   model.call.mockResolvedValue({ appOrigin: '' });
   model.online = true;
 });
@@ -57,16 +66,18 @@ it('checks join choices on every successful sync, but reloads sidebar data only 
   model.load.mockResolvedValue(server);
   const { result, rerender } = renderHook(
     ({ lastSyncedAt, pullRevision }) =>
-      useDesktopShellData(user, [], snapshot, lastSyncedAt, pullRevision),
+      useDesktopShellData(user, [], snapshot, lastSyncedAt, pullRevision, 'selected'),
     { initialProps: { lastSyncedAt: 1, pullRevision: 1 } },
   );
   await waitFor(() => expect(result.current.data.documents[0]?.title).toBe('Server page'));
   expect(result.current.data.canJoin).toBe(false);
+  expect(model.trashByIds).toHaveBeenCalledTimes(1);
   model.joinable.mockResolvedValueOnce({ invites: [{}], workspaces: [] });
   rerender({ lastSyncedAt: 2, pullRevision: 1 });
   await waitFor(() => expect(result.current.data.canJoin).toBe(true));
   expect(model.load).toHaveBeenCalledTimes(1);
   expect(model.joinable).toHaveBeenCalledTimes(2);
+  expect(model.trashByIds).toHaveBeenCalledTimes(1);
 
   model.load.mockResolvedValueOnce({
     ...server,
@@ -134,4 +145,63 @@ it('scopes pending meetings to the server active workspace even before SQLite me
     'other-pending',
     'page',
   ]);
+});
+it('reconciles only local documents absent from the live list and keeps matched Trash offline', async () => {
+  model.load.mockResolvedValue(server);
+  const cached = { ...pending, documentId: 'cached-trash' };
+  const notes = [pending, cached, { ...pending, documentId: 'page' }];
+  model.trashByIds.mockResolvedValue([
+    {
+      id: cached.documentId,
+      title: cached.title,
+      kind: 'meeting',
+      deletedAt: pending.createdAt,
+    },
+  ]);
+  const { result, rerender } = renderHook(() =>
+    useDesktopShellData(user, notes, snapshot, null, 0, 'selected'),
+  );
+  await waitFor(() =>
+    expect(result.current.data.trash.map(({ id }) => id)).toEqual(['cached-trash']),
+  );
+  expect(model.trashByIds).toHaveBeenCalledWith('w', ['cached-trash', 'pending', 'selected'], {
+    signal: expect.any(AbortSignal),
+  });
+  expect(result.current.data.documents.map(({ id }) => id)).toEqual(['page', 'pending']);
+  model.online = false;
+  rerender();
+  expect(result.current.home.documents.map(({ id }) => id)).not.toContain('cached-trash');
+});
+
+it('recognizes the previously opened trashed meeting when navigating back offline', async () => {
+  model.load.mockResolvedValue(server);
+  // Trashed meetings are omitted from meetings:list even when their native detail is cached.
+  model.trashByIds.mockImplementation(async (_workspace, ids: string[]) =>
+    ids.map((id) => ({
+      id,
+      title: id,
+      kind: 'meeting',
+      deletedAt: pending.createdAt,
+    })),
+  );
+  const { result, rerender } = renderHook(
+    ({ selected }) => useDesktopShellData(user, [], snapshot, null, 0, selected),
+    { initialProps: { selected: 'first-meeting' } },
+  );
+  await waitFor(() =>
+    expect(result.current.data.trash).toContainEqual(
+      expect.objectContaining({ id: 'first-meeting', kind: 'meeting' }),
+    ),
+  );
+  rerender({ selected: 'second-meeting' });
+  await waitFor(() =>
+    expect(result.current.data.trash).toContainEqual(
+      expect.objectContaining({ id: 'second-meeting', kind: 'meeting' }),
+    ),
+  );
+  model.online = false;
+  rerender({ selected: 'first-meeting' });
+  expect(result.current.data.trash).toContainEqual(
+    expect.objectContaining({ id: 'first-meeting', kind: 'meeting' }),
+  );
 });

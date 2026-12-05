@@ -18,7 +18,7 @@ on every successful idle pull.
 ## Acceptance criteria
 
 - A successful pull with the same cursor and memberships checks join choices but does not reload the
-  four workspace datasets, unless retrying a failed load.
+  workspace datasets, unless retrying a failed load. Trash pages are loaded separately on demand.
 - A remote note change and a folder-only change refresh the visible sidebar without restarting the app.
 - Measure decoded responses from two idle backstops before and after, using the same seeded workload.
 
@@ -51,3 +51,6 @@ main-process fetch boundary, separately from the sync pull.
 Both after samples made only the joinable GET besides the pull. After the change, a note insertion appeared
 in the visible sidebar in 4,147 ms. A folder-only rename appeared in 2,939 ms, with an advanced cursor but zero
 returned rows. Neither case waited for the backstop.
+
+These measurements predate the merge of desktop Trash pagination, which independently removed the eager
+Trash list request from the sidebar loader.

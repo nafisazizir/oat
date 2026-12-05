@@ -7,12 +7,7 @@
  * - custom: read = member of the template's workspace; create/edit/delete = `createInWorkspace`
  *   (owner/admin/member); anything in a workspace the caller isn't in is 404, not 403.
  */
-import {
-  BUILTIN_TEMPLATES,
-  copyName,
-  type TemplateInput,
-  type TemplatePatch,
-} from '@oat/ai/templates';
+import { BUILTIN_TEMPLATES, copyName, type TemplateInput } from '@oat/ai/templates';
 import {
   assertCan,
   canCreateInWorkspace,
@@ -21,9 +16,14 @@ import {
   type WorkspaceAccess,
 } from '@oat/core';
 import { type Db, template, type TemplateRow, upsertBuiltinTemplates, workspace } from '@oat/db';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 
-import type { TemplateDetail, TemplateDto, TemplateList } from './dto/templates.ts';
+import type {
+  TemplateDetail,
+  TemplateDto,
+  TemplateList,
+  UpdateTemplateInput,
+} from './dto/templates.ts';
 
 import { ApiError, notFound } from './errors.ts';
 
@@ -228,19 +228,31 @@ export async function updateTemplate(
   db: Db,
   ctx: PermissionContext,
   id: string,
-  patch: TemplatePatch,
+  { expectedUpdatedAt, ...patch }: UpdateTemplateInput,
 ): Promise<TemplateDetail> {
   await editable(db, ctx, id);
+  // The DTO exposes millisecond precision; every successful write must advance that token.
+  const revision = sql`date_trunc('milliseconds', ${template.updatedAt})`;
   const [row] = await db
     .update(template)
     .set({
       ...(patch.name !== undefined && { name: patch.name }),
       ...(patch.instructions !== undefined && { instructions: patch.instructions }),
       ...(patch.sections !== undefined && { sectionsJson: patch.sections }),
+      updatedAt: sql`greatest(clock_timestamp(), ${revision} + interval '1 millisecond')`,
     })
-    .where(and(eq(template.id, id), eq(template.isBuiltin, false)))
+    .where(
+      and(
+        eq(template.id, id),
+        eq(template.isBuiltin, false),
+        sql`${revision} = ${expectedUpdatedAt}::timestamptz`,
+      ),
+    )
     .returning();
-  if (!row) throw notFound();
+  if (!row) {
+    if (!(await findRow(db, id))) throw notFound();
+    throw new ApiError(409, 'stale_version', 'This template changed elsewhere.');
+  }
   return { template: toDto(row), canEdit: true, canDuplicate: true };
 }
 
