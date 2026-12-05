@@ -69,6 +69,19 @@ it('passes empty list payloads through without validation', async () => {
   expect(await client.documents.list({ workspaceId: 'w', trash: false })).toEqual([]);
 });
 
+it('requests a Trash page with its cursor and cancellation signal', async () => {
+  const { client, transport } = mock();
+  const signal = new AbortController().signal;
+  const query = { workspaceId: 'w', cursor: 'cursor-2' };
+  await client.documents.trashPage(query, { signal });
+  expect(transport).toHaveBeenCalledWith({
+    method: 'GET',
+    path: '/api/documents/trash',
+    query,
+    signal,
+  });
+});
+
 it('requests a sidebar page with its branch, offset and cancellation signal', async () => {
   const { client, transport } = mock();
   const signal = new AbortController().signal;

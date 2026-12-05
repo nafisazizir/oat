@@ -13,6 +13,7 @@ import {
 import type { DocumentNode, ShellData } from './tree';
 
 import { applyTreeOps, type TreeOp } from './optimistic-tree';
+import { useTrashPages, type LoadTrash } from './use-trash-pages';
 
 type Pending = { key: number; op: TreeOp; confirmedFor: ShellData | null };
 type Retained = { node: DocumentNode; checkedFor: ShellData };
@@ -20,13 +21,19 @@ type Retained = { node: DocumentNode; checkedFor: ShellData };
 const sameWorkspace = (a: ShellData, b: ShellData) =>
   a.workspace.id === b.workspace.id && a.user.id === b.user.id;
 
+const trashKey = (data: ShellData) =>
+  JSON.stringify([data.workspace.id, data.user.id, data.workspace.role]);
+
 type OptimisticTree = {
   /** Shows `op` right away; returns a handle to confirm or roll it back. */
   apply(op: TreeOp): { confirm(node?: DocumentNode): void; rollback(): void };
   /** Some op is still waiting for the server. */
   saving: boolean;
   requestTrash(open: boolean): void;
+  loadMoreTrash(): void;
   trashStatus: 'loading' | 'error' | 'ready';
+  hasMoreTrash: boolean;
+  moreTrashStatus: 'idle' | 'loading' | 'error';
 };
 
 const ShellDataContext = createContext<ShellData | null>(null);
@@ -46,44 +53,22 @@ export function ShellDataProvider({
 }: {
   value: ShellData;
   children: React.ReactNode;
-  loadTrash?: () => Promise<DocumentNode[]>;
+  loadTrash?: LoadTrash;
   loadSidebarNodes?: (ids: readonly string[], signal: AbortSignal) => Promise<DocumentNode[]>;
 }) {
   const [pending, setPending] = useState<readonly Pending[]>([]);
   const [retained, setRetained] = useState<readonly Retained[]>([]);
   const nextKey = useRef(0);
   const latest = useRef(value);
-  const [trashOpen, requestTrash] = useState(false);
-  const [trashRead, setTrashRead] = useState<{
-    value: ShellData;
-    nodes: DocumentNode[] | null;
-  } | null>(null);
-  useEffect(() => {
-    if (!trashOpen || !loadTrash) return;
-    let ignore = false;
-    void loadTrash().then(
-      (nodes) => {
-        if (!ignore) setTrashRead({ value, nodes });
-      },
-      () => {
-        if (!ignore) setTrashRead({ value, nodes: null });
-      },
-    );
-    return () => {
-      ignore = true;
-    };
-  }, [trashOpen, loadTrash, value]);
-  const closeOrOpen = useCallback((open: boolean) => {
-    if (!open) setTrashRead(null);
-    requestTrash(open);
-  }, []);
-  const trashStatus = !loadTrash
-    ? 'ready'
-    : trashRead?.value !== value
-      ? 'loading'
-      : trashRead.nodes === null
-        ? 'error'
-        : 'ready';
+  const {
+    nodes: trashNodes,
+    requestTrash,
+    loadMoreTrash,
+    trashStatus,
+    hasMoreTrash,
+    moreTrashStatus,
+    forget,
+  } = useTrashPages(trashKey(value), loadTrash);
   useEffect(() => {
     latest.current = value;
   }, [value]);
@@ -139,6 +124,9 @@ export function ShellDataProvider({
         confirm: (node?: DocumentNode) => {
           const confirmedFor = latest.current;
           setPending((prev) => prev.map((p) => (p.key === key ? { ...p, confirmedFor } : p)));
+          if (op.type === 'restore' || op.type === 'deleteForever') {
+            forget(trashKey(startedFor), op.id);
+          }
           if (!loadSidebarNodes || !sameWorkspace(startedFor, confirmedFor)) return;
           if (node) {
             setRetained((prev) => [
@@ -150,12 +138,11 @@ export function ShellDataProvider({
         rollback: () => setPending((prev) => prev.filter((p) => p.key !== key)),
       };
     },
-    [loadSidebarNodes],
+    [forget, loadSidebarNodes],
   );
 
   const data = useMemo(() => {
-    const base =
-      trashRead?.value === value && trashRead.nodes ? { ...value, trash: trashRead.nodes } : value;
+    const base = trashNodes ? { ...value, trash: trashNodes } : value;
     const documents = retained.length
       ? [
           ...base.documents,
@@ -166,11 +153,19 @@ export function ShellDataProvider({
       documents === base.documents ? base : { ...base, documents },
       pending.filter((p) => p.confirmedFor === null || p.confirmedFor === value).map((p) => p.op),
     );
-  }, [value, loadedIds, pending, retained, trashRead]);
+  }, [value, loadedIds, pending, retained, trashNodes]);
   const saving = pending.some((p) => p.confirmedFor === null);
   const tree = useMemo(
-    () => ({ apply, saving, requestTrash: closeOrOpen, trashStatus }) as const,
-    [apply, saving, closeOrOpen, trashStatus],
+    () => ({
+      apply,
+      saving,
+      requestTrash,
+      loadMoreTrash,
+      trashStatus,
+      hasMoreTrash,
+      moreTrashStatus,
+    }),
+    [apply, saving, requestTrash, loadMoreTrash, trashStatus, hasMoreTrash, moreTrashStatus],
   );
 
   return (

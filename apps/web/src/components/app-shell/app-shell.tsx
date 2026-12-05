@@ -127,10 +127,13 @@ export function AppShell({
     [client, data.workspace.id],
   );
   const loadTrash = useCallback(
-    async () =>
-      (await client.documents.list({ workspaceId: data.workspace.id, trash: true })).map(
-        documentNode,
-      ),
+    async (cursor: string | null, signal: AbortSignal) => {
+      const page = await client.documents.trashPage(
+        { workspaceId: data.workspace.id, cursor: cursor ?? undefined },
+        { signal },
+      );
+      return { nodes: page.documents.map(documentNode), nextCursor: page.nextCursor };
+    },
     [client, data.workspace.id],
   );
   const routeHref = hrefOf(routeOf(pathname, search.toString()));
