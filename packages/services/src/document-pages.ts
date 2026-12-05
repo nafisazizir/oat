@@ -6,9 +6,53 @@ import { canReadDocument, canReadFolder } from '@oat/core';
 import type { SidebarSection } from '@oat/core/sections';
 import { type Db, document, folder } from '@oat/db';
 import { alias } from 'drizzle-orm/pg-core';
-import { and, asc, desc, eq, isNull, ne, notExists, or, type SQLWrapper } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  notExists,
+  or,
+  type SQLWrapper,
+} from 'drizzle-orm';
 
 export const DOCUMENT_PAGE_SIZE = 24;
+
+export async function listSidebarNodesById(
+  db: Db,
+  actor: Actor,
+  workspaceId: string,
+  ids: string[],
+) {
+  requireMember(actor, workspaceId);
+  const [folders, documents] = await Promise.all([
+    db
+      .select()
+      .from(folder)
+      .where(and(eq(folder.workspaceId, workspaceId), inArray(folder.id, ids))),
+    db
+      .select(summaryColumns)
+      .from(document)
+      .where(
+        and(
+          eq(document.workspaceId, workspaceId),
+          inArray(document.id, ids),
+          isNull(document.deletedAt),
+        ),
+      ),
+  ]);
+  return {
+    folders: folders
+      .filter((row) => canReadFolder(actor.ctx, row))
+      .map((row) => toFolderSummary(actor, row)),
+    documents: documents
+      .filter((row) => canReadDocument(actor.ctx, row))
+      .map((row) => toSummary(actor, row)),
+  };
+}
 
 type Branch = { area: SidebarSection; parentId?: string | null };
 

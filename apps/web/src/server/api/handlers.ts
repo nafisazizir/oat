@@ -1,7 +1,7 @@
 import { DocumentKindSchema, DocumentVisibilitySchema, FolderVisibilitySchema } from '@oat/core';
 import { z } from 'zod';
-import { listSidebarPage } from '@oat/services/document-pages';
-import type { SidebarPage } from '@oat/services/dto/api-types';
+import { listSidebarNodesById, listSidebarPage } from '@oat/services/document-pages';
+import { SIDEBAR_ID_BATCH_SIZE, type SidebarPage } from '@oat/services/dto/api-types';
 import { documentNode, folderNode } from '@/lib/tree';
 
 import {
@@ -108,6 +108,22 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
   return {
     sidebar: {
       GET: apiRoute(deps, async ({ db, actor, url }) => {
+        const ids = url.searchParams.get('ids');
+        if (ids !== null) {
+          let input: unknown;
+          try {
+            input = JSON.parse(ids);
+          } catch {
+            throw badRequest('Invalid sidebar item IDs.');
+          }
+          const parsed = z.array(Id).min(1).max(SIDEBAR_ID_BATCH_SIZE).safeParse(input);
+          if (!parsed.success) throw badRequest('Invalid sidebar item IDs.');
+          const rows = await listSidebarNodesById(db, actor, workspaceParam(url), parsed.data);
+          return {
+            nodes: [...rows.folders.map(folderNode), ...rows.documents.map(documentNode)],
+            nextOffset: null,
+          } satisfies SidebarPage;
+        }
         const parsed = z
           .object({
             area: z.enum(['private', 'shared']),

@@ -11,12 +11,11 @@ import {
 } from 'react';
 
 import type { DocumentNode, ShellData } from './tree';
-import { subtreeIds } from './tree';
 
 import { applyTreeOps, type TreeOp } from './optimistic-tree';
 
 type Pending = { key: number; op: TreeOp; confirmedFor: ShellData | null };
-type Retained = { node: DocumentNode; confirmedFor: ShellData };
+type Retained = { node: DocumentNode; checkedFor: ShellData };
 
 const sameWorkspace = (a: ShellData, b: ShellData) =>
   a.workspace.id === b.workspace.id && a.user.id === b.user.id;
@@ -43,12 +42,12 @@ export function ShellDataProvider({
   value,
   children,
   loadTrash,
-  retainUnloadedNodes = false,
+  loadSidebarNodes,
 }: {
   value: ShellData;
   children: React.ReactNode;
   loadTrash?: () => Promise<DocumentNode[]>;
-  retainUnloadedNodes?: boolean;
+  loadSidebarNodes?: (ids: readonly string[], signal: AbortSignal) => Promise<DocumentNode[]>;
 }) {
   const [pending, setPending] = useState<readonly Pending[]>([]);
   const [retained, setRetained] = useState<readonly Retained[]>([]);
@@ -94,17 +93,42 @@ export function ShellDataProvider({
   if (live.length !== pending.length) setPending(live);
 
   // A bounded refresh can omit a mutation's result until the user reaches its page.
+  const loadedIds = useMemo(() => new Set(value.documents.map(({ id }) => id)), [value.documents]);
   const visibleRetained = retained.filter(
-    ({ node, confirmedFor }) =>
-      retainUnloadedNodes &&
-      sameWorkspace(confirmedFor, value) &&
-      (value === confirmedFor ||
-        !value.documents.some(
-          (d) =>
-            d.id === node.id && d.parentId === node.parentId && d.visibility === node.visibility,
-        )),
+    ({ node, checkedFor }) =>
+      loadSidebarNodes &&
+      sameWorkspace(checkedFor, value) &&
+      (checkedFor === value || !loadedIds.has(node.id)),
   );
   if (visibleRetained.length !== retained.length) setRetained(visibleRetained);
+
+  useEffect(() => {
+    if (!loadSidebarNodes) return;
+    const checking = new Set(
+      retained.filter(
+        ({ node, checkedFor }) =>
+          checkedFor !== value && sameWorkspace(checkedFor, value) && !loadedIds.has(node.id),
+      ),
+    );
+    if (!checking.size) return;
+    const controller = new AbortController();
+    const reconcile = (nodes: DocumentNode[]) => {
+      if (controller.signal.aborted) return;
+      const byId = new Map(nodes.map((node) => [node.id, node]));
+      setRetained((previous) =>
+        previous.flatMap((entry) => {
+          if (!checking.has(entry)) return [entry];
+          const node = byId.get(entry.node.id);
+          return node ? [{ node, checkedFor: value }] : [];
+        }),
+      );
+    };
+    void loadSidebarNodes(
+      [...checking].map(({ node }) => node.id),
+      controller.signal,
+    ).then(reconcile, () => reconcile([]));
+    return () => controller.abort();
+  }, [loadSidebarNodes, loadedIds, retained, value]);
 
   const apply = useCallback(
     (op: TreeOp) => {
@@ -115,29 +139,18 @@ export function ShellDataProvider({
         confirm: (node?: DocumentNode) => {
           const confirmedFor = latest.current;
           setPending((prev) => prev.map((p) => (p.key === key ? { ...p, confirmedFor } : p)));
-          if (!retainUnloadedNodes || !sameWorkspace(startedFor, confirmedFor)) return;
+          if (!loadSidebarNodes || !sameWorkspace(startedFor, confirmedFor)) return;
           if (node) {
             setRetained((prev) => [
               ...prev.filter((entry) => entry.node.id !== node.id),
-              { node, confirmedFor },
+              { node, checkedFor: confirmedFor },
             ]);
-          } else if (op.type === 'trash' || op.type === 'deleteFolder') {
-            setRetained((prev) => {
-              const removed =
-                op.type === 'trash'
-                  ? new Set([op.id])
-                  : subtreeIds(
-                      [...prev.map((entry) => entry.node), ...confirmedFor.documents],
-                      op.id,
-                    );
-              return prev.filter((entry) => !removed.has(entry.node.id));
-            });
           }
         },
         rollback: () => setPending((prev) => prev.filter((p) => p.key !== key)),
       };
     },
-    [retainUnloadedNodes],
+    [loadSidebarNodes],
   );
 
   const data = useMemo(() => {
@@ -145,17 +158,15 @@ export function ShellDataProvider({
       trashRead?.value === value && trashRead.nodes ? { ...value, trash: trashRead.nodes } : value;
     const documents = retained.length
       ? [
-          ...new Map([
-            ...base.documents.map((node) => [node.id, node] as const),
-            ...retained.map(({ node }) => [node.id, node] as const),
-          ]).values(),
+          ...base.documents,
+          ...retained.flatMap(({ node }) => (loadedIds.has(node.id) ? [] : [node])),
         ]
       : base.documents;
     return applyTreeOps(
       documents === base.documents ? base : { ...base, documents },
       pending.filter((p) => p.confirmedFor === null || p.confirmedFor === value).map((p) => p.op),
     );
-  }, [value, pending, retained, trashRead]);
+  }, [value, loadedIds, pending, retained, trashRead]);
   const saving = pending.some((p) => p.confirmedFor === null);
   const tree = useMemo(
     () => ({ apply, saving, requestTrash: closeOrOpen, trashStatus }) as const,

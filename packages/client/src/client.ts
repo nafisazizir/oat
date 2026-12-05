@@ -269,6 +269,12 @@ export function createOatClient(transport: OatTransport) {
     },
     sidebar: {
       page: endpoint<SidebarPage>()('GET', '/api/sidebar', queryInput<SidebarPageQuery>),
+      nodes: endpoint<SidebarPage>()(
+        'GET',
+        '/api/sidebar',
+        (workspaceId: string, ids: readonly string[], options: RequestOptions = {}) =>
+          queryInput({ workspaceId, ids: JSON.stringify(ids) }, options),
+      ),
     },
     enhancements: {
       enhance: endpoint<StartEnhanceResult>()(

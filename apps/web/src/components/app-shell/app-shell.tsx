@@ -8,6 +8,7 @@ import Link from 'next/link';
 import type { Route } from 'next';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { createOatClient, fetchTransport } from '@oat/client';
+import { SIDEBAR_ID_BATCH_SIZE } from '@oat/services/dto/api-types';
 import {
   WorkspaceHost,
   hrefOf,
@@ -99,6 +100,20 @@ export function AppShell({
     data.sidebarOffsets,
   );
   const value = useMemo(() => ({ ...data, documents }), [data, documents]);
+  const loadSidebarNodes = useCallback(
+    async (ids: readonly string[], signal: AbortSignal) => {
+      const batches = [];
+      for (let i = 0; i < ids.length; i += SIDEBAR_ID_BATCH_SIZE) {
+        batches.push(
+          client.sidebar.nodes(data.workspace.id, ids.slice(i, i + SIDEBAR_ID_BATCH_SIZE), {
+            signal,
+          }),
+        );
+      }
+      return (await Promise.all(batches)).flatMap((batch) => batch.nodes);
+    },
+    [client, data.workspace.id],
+  );
   const loadTrash = useCallback(
     async () =>
       (await client.documents.list({ workspaceId: data.workspace.id, trash: true })).map(
@@ -150,7 +165,7 @@ export function AppShell({
       <ShellDataProvider
         value={value}
         loadTrash={loadTrash}
-        retainUnloadedNodes={pagination !== null}
+        loadSidebarNodes={pagination ? loadSidebarNodes : undefined}
       >
         <TreePaginationContext.Provider value={pagination}>
           <WebFeatureProvider>

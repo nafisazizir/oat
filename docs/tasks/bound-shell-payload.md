@@ -53,6 +53,10 @@ the same outlined “Load more” control as Search; Home uses a link so paginat
 ## Review
 
 - Keep successful sidebar mutations visible if the refreshed page does not yet include the item.
+  Refreshes recheck only those item IDs, in bounded batches. Loaded pages win on matching IDs,
+  and the ID lookup returns only live, readable items with their current parent and visibility.
+  Regression tests cover sharing a retained private note and trashing a retained note when its
+  ancestor folder is deleted.
 - Read folders only when opening the command palette in a paginated workspace, through the same
   permission-checked folder API as the move picker.
 

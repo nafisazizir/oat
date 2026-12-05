@@ -156,6 +156,14 @@ describe('folders', () => {
     const second = await list(member, 'area=shared&offset=24');
     expect(second.body.nodes.map((item) => item.id)).toEqual(['sidebar-shared-24']);
     expect(second.body.nextOffset).toBeNull();
+    const ids = encodeURIComponent(
+      JSON.stringify([secret!.id, shared!.id, 'sidebar-shared-24', 'sidebar-trashed']),
+    );
+    const retained = await list(member, `ids=${ids}`);
+    expect(retained.status).toBe(200);
+    expect(retained.body.nodes.map(({ id }) => id)).toEqual([shared!.id, 'sidebar-shared-24']);
+    expect((await list(outsider, `ids=${ids}`)).status).toBe(404);
+    expect((await list(member, 'ids=invalid')).status).toBe(400);
     const nested = await list(member, `area=shared&offset=0&parentId=${shared!.id}`);
     expect(nested.body.nodes.map((item) => item.id)).toEqual(['sidebar-child']);
     const privateRoots = await list(owner, 'area=private&offset=0');
