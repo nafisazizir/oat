@@ -105,6 +105,7 @@ export function AppShell({
   const router = useRouter();
   const pathname = usePathname();
   const search = useSearchParams();
+  const mainRef = useRef<HTMLElement>(null);
   const client = useMemo(() => createOatClient(fetchTransport()), []);
   const { documents, pagination } = useSidebarPages(
     client,
@@ -210,6 +211,10 @@ export function AppShell({
                 <CommandMenuProvider>
                   <a
                     href="#main-content"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      mainRef.current?.focus();
+                    }}
                     className={buttonVariants({
                       className: 'fixed -top-16 start-2 z-50 focus-visible:top-2',
                     })}
@@ -217,7 +222,12 @@ export function AppShell({
                     Skip to content
                   </a>
                   <WebSidebar />
-                  <SidebarInset id="main-content" tabIndex={-1} className="outline-none">
+                  <SidebarInset
+                    ref={mainRef}
+                    id="main-content"
+                    tabIndex={-1}
+                    className="outline-none"
+                  >
                     <TopBarProvider>
                       <BrowserRecordingBanner />
                       <div className="flex min-h-0 flex-1 flex-col">{children}</div>

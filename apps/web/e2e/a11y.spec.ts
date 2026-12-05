@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
+import { apiCreateDocument } from './docs-helpers';
 import { expect, hydrationAware, test } from './fixtures';
 import { waitForIntegrations } from './settings-helpers';
 import { seedSweepContent } from './sweep-helpers';
@@ -78,6 +79,7 @@ test('the signed-in shell lets keyboard users skip workspace navigation', async 
 }) => {
   await page.goto('/sign-in');
   await signInWithMagicLink(page, uniqueAddress('e2e-a11y-skip'), baseURL!);
+  const note = await apiCreateDocument(page, { title: 'Skip-link history test' });
   await page.goto('/home');
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
 
@@ -91,6 +93,16 @@ test('the signed-in shell lets keyboard users skip workspace navigation', async 
   const main = page.getByRole('main');
   await expect(main).toBeFocused();
   await expect(main).toHaveCSS('outline-style', 'none');
+  await expect(page).toHaveURL(/\/home$/);
+
+  await main.getByRole('link', { name: note.title }).click();
+  await expect(page).toHaveURL(new RegExp(`/d/${note.id}$`));
+  await expect(page.getByTestId('document-title')).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(main.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  await expect(page.getByTestId('document-title')).toBeHidden();
 });
 
 for (const theme of ['light', 'dark'] as const) {
