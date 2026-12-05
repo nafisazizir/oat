@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
 import { apiCreateDocument, apiUpdateDocument } from './docs-helpers';
-import { expect, test } from './fixtures';
+import { expect, hydrationAware, test } from './fixtures';
 
 const audio = fileURLToPath(new URL('../../../fixtures/audio/standup-short.wav', import.meta.url));
 test.use({
@@ -58,6 +58,7 @@ test('microphone denial and Retry stay visible while deep in a note', async ({ p
 });
 
 test('browser mic recording streams to mock STT and persists through cookie-authenticated sync', async ({
+  browser,
   page,
   baseURL,
 }) => {
@@ -215,6 +216,81 @@ test('browser mic recording streams to mock STT and persists through cookie-auth
   await expect(page.getByTestId('transcript-segment')).toHaveText(words);
   await expect(page.getByRole('button', { name: 'Record', exact: true })).toHaveCount(0);
   await expect(page.getByTestId('playback')).toHaveAttribute('data-state', 'paused');
+  await test.step('the same transcript explains missing audio in a fresh browser', async () => {
+    const otherBrowser = await browser.newContext({
+      baseURL,
+      viewport: page.viewportSize(),
+      storageState: { cookies: await page.context().cookies(), origins: [] },
+    });
+    try {
+      const otherPage = hydrationAware(await otherBrowser.newPage());
+      await otherPage.goto(`/d/${doc.id}`);
+      await otherPage.getByTestId('transcript-toggle').click();
+      const panel = otherPage.getByTestId('transcript-panel');
+      const playback = panel.getByRole('region', { name: 'Audio playback' });
+      const missingAudio = 'Audio isn’t available in this browser';
+      await expect(panel.getByTestId('transcript-segment')).toHaveText(words);
+      await expect(playback.getByText(missingAudio, { exact: true })).toBeVisible();
+      await expect(playback).toContainText('Audio stays on the device that recorded it.');
+      await expect(panel.getByTestId('playback-toggle')).toHaveCount(0);
+      const screenshots = process.env.E2E_LOCAL_AUDIO_SCREENSHOTS;
+      if (screenshots) {
+        for (const theme of ['light', 'dark'] as const) {
+          await otherPage.emulateMedia({ colorScheme: theme });
+          const html = otherPage.locator('html');
+          if (theme === 'dark') await expect(html).toHaveClass(/\bdark\b/);
+          else await expect(html).not.toHaveClass(/\bdark\b/);
+          await otherPage.mouse.move(0, 0);
+          await panel.screenshot({
+            path: `${screenshots}-${theme}.png`,
+            animations: 'disabled',
+            style:
+              'nextjs-portal { display: none !important; } *, *::before, *::after { transition: none !important; }',
+          });
+        }
+      }
+
+      await otherPage.addInitScript(() => {
+        const storage = navigator.storage;
+        const getDirectory = storage.getDirectory.bind(storage);
+        const read = new Promise<FileSystemDirectoryHandle>((_, reject) => {
+          window.addEventListener(
+            'fail-local-audio-read',
+            () => {
+              storage.getDirectory = getDirectory;
+              reject(new Error('Read failed'));
+            },
+            { once: true },
+          );
+        });
+        storage.getDirectory = () => read;
+      });
+      await otherPage.reload();
+      await expect(playback.getByText('Loading audio…')).toBeVisible();
+      await otherPage.evaluate(() => window.dispatchEvent(new Event('fail-local-audio-read')));
+      await expect(playback.getByText('Couldn’t load the audio')).toBeVisible();
+      await playback.getByRole('button', { name: 'Retry', exact: true }).click();
+      await expect(playback.getByText(missingAudio, { exact: true })).toBeVisible();
+
+      const unrecorded = await apiCreateDocument(otherPage, {
+        title: 'Unrecorded note',
+        kind: 'meeting',
+      });
+      const participant = await otherPage.request.post(
+        `/api/documents/${unrecorded.id}/participants`,
+        {
+          headers: { origin: new URL(otherPage.url()).origin },
+          data: { name: 'Taylor', email: null },
+        },
+      );
+      expect(participant.status()).toBe(201);
+      await otherPage.goto(`/d/${unrecorded.id}`);
+      await expect(panel.getByTestId('transcript-empty')).toBeVisible();
+      await expect(playback).toHaveCount(0);
+    } finally {
+      await otherBrowser.close();
+    }
+  });
   await page.getByTestId('playback-toggle').click();
   await expect
     .poll(() =>
@@ -378,12 +454,15 @@ test('browser mic recording streams to mock STT and persists through cookie-auth
     .getByRole('alertdialog')
     .getByRole('button', { name: 'Delete audio', exact: true })
     .click();
-  await expect(page.getByTestId('playback')).toHaveCount(0);
-  await expect(page.getByTestId('transcript-panel')).not.toContainText(
-    /Audio stays on the recording device|No audio was saved/,
+  await expect(page.getByTestId('playback-toggle')).toHaveCount(0);
+  await expect(page.getByTestId('transcript-panel')).toContainText(
+    'Audio isn’t available in this browser',
   );
   await page.reload();
-  await expect(page.getByTestId('playback')).toHaveCount(0);
+  await expect(page.getByTestId('playback-toggle')).toHaveCount(0);
+  await expect(page.getByTestId('transcript-panel')).toContainText(
+    'Audio isn’t available in this browser',
+  );
   await expect(page.getByTestId('transcript-segment')).toHaveCount(persisted);
   if (process.env.E2E_STT_RESULTS)
     await writeFile(process.env.E2E_STT_RESULTS, JSON.stringify(providerResults, null, 2));
