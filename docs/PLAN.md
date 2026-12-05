@@ -1,5 +1,8 @@
 # Oat — Plan & Task Board
 
+- [ ] Eighth scout finding 8: show when post-meeting status is unavailable.
+  [task](tasks/pipeline-status-unavailable.md)
+
 - [ ] Seventh scout finding 9: skip the desktop sidebar dataset reload after an empty sync.
   [task](tasks/idle-sync-sidebar-reload.md)
 
