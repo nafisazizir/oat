@@ -62,6 +62,10 @@ function show(
     profileLoadError?: string;
     inviteError?: string;
     invites?: WorkspaceSettings['invites'];
+    disconnect?: {
+      provider: 'notion' | 'calendar';
+      failure: 'delete' | 'refresh';
+    };
     notion?: {
       connection: NotionConnectionInfo;
       targets: NotionTargetOption[];
@@ -78,7 +82,32 @@ function show(
   let profileLoadError = options.profileLoadError;
   let inviteError = options.inviteError;
   let notion = options.notion?.connection ?? null;
+  let disconnected = false;
   const transport = vi.fn(async ({ path, method, body, query }: OatRequest) => {
+    const disconnect = options.disconnect;
+    if (
+      disconnect &&
+      path ===
+        (disconnect.provider === 'notion' ? '/api/integrations/notion' : '/api/calendar/google')
+    ) {
+      if (method === 'DELETE' && disconnect.failure !== 'delete') {
+        disconnected = true;
+        return disconnect.provider === 'notion'
+          ? { status: 204, json: async () => undefined }
+          : { status: 200, json: async () => ({ ok: true }) };
+      }
+      if (method === 'DELETE' || (method === 'GET' && disconnected)) {
+        return {
+          status: 503,
+          json: async () => ({
+            error: {
+              code: 'unavailable',
+              message: method === 'DELETE' ? 'Disconnect unavailable' : 'Refresh unavailable',
+            },
+          }),
+        };
+      }
+    }
     let result: unknown;
     switch (path) {
       case '/api/profile':
@@ -102,7 +131,10 @@ function show(
         };
         break;
       case '/api/calendar/google':
-        result = { connected: false, email: null, connectedAt: null, hasCalendarScope: false };
+        result =
+          options.disconnect?.provider === 'calendar'
+            ? { connected: true, email: profile.email, connectedAt: null, hasCalendarScope: true }
+            : { connected: false, email: null, connectedAt: null, hasCalendarScope: false };
         break;
       case '/api/integrations/notion':
         result = notion;
@@ -294,6 +326,57 @@ it('saves the workspace pipeline switch and delegates consent to the platform', 
   await userEvent.click(await screen.findByRole('button', { name: 'Connect Notion' }));
   expect(connect).toHaveBeenCalledWith('notion', 'team');
 });
+
+for (const [provider, badge, connect] of [
+  ['notion', 'notion-status', 'Connect Notion'],
+  ['calendar', 'google-calendar-status', 'Connect Google Calendar'],
+] as const) {
+  function showConnected(failure: 'delete' | 'refresh') {
+    return show('integrations', {
+      disconnect: { provider, failure },
+      notion:
+        provider === 'notion'
+          ? {
+              connection: {
+                workspaceId: 'team',
+                notionWorkspaceName: 'Mock Notion',
+                notionWorkspaceIcon: null,
+                connectedAt: '2026-01-01T00:00:00Z',
+                needsReconnect: false,
+                target: null,
+              },
+              targets: [],
+              search: async () => [],
+              autoSend: true,
+            }
+          : undefined,
+    });
+  }
+
+  it(`shows ${provider} disconnected when only the status refresh fails`, async () => {
+    showConnected('refresh');
+    expect((await screen.findByTestId(badge)).textContent).toBe('Connected');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Refresh unavailable');
+    expect(screen.getByTestId(badge).textContent).toBe('Not connected');
+    expect(screen.getByRole('button', { name: connect })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
+    expect(screen.queryByTestId('notion-target')).toBeNull();
+  });
+
+  it(`keeps ${provider} connected when disconnect itself fails`, async () => {
+    showConnected('delete');
+    expect((await screen.findByTestId(badge)).textContent).toBe('Connected');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Disconnect unavailable');
+    expect(screen.getByTestId(badge).textContent).toBe('Connected');
+    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeTruthy();
+  });
+}
 
 it.each(['pointer', 'keyboard'])(
   'does not save a previous Notion search result through the %s',
