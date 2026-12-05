@@ -13,7 +13,7 @@ import { Field, FieldLabel } from '@oat/ui/components/field';
 import { Input } from '@oat/ui/components/input';
 import { Spinner } from '@oat/ui/components/spinner';
 import { IconBrandGoogle } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { authClient, GOOGLE_PROVIDER_ID } from '@/lib/auth-client';
 import { useHydrated } from '@/lib/use-hydrated';
@@ -56,9 +56,20 @@ export function SignInForm({
 }) {
   const [state, setState] = useState<State>({ step: 'form', pending: null, error: initialError });
   const pending = state.step === 'form' ? state.pending : null;
+  const hydrated = useHydrated();
   // Until hydrated, a click would do nothing / submit the form natively (see useHydrated).
-  const disabled = !useHydrated() || pending !== null;
+  const disabled = !hydrated || pending !== null;
   const cooldownUntil = state.step === 'sent' ? state.cooldown?.until : undefined;
+  const sentHeading = useRef<HTMLHeadingElement>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
+  const step = state.step;
+  const previousStep = useRef(step);
+
+  useLayoutEffect(() => {
+    if (previousStep.current === step) return;
+    previousStep.current = step;
+    (step === 'sent' ? sentHeading.current : emailInput.current)?.focus();
+  }, [step]);
 
   useEffect(() => {
     if (cooldownUntil === undefined) return;
@@ -76,6 +87,7 @@ export function SignInForm({
   async function sendLink(email: string) {
     if (state.step === 'sent') {
       if (state.cooldown || state.resend?.step === 'sending') return;
+      sentHeading.current?.focus();
       setState({ ...state, resend: { step: 'sending' } });
     } else {
       if (disabled) return;
@@ -159,7 +171,13 @@ export function SignInForm({
       <AuthPanel data-testid="magic-link-sent">
         <AuthHeader>
           <AuthTitle>
-            <h1>Check your email</h1>
+            <h1
+              ref={sentHeading}
+              tabIndex={-1}
+              className="mx-auto w-fit rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gray-600"
+            >
+              Check your email
+            </h1>
           </AuthTitle>
           <AuthDescription role="status">
             Sign-in link sent to <span className="break-all text-gray-1000">{state.email}</span>. It
@@ -229,9 +247,10 @@ export function SignInForm({
         <Button
           variant="secondary"
           size="lg"
-          className="w-full"
+          className="w-full aria-disabled:opacity-50"
           type="button"
           disabled={disabled}
+          focusableWhenDisabled={hydrated}
           onClick={continueWithGoogle}
         >
           {pending === 'google' ? (
@@ -255,17 +274,26 @@ export function SignInForm({
           <Field>
             <FieldLabel htmlFor="email">Work email</FieldLabel>
             <Input
+              ref={emailInput}
               id="email"
               size="lg"
               name="email"
               type="email"
               autoComplete="email"
               placeholder="you@company.com"
+              className="read-only:opacity-50 focus-visible:border-gray-600 focus-visible:ring-3 focus-visible:ring-gray-600/50"
               required
-              disabled={disabled}
+              disabled={!hydrated}
+              readOnly={pending !== null}
             />
           </Field>
-          <Button type="submit" size="lg" className="w-full" disabled={disabled}>
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full aria-disabled:opacity-50"
+            disabled={disabled}
+            focusableWhenDisabled={hydrated}
+          >
             {pending === 'email' && <Spinner data-icon="inline-start" />}
             Email me a sign-in link
           </Button>
