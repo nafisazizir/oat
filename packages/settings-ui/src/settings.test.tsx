@@ -1,5 +1,10 @@
 // @vitest-environment jsdom
 import { createOatClient, type OatRequest } from '@oat/client';
+import type {
+  NotionConnectionInfo,
+  NotionTargetOption,
+  SetNotionTargetInput,
+} from '@oat/services/dto/api-types';
 import type { ProfileDto } from '@oat/services/dto/profile';
 import type { WorkspaceSettings } from '@oat/services/dto/workspaces';
 import { TooltipProvider } from '@oat/ui/components/tooltip';
@@ -56,12 +61,18 @@ function show(
     recordingActive?: boolean;
     profileLoadError?: string;
     inviteError?: string;
+    notion?: {
+      connection: NotionConnectionInfo;
+      targets: NotionTargetOption[];
+      search: (query: string) => Promise<NotionTargetOption[]>;
+    };
   } = {},
 ) {
   let settings = { ...workspace, canLeave: options.canLeave ?? workspace.canLeave };
   let profileLoadError = options.profileLoadError;
   let inviteError = options.inviteError;
-  const transport = vi.fn(async ({ path, method, body }: OatRequest) => {
+  let notion = options.notion?.connection ?? null;
+  const transport = vi.fn(async ({ path, method, body, query }: OatRequest) => {
     let result: unknown;
     switch (path) {
       case '/api/profile':
@@ -85,8 +96,19 @@ function show(
         result = { connected: false, email: null, connectedAt: null, hasCalendarScope: false };
         break;
       case '/api/integrations/notion':
-        result = null;
+        result = notion;
         break;
+      case '/api/integrations/notion/targets':
+        result = await options.notion?.search(String(query?.q ?? ''));
+        break;
+      case '/api/integrations/notion/target': {
+        const { id } = body as SetNotionTargetInput;
+        const target = options.notion?.targets.find((option) => option.id === id);
+        if (!notion || !target) throw new Error('Unexpected Notion target: ' + id);
+        notion = { ...notion, target };
+        result = notion;
+        break;
+      }
       case '/api/workspaces/team':
         if (method === 'PATCH') {
           settings = { ...settings, workspace: { ...settings.workspace, ...(body as object) } };
@@ -204,6 +226,73 @@ it('saves the workspace pipeline switch and delegates consent to the platform', 
   await userEvent.click(await screen.findByRole('button', { name: 'Connect Notion' }));
   expect(connect).toHaveBeenCalledWith('notion', 'team');
 });
+
+it.each(['pointer', 'keyboard'])(
+  'does not save a previous Notion search result through the %s',
+  async (input) => {
+    const makeOption = (id: string, title: string): NotionTargetOption => ({
+      id,
+      title,
+      type: 'page',
+      icon: null,
+      url: null,
+    });
+    const saved = makeOption('team-home', 'Team Home');
+    const scratchpad = makeOption('scratchpad', 'Scratchpad');
+    const meetings = makeOption('meetings', 'Meetings');
+    let resolveSearch!: (options: NotionTargetOption[]) => void;
+    const response = new Promise<NotionTargetOption[]>((resolve) => {
+      resolveSearch = resolve;
+    });
+    const search = vi.fn(async (query: string) =>
+      query === 'meet' ? response : [scratchpad, saved],
+    );
+    const { transport } = show('integrations', {
+      notion: {
+        connection: {
+          workspaceId: 'team',
+          notionWorkspaceName: 'Mock Notion',
+          notionWorkspaceIcon: null,
+          connectedAt: '2026-01-01T00:00:00Z',
+          needsReconnect: false,
+          target: saved,
+        },
+        targets: [scratchpad, saved, meetings],
+        search,
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Change' }));
+    await screen.findByRole('option', { name: /Scratchpad/ });
+    await user.type(screen.getByPlaceholderText('Search Notion…'), 'meet');
+    await waitFor(() => expect(search).toHaveBeenCalledWith('meet'));
+
+    const stale = screen.queryByRole('option', { name: /Scratchpad/ });
+    if (input === 'keyboard') await user.keyboard('{Enter}');
+    else if (stale) await user.click(stale);
+
+    const write = { method: 'PUT', path: '/api/integrations/notion/target' };
+    expect(transport).not.toHaveBeenCalledWith(expect.objectContaining(write));
+    expect(stale).toBeNull();
+    expect(screen.getByText('Searching…')).toBeTruthy();
+    expect(screen.getByTestId('notion-target').textContent).toContain('Team Home');
+
+    resolveSearch([meetings]);
+    const match = await screen.findByRole('option', { name: /Meetings/ });
+    if (input === 'keyboard') await user.keyboard('{ArrowDown}{Enter}');
+    else await user.click(match);
+
+    await waitFor(() =>
+      expect(screen.getByTestId('notion-target').textContent).toContain('Meetings'),
+    );
+    expect(transport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ...write,
+        body: { workspaceId: 'team', type: 'page', id: 'meetings' },
+      }),
+    );
+  },
+);
 
 it('updates workspace details and delegates the ZIP export', async () => {
   const { transport, exportNotes } = show('workspace');

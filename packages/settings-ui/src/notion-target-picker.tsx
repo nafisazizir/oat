@@ -15,7 +15,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@oat/ui/components/popover';
 import { Spinner } from '@oat/ui/components/spinner';
 import { IconDatabase, IconFileText } from '@tabler/icons-react';
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 
 /**
@@ -51,37 +51,48 @@ export function NotionTargetPicker({
   const { client, refresh } = useSettings();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<NotionTargetOption[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const search = useMemo(
+    () => (open ? { client, query, workspaceId } : null),
+    [client, open, query, workspaceId],
+  );
+  const [response, setResponse] = useState<
+    | ({ search: NonNullable<typeof search> } & (
+        { options: NotionTargetOption[] } | { error: string }
+      ))
+    | null
+  >(null);
+  const current = response?.search === search ? response : null;
   const [saving, startSaving] = useTransition();
 
   useEffect(() => {
-    if (!open) return;
+    if (!search) return;
     let cancelled = false;
     const timer = setTimeout(
       () => {
-        client.notion
-          .targets(workspaceId, query)
-          .then((found) => {
+        search.client.notion
+          .targets(search.workspaceId, search.query)
+          .then((options) => {
             if (cancelled) return;
-            setResults(found);
-            setError(null);
+            setResponse({ search, options });
           })
           .catch((err: unknown) => {
             if (cancelled) return;
-            setResults([]);
-            setError(err instanceof Error ? err.message : 'Couldn’t search Notion.');
+            setResponse({
+              search,
+              error: err instanceof Error ? err.message : 'Couldn’t search Notion.',
+            });
           });
       },
-      query ? 250 : 0,
+      search.query ? 250 : 0,
     );
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [client, open, query, workspaceId]);
+  }, [search]);
 
   function choose(option: NotionTargetOption) {
+    if (!current || 'error' in current) return;
     startSaving(async () => {
       try {
         await client.notion.target({ workspaceId, type: option.type, id: option.id });
@@ -140,13 +151,16 @@ export function NotionTargetPicker({
               aria-label="Search Notion pages and databases"
             />
             <CommandList>
-              {results === null ? (
-                <div className="flex items-center gap-2 px-3 py-4 text-copy-14 text-gray-900">
+              {current === null ? (
+                <div
+                  role="status"
+                  className="flex items-center gap-2 px-3 py-4 text-copy-14 text-gray-900"
+                >
                   <Spinner aria-hidden role={undefined} /> Searching…
                 </div>
-              ) : error ? (
+              ) : 'error' in current ? (
                 <p role="alert" className="px-3 py-4 text-copy-14 text-red-900">
-                  {error}
+                  {current.error}
                 </p>
               ) : (
                 <>
@@ -154,7 +168,7 @@ export function NotionTargetPicker({
                     Nothing found. Share the page with Oat in Notion first.
                   </CommandEmpty>
                   <CommandGroup>
-                    {results.map((option) => (
+                    {current.options.map((option) => (
                       <CommandItem
                         key={option.id}
                         value={option.id}
