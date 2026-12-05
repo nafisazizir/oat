@@ -476,3 +476,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Tasks fetch failures](tasks/tasks-fetch-error.md) · Reproduced the silent 503
   in the web app. The shared Tasks view now scopes its last successful result to the same query and
   shows a recoverable alert independently of retained rows.
+- 2026-12-05 · [My Tasks phone toolbar](tasks/tasks-toolbar-mobile.md) · Shortened visible tab
+  labels on phones and put filters on their own row. Chromium's overflow test failed before and
+  passed after at 320px and 390px; the 1440px screenshots are pixel-identical.
