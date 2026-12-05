@@ -60,7 +60,7 @@ test('connect Google Calendar → upcoming meetings on Home → disconnect', asy
   const upcoming = page.getByRole('region', { name: 'Coming up' });
   await expect(upcoming).toHaveCount(0);
   await evidence(page, 'home-not-connected');
-  await page.goto('/settings/integrations');
+  await page.getByTestId('home-empty').getByRole('link', { name: 'Connect calendar' }).click();
   await expect(page).toHaveURL(/\/settings\/integrations$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Integrations' })).toBeVisible();
   await expect(page.getByTestId('google-calendar-status')).toHaveText('Not connected');
