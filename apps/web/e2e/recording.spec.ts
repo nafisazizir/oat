@@ -122,6 +122,102 @@ test('stopping after the microphone disconnects saves the captured recording', a
     .toBeGreaterThan(0.25);
 });
 
+test('a rejected Pause still shows recording and allows Stop to save it', async ({
+  page,
+  baseURL,
+}) => {
+  await page.addInitScript(() => {
+    const suspend = AudioContext.prototype.suspend;
+    AudioContext.prototype.suspend = async function (this: AudioContext) {
+      const probe = document.documentElement.dataset;
+      if (!probe.pauseContext) {
+        probe.pauseContext = this.state;
+        throw new DOMException('Injected Pause failure', 'InvalidStateError');
+      }
+      return suspend.call(this);
+    };
+    const close = AudioContext.prototype.close;
+    AudioContext.prototype.close = async function (this: AudioContext) {
+      await close.call(this);
+      document.documentElement.dataset.pauseContext = this.state;
+    };
+    window.AudioWorkletNode = class extends AudioWorkletNode {
+      constructor(...args: ConstructorParameters<typeof AudioWorkletNode>) {
+        super(...args);
+        this.port.addEventListener('message', () => {
+          const probe = document.documentElement.dataset;
+          probe.pcmFrames = String(Number(probe.pcmFrames ?? 0) + 1);
+        });
+      }
+    };
+    const write = FileSystemWritableFileStream.prototype.write;
+    FileSystemWritableFileStream.prototype.write = async function (
+      this: FileSystemWritableFileStream,
+      data,
+    ) {
+      await write.call(this, data);
+      if (data instanceof Blob) {
+        const probe = document.documentElement.dataset;
+        probe.archivedBytes = String(Number(probe.archivedBytes ?? 0) + data.size);
+      }
+    };
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (this: WebSocket, data) {
+      send.call(this, data);
+      if (data instanceof Uint8Array) {
+        const probe = document.documentElement.dataset;
+        probe.sentFrames = String(Number(probe.sentFrames ?? 0) + 1);
+      }
+    };
+  });
+  const probe = () =>
+    page.evaluate(() => {
+      const { pcmFrames, archivedBytes, sentFrames } = document.documentElement.dataset;
+      return {
+        pcmFrames: Number(pcmFrames ?? 0),
+        archivedBytes: Number(archivedBytes ?? 0),
+        sentFrames: Number(sentFrames ?? 0),
+      };
+    });
+  await page.goto('/sign-in');
+  await signInWithMagicLink(page, uniqueAddress('rejected-pause'), baseURL!);
+  const doc = await apiCreateDocument(page, { title: 'Browser standup', kind: 'meeting' });
+  await page.goto(`/d/${doc.id}`);
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await page.getByRole('button', { name: 'Mic only', exact: true }).click();
+  const controls = page.getByTestId('web-recording');
+  await expect.poll(async () => (await probe()).sentFrames).toBeGreaterThan(0);
+  await controls.getByRole('button', { name: 'Pause', exact: true }).click();
+  const feedback = page.getByRole('alert').filter({ hasText: 'Recording needs attention' });
+  await expect(feedback).toContainText(
+    'Could not pause recording. Audio capture may still be active.',
+  );
+  await expect(page.locator('html')).toHaveAttribute('data-pause-context', 'running');
+  const before = await probe();
+  await expect
+    .poll(async () => (await probe()).archivedBytes)
+    .toBeGreaterThan(before.archivedBytes);
+  const after = await probe();
+  expect(after.pcmFrames - before.pcmFrames, 'PCM frames after rejected Pause').toBeGreaterThan(0);
+  expect
+    .soft(after.sentFrames - before.sentFrames, 'STT frames after rejected Pause')
+    .toBeGreaterThan(0);
+  expect.soft(await controls.getAttribute('data-status')).toBe('recording');
+  expect.soft(await controls.getByRole('button', { name: 'Pause', exact: true }).count()).toBe(1);
+  await feedback.getByRole('button', { name: 'Stop and save', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-pause-context', 'closed');
+  await expect(controls).toHaveCount(0);
+  await expect(feedback).toHaveCount(0);
+  await page.getByTestId('transcript-toggle').click();
+  await expect(page.getByTestId('playback')).toBeVisible();
+  await page.getByTestId('playback-toggle').click();
+  await expect
+    .poll(() =>
+      page.getByTestId('playback-audio').evaluate((audio: HTMLAudioElement) => audio.currentTime),
+    )
+    .toBeGreaterThan(0.25);
+});
+
 test('browser mic recording streams to mock STT and persists through cookie-authenticated sync', async ({
   browser,
   page,
