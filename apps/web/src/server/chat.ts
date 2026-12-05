@@ -30,7 +30,7 @@ import {
 } from '@oat/db';
 import { searchChunks } from '@oat/indexing/retrieval';
 import { consumeStream, type LanguageModel, type UIMessage } from 'ai';
-import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { DocumentDetail } from '@/lib/api-types';
@@ -40,6 +40,7 @@ import type {
   ChatSources,
   ChatThreadDetail,
   ChatThreadList,
+  ChatThreadQuery,
   ChatThreadSummary,
   ChatThreadsQuery,
   ProposalDecisionResult,
@@ -61,8 +62,8 @@ import { aiProfile } from './profile';
  *        Only the last message (the new user turn) is taken from the client; history comes from the thread.
  *        Response header `x-oat-thread-id`; the `start` part's metadata carries `{ threadId, userMessageId }`.
  *   GET  /api/chat/threads?workspaceId=…[&documentId=…][&cursor=…]  ChatThreadList (newest first)
- *   GET  /api/chat/threads/:id                                 ChatThreadDetail (+ `sources`: what its
- *        citations and proposals point at, re-resolved against the reader's current access, 6.4)
+ *   GET  /api/chat/threads/:id[?before=…|?messageId=…]          A page of messages, newest page by default
+ *        (+ `sources`: citations and proposals re-resolved against the reader's current access, 6.4)
  *   POST /api/chat/threads/:id/proposals/:proposalId           { decision: approve|reject }
  *        approve → re-applies the edits to the document at the proposal's `baseVersion` through the documents
  *        API (`updateDocument`): 409 `stale_version` (+ server copy) when the document moved on,
@@ -204,16 +205,17 @@ function publicProposal(p: NonNullable<StoredContext['proposals']>[number]): Cha
 // ---------------------------------------------------------------------------------------------------------
 
 const THREAD_PAGE_SIZE = 100;
-const ThreadCursor = z.tuple([
+const MESSAGE_PAGE_SIZE = 50;
+const ChatCursor = z.tuple([
   z.iso.datetime({ precision: 6 }).refine((value) => !value.startsWith('0000')),
   Id.refine((id) => !id.includes('\0')),
 ]);
 
-function readThreadCursor(cursor: string): z.infer<typeof ThreadCursor> {
+function readChatCursor(cursor: string): z.infer<typeof ChatCursor> {
   try {
     const bytes = Buffer.from(cursor, 'base64url');
     if (bytes.toString('base64url') === cursor) {
-      const parsed = ThreadCursor.safeParse(
+      const parsed = ChatCursor.safeParse(
         JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
       );
       if (parsed.success) return parsed.data;
@@ -229,7 +231,7 @@ export async function listThreads(
   actor: Actor,
   input: ChatThreadsQuery,
 ): Promise<ChatThreadList> {
-  const cursor = input.cursor === undefined ? undefined : readThreadCursor(input.cursor);
+  const cursor = input.cursor === undefined ? undefined : readChatCursor(input.cursor);
   if (roleIn(actor.ctx, input.workspaceId) === undefined) throw notFound('Workspace');
   if (input.documentId) await readableDocument(db, actor, input.documentId);
   const rows = await db
@@ -283,12 +285,30 @@ export async function listThreads(
   };
 }
 
-async function threadMessages(db: Db, threadId: string) {
+async function threadMessages(
+  db: Db,
+  threadId: string,
+  limit: number,
+  before?: z.infer<typeof ChatCursor>,
+  messageId?: string,
+) {
   return db
-    .select()
+    .select({
+      ...getTableColumns(chatMessage),
+      timestamp: sql<string>`to_char(${chatMessage.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+    })
     .from(chatMessage)
-    .where(eq(chatMessage.threadId, threadId))
-    .orderBy(asc(chatMessage.createdAt), asc(chatMessage.id));
+    .where(
+      and(
+        eq(chatMessage.threadId, threadId),
+        before
+          ? sql`(${chatMessage.createdAt}, ${chatMessage.id}) < (${before[0]}::timestamptz, ${before[1]})`
+          : undefined,
+        messageId === undefined ? undefined : eq(chatMessage.id, messageId),
+      ),
+    )
+    .orderBy(desc(chatMessage.createdAt), desc(chatMessage.id))
+    .limit(limit);
 }
 
 function toUiMessage(
@@ -309,9 +329,24 @@ function toUiMessage(
   };
 }
 
-export async function getThread(db: Db, actor: Actor, id: string): Promise<ChatThreadDetail> {
+export async function getThread(
+  db: Db,
+  actor: Actor,
+  id: string,
+  input: ChatThreadQuery,
+): Promise<ChatThreadDetail> {
   const thread = await ownThread(db, actor, id);
-  const rows = await threadMessages(db, thread.id);
+  const before = input.before === undefined ? undefined : readChatCursor(input.before);
+  const newestFirst = await threadMessages(
+    db,
+    thread.id,
+    input.messageId === undefined ? MESSAGE_PAGE_SIZE + 1 : 1,
+    before,
+    input.messageId,
+  );
+  if (input.messageId !== undefined && newestFirst.length === 0) throw notFound('Message');
+  const rows = newestFirst.slice(0, MESSAGE_PAGE_SIZE).reverse();
+  const oldest = rows[0];
   return {
     thread: summary(thread),
     messages: rows.map((row) => ({
@@ -319,6 +354,10 @@ export async function getThread(db: Db, actor: Actor, id: string): Promise<ChatT
       createdAt: row.createdAt.toISOString(),
     })),
     sources: await resolveSources(db, actor, thread, rows),
+    olderCursor:
+      newestFirst.length > MESSAGE_PAGE_SIZE && oldest
+        ? Buffer.from(JSON.stringify([oldest.timestamp, oldest.id])).toString('base64url')
+        : null,
   };
 }
 
@@ -386,7 +425,7 @@ async function resolveSources(
   db: Db,
   actor: Actor,
   thread: ThreadRow,
-  rows: (typeof chatMessage.$inferSelect)[],
+  rows: Awaited<ReturnType<typeof threadMessages>>,
 ): Promise<ChatSources> {
   const segIds = new Set<string>();
   const blockIds = new Set<string>();
@@ -401,6 +440,17 @@ async function resolveSources(
       candidates.add(p.documentId);
     }
     documentIdsIn(row.partsJson, candidates);
+  }
+  const oldest = rows[0];
+  if (blockIds.size > 0 && oldest && candidates.size < MAX_CANDIDATE_DOCUMENTS) {
+    // The first messages on a page may cite blocks from tool results in their model history.
+    const history = await threadMessages(db, thread.id, CHAT_LIMITS.historyMessages - 1, [
+      oldest.timestamp,
+      oldest.id,
+    ]);
+    for (const row of history.reverse()) {
+      if (row.role === 'assistant') documentIdsIn(row.partsJson, candidates);
+    }
   }
 
   const segments =
@@ -572,7 +622,7 @@ export async function chat(
   await db.update(chatThread).set({ updatedAt: new Date() }).where(eq(chatThread.id, thread.id));
 
   const history = trimHistory(
-    (await threadMessages(db, thread.id)).map((row) => {
+    (await threadMessages(db, thread.id, CHAT_LIMITS.historyMessages)).reverse().map((row) => {
       const { metadata: _metadata, ...message } = toUiMessage(row, thread.id);
       return message as UIMessage;
     }),
@@ -765,6 +815,9 @@ const ListQuery = z.object({
   documentId: Id.optional(),
   cursor: z.string().max(1024).optional(),
 });
+const DetailQuery = z
+  .object({ before: z.string().max(1024).optional(), messageId: Id.optional() })
+  .refine(({ before, messageId }) => before === undefined || messageId === undefined);
 
 export function createChatApi(deps: ApiDeps, chatDeps: ChatDeps) {
   return {
@@ -786,9 +839,11 @@ export function createChatApi(deps: ApiDeps, chatDeps: ChatDeps) {
     },
     /** `/api/chat/threads/[id]` */
     thread: {
-      GET: apiRoute<ThreadParams>(deps, async ({ db, actor, params }) =>
-        getThread(db, actor, params.id),
-      ),
+      GET: apiRoute<ThreadParams>(deps, async ({ db, actor, params, url }) => {
+        const parsed = DetailQuery.safeParse(Object.fromEntries(url.searchParams));
+        if (!parsed.success) throw badRequest('Invalid chat message query.');
+        return getThread(db, actor, params.id, parsed.data);
+      }),
     },
     /** `/api/chat/threads/[id]/proposals/[proposalId]` */
     proposal: {

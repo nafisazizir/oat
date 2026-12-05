@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 
-import { chatThread, createDb, meeting, transcriptSegment } from '@oat/db';
+import { chatMessage, chatThread, createDb, meeting, transcriptSegment } from '@oat/db';
 import { indexDocument } from '@oat/indexing/indexer';
 import { hashEmbedding } from '@oat/mocks';
 import type { Page } from '@playwright/test';
@@ -496,6 +496,111 @@ test.describe('with expected HTTP errors', () => {
     await expect(page).toHaveURL(/\/assistant$/);
     await expect(page.getByTestId('chat-empty')).toBeVisible();
   });
+});
+
+test('long chat loads the newest messages, keeps the reading position, and saves a streamed follow-up', async ({
+  page,
+}) => {
+  const [
+    { user },
+    {
+      workspaces: [{ id: workspaceId }],
+    },
+  ] = await Promise.all(
+    ['/api/auth/get-session', '/api/workspaces'].map(async (path) =>
+      (await page.request.get(path)).json(),
+    ),
+  );
+  const port = new URL(page.url()).port;
+  const db = createDb(readFileSync(databaseUrlFile(port), 'utf8').trim(), { max: 1 });
+  const screenshots = process.env.OAT_CHAT_PAGING_SCREENSHOTS;
+  const bubbles = page.getByTestId('chat-message');
+  const viewport = page.getByTestId('chat-messages');
+  const oldestInFirstPage = bubbles.filter({ hasText: /^Message 451:/ });
+  const loadOlder = page.getByRole('button', { name: 'Load older messages' });
+  const rowOffset = () =>
+    oldestInFirstPage.evaluate((row) => {
+      const scroller = row.closest('[data-testid="chat-messages"]')!;
+      return row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    });
+
+  try {
+    const [thread] = await db
+      .insert(chatThread)
+      .values({ userId: user.id, workspaceId, scope: 'workspace', title: 'Scaling control' })
+      .returning();
+    const id = thread!.id;
+    const detailPath = `**/api/chat/threads/${id}`;
+    const append = (start: number, end: number) =>
+      db.insert(chatMessage).values(
+        Array.from({ length: end - start + 1 }, (_, index) => {
+          const n = start + index;
+          return {
+            threadId: id,
+            role: n % 2 ? ('user' as const) : ('assistant' as const),
+            createdAt: new Date(Date.UTC(2025, 11, 5, 0, 0, n)),
+            partsJson: [
+              {
+                type: 'text',
+                text: `Message ${n}: ${'Notes for this benchmark are synthetic. '.repeat(35)}`,
+              },
+            ],
+          };
+        }),
+      );
+    async function measure(rows: number, mounted: number) {
+      const response = page.waitForResponse(detailPath);
+      await page.goto(`/assistant?thread=${id}`);
+      const result = await response;
+      expect(result.ok()).toBe(true);
+      await expect(bubbles).toHaveCount(mounted);
+      await expect(bubbles.last()).toContainText(`Message ${rows}:`);
+      console.log(
+        `chat history: ${rows} rows, ${(await result.body()).byteLength} decoded bytes, ${await bubbles.count()} mounted nodes`,
+      );
+    }
+    await append(1, 20);
+    await measure(20, 20);
+    await expect(loadOlder).toHaveCount(0);
+    await append(21, 500);
+    await measure(500, 50);
+    await expect(bubbles.first()).toContainText('Message 451:');
+    await expect(bubbles.last()).toBeInViewport();
+    if (screenshots) await page.screenshot({ path: `${screenshots}/chat-500-after.png` });
+
+    await page.getByRole('button', { name: 'Scroll to older messages' }).click();
+    await expect(loadOlder).toBeInViewport();
+    await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBe(0);
+    if (screenshots)
+      await page.screenshot({
+        path: `${screenshots}/chat-500-control.png`,
+        animations: 'disabled',
+      });
+    const offset = await rowOffset();
+    await loadOlder.click();
+    await expect(bubbles).toHaveCount(100);
+    await expect(bubbles.first()).toContainText('Message 401:');
+    await expect.poll(async () => Math.abs((await rowOffset()) - offset)).toBeLessThan(3);
+    if (screenshots) await page.screenshot({ path: `${screenshots}/chat-500-older.png` });
+
+    // Sending still scrolls to the latest turn; the stream and its saved replacement keep earlier pages.
+    const answerSaved = page.waitForResponse(detailPath);
+    const question = 'Can you recap the meeting?';
+    await ask(page, question);
+    await expect(page.getByTestId('chat-session')).toHaveAttribute('data-status', 'streaming');
+    await expect(lastAnswer(page)).toBeInViewport();
+    const saved = await answerSaved;
+    expect(saved.ok()).toBe(true);
+    expect((await saved.json()).messages).toHaveLength(50);
+    await expect(page.getByTestId('chat-session')).toHaveAttribute('data-status', 'ready');
+    await expect(bubbles).toHaveCount(102);
+    await expect(bubbles.first()).toContainText('Message 401:');
+    await expect(bubbles.filter({ hasText: question })).toHaveCount(1);
+    await expect(lastAnswer(page)).toBeInViewport();
+    expect(await viewport.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  } finally {
+    await db.$client.end();
+  }
 });
 
 test('View all opens a saved chat older than the first 100', async ({ page }) => {

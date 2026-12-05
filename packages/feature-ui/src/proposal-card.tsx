@@ -22,9 +22,11 @@ import { useChatSession } from './session-context';
  * card offers to ask again.
  */
 export function ProposalCard({
+  messageId,
   proposal,
   question,
 }: {
+  messageId: string;
   proposal: ChatProposal;
   /** The question that produced it, for "Re-run". */
   question: string | undefined;
@@ -81,7 +83,7 @@ export function ProposalCard({
       }
     } finally {
       application?.release();
-      await session.refresh();
+      await session.refresh(messageId);
       setOptimistic(null);
       setBusy(null);
     }

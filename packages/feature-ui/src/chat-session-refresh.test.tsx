@@ -99,7 +99,8 @@ it('waits for committed ready state before reading and adopting persisted propos
   expect(view.transport).not.toHaveBeenCalled();
   model.status = 'ready';
   view.rerender(view.ui());
-  await waitFor(() => expect(model.setMessages).toHaveBeenCalledWith(messages));
+  await waitFor(() => expect(model.setMessages).toHaveBeenCalledWith(expect.any(Function)));
+  expect(model.setMessages.mock.calls[0]![0]([])).toEqual(messages);
   expect(view.transport).toHaveBeenCalledOnce();
 });
 it('ignores a late stream completion after the session unmounts', async () => {

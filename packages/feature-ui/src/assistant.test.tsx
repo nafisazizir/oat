@@ -76,6 +76,7 @@ const detail = (status: ChatProposal['status'] = 'pending'): ChatThreadDetail =>
     createdAt: thread.createdAt,
   })),
   sources,
+  olderCursor: null,
 });
 const json = (value: unknown, status = 200): OatResponse => ({ status, json: async () => value });
 function setup(
@@ -1187,6 +1188,13 @@ describe('proposal decisions', () => {
           'Change applied',
           expect.objectContaining({ description: 'Planning note' }),
         );
+      expect(env.transport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: 'GET',
+          path: '/api/chat/threads/th1',
+          query: { messageId: messages[1]!.id },
+        }),
+      );
     },
   );
 
