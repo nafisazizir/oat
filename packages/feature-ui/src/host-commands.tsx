@@ -37,7 +37,7 @@ type Options = {
 };
 
 export function buildHostCommands(o: Options): SearchCommandGroup[] {
-  const modifier = o.shortcutModifier ?? '⌘';
+  const modifier = o.shortcutModifier;
   const settings: [string, string][] = [
     ['profile', 'Profile'],
     ['preferences', 'Preferences'],
@@ -96,7 +96,7 @@ export function buildHostCommands(o: Options): SearchCommandGroup[] {
                 text: 'Start recording',
                 icon: <IconPlayerRecord />,
                 onSelect: o.startRecording,
-                shortcut: modifier + 'N',
+                shortcut: modifier ? modifier + 'N' : undefined,
               },
             ]
           : []),
@@ -105,7 +105,7 @@ export function buildHostCommands(o: Options): SearchCommandGroup[] {
           text: 'Toggle sidebar',
           icon: <IconLayoutSidebar />,
           onSelect: o.toggleSidebar,
-          shortcut: modifier + 'B',
+          shortcut: modifier ? modifier + 'B' : undefined,
         },
       ],
     },

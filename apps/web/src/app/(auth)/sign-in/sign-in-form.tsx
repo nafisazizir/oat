@@ -130,17 +130,21 @@ export function SignInForm({
 
   async function continueWithGoogle() {
     setState({ step: 'form', pending: 'google', error: null });
-    const { error } = await authClient.signIn.social({
-      provider: GOOGLE_PROVIDER_ID,
-      callbackURL: next,
-      errorCallbackURL: '/sign-in',
-    });
+    const result = await authClient.signIn
+      .social({
+        provider: GOOGLE_PROVIDER_ID,
+        callbackURL: next,
+        errorCallbackURL: '/sign-in',
+      })
+      .catch(() => null);
     // On success the browser is already navigating to the provider.
-    if (error) {
+    if (!result || result.error) {
       setState({
         step: 'form',
         pending: null,
-        error: 'Google sign-in isn’t available right now. Try the email link instead.',
+        error: result
+          ? 'Google sign-in isn’t available right now. Try the email link instead.'
+          : 'Couldn’t reach Oat. Check your connection and try again.',
       });
     }
   }

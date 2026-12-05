@@ -31,6 +31,27 @@ describe('focusedLine', () => {
     expect(focusedLine(lines, {})).toBeUndefined();
     expect(focusedLine([], { t: 3 })).toBeUndefined();
   });
+
+  it('does not silently fall back to a boundary line when the transcript is windowed', () => {
+    const window = [
+      { id: 's-2', startMs: 2_000 },
+      { id: 's-3', startMs: 3_000 },
+      { id: 's-4', startMs: 4_000 },
+    ];
+    // Target segment outside a truncated tail must not silently highlight the last loaded line.
+    expect(focusedLine(window, { seg: 's-5', t: 5 }, { hasAfter: true })).toBeUndefined();
+    // Timestamp at or past the last loaded line when more lines follow is ambiguous.
+    expect(focusedLine(window, { t: 5 }, { hasAfter: true })).toBeUndefined();
+    expect(focusedLine(window, { t: 4 }, { hasAfter: true })).toBeUndefined();
+    // Timestamp strictly before the last loaded line still resolves within the window.
+    expect(focusedLine(window, { t: 3 }, { hasAfter: true })).toBe('s-3');
+    // Timestamp before the first loaded line when earlier lines exist must not clamp to the first line.
+    expect(focusedLine(window, { t: 1 }, { hasBefore: true })).toBeUndefined();
+    // Target segment present inside the window always resolves.
+    expect(focusedLine(window, { seg: 's-4', t: 4 }, { hasBefore: true, hasAfter: false })).toBe(
+      's-4',
+    );
+  });
 });
 
 describe('links', () => {
