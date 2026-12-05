@@ -174,6 +174,65 @@ test('start from scratch, then delete', async ({ page }) => {
   await expect(page.getByTestId('template-card').filter({ hasText: 'Design crit' })).toHaveCount(0);
 });
 
+test('a new template draft survives navigation and reload until canceled or created', async ({
+  page,
+}) => {
+  const name = page.getByRole('textbox', { name: 'Template name' });
+  const description = page.getByRole('textbox', { name: 'Description' });
+
+  async function openNewTemplate() {
+    await page.getByRole('link', { name: 'New template' }).first().click();
+    await expect(page).toHaveURL(/\/templates\/new$/);
+  }
+
+  await page.goto('/templates');
+  await openNewTemplate();
+  await name.fill('Project kickoff');
+  await description.fill('Capture decisions and next steps for the team.');
+  await page.getByRole('button', { name: 'Add section' }).click();
+  await row(page, 1)
+    .getByRole('textbox', { name: /instructions$/ })
+    .fill('List owners and deadlines.');
+  await shoot(page, 'draft-entered');
+
+  await page.getByRole('link', { name: 'Templates', exact: true }).click();
+  await openNewTemplate();
+  await expect(name).toBeVisible();
+  await shoot(page, 'draft-reopened');
+  await Promise.all([
+    expect.soft(name).toHaveValue('Project kickoff'),
+    expect.soft(description).toHaveValue('Capture decisions and next steps for the team.'),
+  ]);
+
+  await name.fill('Project kickoff');
+  await description.fill('Capture decisions and next steps for the team.');
+  await page.reload();
+  await expect(name).toBeVisible();
+  await shoot(page, 'draft-reloaded');
+  await Promise.all([
+    expect.soft(name).toHaveValue('Project kickoff'),
+    expect.soft(description).toHaveValue('Capture decisions and next steps for the team.'),
+  ]);
+  await expectOrder(page, ['Summary', '']);
+  await expect(row(page, 1).getByRole('textbox', { name: /instructions$/ })).toHaveValue(
+    'List owners and deadlines.',
+  );
+
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await openNewTemplate();
+  await expect(name).toHaveValue('');
+  await expect(description).toHaveValue('');
+  await expectOrder(page, ['Summary']);
+
+  await name.fill('A saved template');
+  await page.getByRole('button', { name: 'Create template' }).click();
+  await expect(page).toHaveURL(/\/templates\/[0-9a-f-]{36}$/);
+  await expect(name).toHaveValue('A saved template');
+  await page.getByRole('link', { name: 'Templates', exact: true }).click();
+  await openNewTemplate();
+  await expect(name).toHaveValue('');
+});
+
 test('dark theme editor', async ({ page }) => {
   test.skip(!process.env.E2E_SCREENSHOTS, 'screenshots only');
   await page.emulateMedia({ colorScheme: 'dark' });

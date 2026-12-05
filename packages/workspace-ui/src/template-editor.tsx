@@ -57,6 +57,38 @@ const fieldsOf = (name: string, instructions: string, sections: readonly Editabl
 const sameFields = (a: TemplateFields, b: TemplateFields) =>
   JSON.stringify(a) === JSON.stringify(b);
 
+function readDraft(key: string): TemplateFields | null {
+  try {
+    const draft = JSON.parse(
+      window.sessionStorage.getItem(key) ?? 'null',
+    ) as Partial<TemplateFields> | null;
+    if (
+      draft &&
+      typeof draft.name === 'string' &&
+      typeof draft.instructions === 'string' &&
+      Array.isArray(draft.sections) &&
+      draft.sections.every(
+        (section) =>
+          typeof section?.heading === 'string' && typeof section.instructions === 'string',
+      )
+    ) {
+      return { name: draft.name, instructions: draft.instructions, sections: draft.sections };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function writeDraft(key: string, draft: TemplateFields | null) {
+  try {
+    if (draft) window.sessionStorage.setItem(key, JSON.stringify(draft));
+    else window.sessionStorage.removeItem(key);
+  } catch {
+    // Storage may be unavailable; the editor still holds the current values.
+  }
+}
+
 function move<T>(list: readonly T[], from: number, to: number): T[] {
   const next = [...list];
   const [item] = next.splice(from, 1);
@@ -67,6 +99,7 @@ function move<T>(list: readonly T[], from: number, to: number): T[] {
 export type TemplateEditorProps =
   | {
       mode: 'create';
+      accountId: string;
       workspaceId: string;
       initial: TemplateFields;
     }
@@ -109,10 +142,28 @@ export function TemplateEditor(props: TemplateEditorProps) {
     () => fieldsOf(name, instructions, sections),
     [name, instructions, sections],
   );
+  const draftKey =
+    props.mode === 'create'
+      ? `oat:template-draft:v1:${encodeURIComponent(props.accountId)}:${encodeURIComponent(props.workspaceId)}`
+      : null;
   const latest = useRef(fields);
   useEffect(() => {
+    if (draftKey && latest.current !== fields) {
+      writeDraft(draftKey, sameFields(fields, saved) ? null : fields);
+    }
     latest.current = fields;
-  }, [fields]);
+  }, [draftKey, fields, saved]);
+
+  useEffect(() => {
+    const draft = draftKey && readDraft(draftKey);
+    if (!draft) return;
+    // The browser draft is only available after hydration and may be incomplete.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setName(draft.name);
+    setInstructions(draft.instructions);
+    setSections(withKeys(draft.sections));
+  }, [draftKey]);
+
   const dirty = props.mode === 'create' || !sameFields(fields, saved);
   const validation = templateInputSchema.safeParse(fields);
   const firstIssue = validation.success ? null : validation.error.issues[0]!.message;
@@ -183,6 +234,7 @@ export function TemplateEditor(props: TemplateEditorProps) {
             workspaceId: props.workspaceId,
             ...data,
           });
+          if (draftKey) writeDraft(draftKey, null);
           toast.success('Template created');
           host.navigate({ view: 'template', id: template.id }, { replace: true });
           host.refresh();
@@ -218,6 +270,11 @@ export function TemplateEditor(props: TemplateEditorProps) {
     setInstructions(saved.instructions);
     setSections(withKeys(saved.sections));
     setShowErrors(false);
+  }
+
+  function cancelCreate() {
+    if (draftKey) writeDraft(draftKey, null);
+    host.navigate({ view: 'templates' });
   }
 
   function duplicate(confirmed = false) {
@@ -501,11 +558,7 @@ export function TemplateEditor(props: TemplateEditorProps) {
           </p>
           <div className="flex shrink-0 items-center gap-2">
             {props.mode === 'create' ? (
-              <Button
-                variant="ghost"
-                onClick={() => host.navigate({ view: 'templates' })}
-                disabled={pending}
-              >
+              <Button variant="ghost" onClick={cancelCreate} disabled={pending}>
                 Cancel
               </Button>
             ) : (
