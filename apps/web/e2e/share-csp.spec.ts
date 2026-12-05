@@ -37,6 +37,15 @@ test('share page runs under its CSP in a production build: no violations, hydrat
     'permissions-policy': expect.stringContaining('microphone=(self)'),
   });
   expect(home?.headers()['content-security-policy']).not.toContain('unsafe-eval');
+  const consent = await page.request.get('/api/settings/consent/browser');
+  expect(consent.status()).toBe(400);
+  const formAction = consent
+    .headers()
+    ['content-security-policy']?.split('; ')
+    .find((directive) => directive.startsWith('form-action '));
+  expect(formAction?.split(' ')).toEqual(
+    expect.arrayContaining(['https://accounts.google.com', 'http://localhost:18089']),
+  );
   const doc = await apiCreateDocument(page, { title: 'Production share' });
   expect(
     (await apiUpdateDocument(page, doc.id, { baseVersion: 0, contentJson: NOTE })).status(),

@@ -124,6 +124,7 @@ services:
       target: web
       args:
         OAT_LOCAL_MOCKS: '1'
+        OAUTH_GOOGLE_ISSUER: ${OAUTH_GOOGLE_ISSUER:-http://localhost:18089/google}
     image: oat-web:dev
     init: true
     environment:

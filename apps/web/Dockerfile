@@ -42,6 +42,7 @@ COPY agents/ agents/
 COPY fixtures/ fixtures/
 COPY apps/web/ apps/web/
 ARG OAT_LOCAL_MOCKS
+ARG OAUTH_GOOGLE_ISSUER
 RUN pnpm --filter @oat/web build
 
 FROM node:24.22.3-alpine AS migrate-deps

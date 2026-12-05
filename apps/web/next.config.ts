@@ -49,10 +49,14 @@ function securityHeaders(dev: boolean) {
       : [originOf(listenUrl, localMocks ? ['ws:', 'wss:'] : ['wss:'])]),
   ]);
   const formTargets = new Set([
+    'https://accounts.google.com',
     'https://api.notion.com',
     originOf(process.env.NOTION_BASE_URL, localMocks ? ['http:', 'https:'] : ['https:']),
     ...(localMocks
-      ? [originOf(process.env.MOCKS_URL ?? 'http://localhost:14010', ['http:', 'https:'])]
+      ? [
+          originOf(process.env.OAUTH_GOOGLE_ISSUER, ['http:', 'https:']),
+          originOf(process.env.MOCKS_URL ?? 'http://localhost:14010', ['http:', 'https:']),
+        ]
       : []),
   ]);
   const csp = [
