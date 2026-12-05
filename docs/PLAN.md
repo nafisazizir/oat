@@ -13,6 +13,8 @@
 
 - [ ] Settings load failure copy and retry. [task](tasks/settings-load-error.md)
 
+- [x] Mobile Assistant history shows a Retry action after a failed load. [task](tasks/mobile-chat-history-retry.md)
+
 - [ ] Launch scout Finding 4: Tasks fetch failures must show an error and retry without carrying
   across results from other queries. [task](tasks/tasks-fetch-error.md)
 

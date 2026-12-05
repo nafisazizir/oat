@@ -9,7 +9,7 @@ import type {
   ChatThreadSummary,
   ChatUIMessage,
 } from '@oat/services/dto/chat';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -420,6 +420,45 @@ describe('AssistantChat', () => {
     expect(screen.getByText('No conversations yet.').parentElement?.className).not.toContain(
       'border',
     );
+  });
+
+  it('shows the mobile history error instead of an empty state and reloads on Retry', async () => {
+    const env = setup(async () => json({ threads: [thread] }));
+    env.transport.mockRejectedValueOnce(new OatApiError(0, 'unavailable', 'Disconnected'));
+    const user = userEvent.setup();
+    render(<AssistantChat scope={scope} workspaceId="w" layout="page" />, env);
+
+    await user.click(screen.getByRole('button', { name: 'Previous chats' }));
+    const menu = within(await screen.findByRole('menu'));
+    expect(await menu.findByText('You’re offline or the server can’t be reached.')).toBeTruthy();
+    expect(menu.queryByText('No conversations yet')).toBeNull();
+
+    await user.click(menu.getByRole('menuitem', { name: 'Retry' }));
+    expect(await menu.findByRole('menuitem', { name: /Planning chat/ })).toBeTruthy();
+    expect(menu.queryByText('You’re offline or the server can’t be reached.')).toBeNull();
+    expect(env.transport).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps loaded conversations in the mobile menu when refreshing history fails', async () => {
+    const env = setup(async (request) =>
+      request.path === '/api/chat/threads'
+        ? json({ error: { code: 'unavailable', message: 'History unavailable.' } }, 503)
+        : json({ error: { code: 'not_found', message: 'Missing' } }, 404),
+    );
+    env.transport.mockResolvedValueOnce(json({ threads: [thread] }));
+    const user = userEvent.setup();
+    render(<AssistantChat scope={scope} workspaceId="w" layout="page" />, env);
+
+    const previousChats = screen.getByRole('button', { name: 'Previous chats' });
+    await user.click(previousChats);
+    await user.click(await screen.findByRole('menuitem', { name: /Planning chat/ }));
+    expect(await screen.findByText('This conversation is no longer available.')).toBeTruthy();
+    await user.click(previousChats);
+
+    const menu = within(await screen.findByRole('menu'));
+    expect(await menu.findByText('History unavailable.')).toBeTruthy();
+    expect(menu.getByRole('menuitem', { name: 'Retry' })).toBeTruthy();
+    expect(menu.getByRole('menuitem', { name: /Planning chat/ })).toBeTruthy();
   });
 
   it('shows missing conversation errors and permits starting again', async () => {
