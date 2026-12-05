@@ -37,18 +37,36 @@ export function parseDeepLink(
 export const wantsTranscript = (focus: DeepLinkFocus) =>
   focus.t !== undefined || focus.seg !== undefined;
 
+export type TranscriptBounds = {
+  /** More finalized lines exist before `lines[0]`. */
+  hasBefore?: boolean;
+  /** More finalized lines exist after `lines[lines.length - 1]`. */
+  hasAfter?: boolean;
+};
+
 /**
  * The line a deep link points at: the segment itself when it is in this transcript, else the line being
  * spoken at `t` (the last one starting at or before it), else none.
+ *
+ * When `bounds` marks the loaded slice as windowed (`hasBefore` / `hasAfter`), never silently substitute a
+ * boundary line if the target could live outside the loaded window.
  */
 export function focusedLine(
   lines: readonly Pick<TranscriptLine, 'id' | 'startMs'>[],
   focus: DeepLinkFocus,
+  bounds?: TranscriptBounds,
 ): string | undefined {
-  if (focus.seg && lines.some((l) => l.id === focus.seg)) return focus.seg;
+  if (focus.seg) {
+    if (lines.some((l) => l.id === focus.seg)) return focus.seg;
+    if (bounds?.hasBefore || bounds?.hasAfter) return undefined;
+  }
   if (focus.t === undefined || lines.length === 0) return undefined;
   const at = focus.t * 1000;
-  let hit = lines[0]!;
+  const first = lines[0]!;
+  const last = lines[lines.length - 1]!;
+  if (bounds?.hasBefore && at < first.startMs) return undefined;
+  if (bounds?.hasAfter && at >= last.startMs) return undefined;
+  let hit = first;
   for (const line of lines) {
     if (line.startMs > at) break;
     hit = line;
