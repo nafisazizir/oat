@@ -13,7 +13,14 @@ import {
 import { defaultFilter } from 'cmdk';
 import { Spinner } from '@oat/ui/components/spinner';
 import { matchesAppShortcut } from '@oat/ui/hooks/use-app-shortcut';
-import { IconCheck, IconFileText, IconNotes, IconSearch, IconWaveSine } from '@tabler/icons-react';
+import {
+  IconCheck,
+  IconFileText,
+  IconNotes,
+  IconRefresh,
+  IconSearch,
+  IconWaveSine,
+} from '@tabler/icons-react';
 import { useCallback, useState, type ComponentProps } from 'react';
 
 import { formatTimestamp } from './helpers';
@@ -121,12 +128,15 @@ export function SearchDialog({
   const { workspaceId, navigate } = useFeatureUi();
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const q = query.trim();
   const search = useSearch(open ? query : '', {
     type: 'all',
     workspaceId,
     limit: PALETTE_LIMIT,
+    attempt,
   });
+  const failed = search.status === 'error';
   const data = search.status === 'done' ? search.data : undefined;
   const notes = q ? (data?.notes?.items ?? []) : [];
   const transcripts = q ? (data?.transcripts?.items ?? []) : [];
@@ -161,16 +171,17 @@ export function SearchDialog({
     ? (strong[0]?.items[0]?.value ??
       (notes[0] && `result:note:${notes[0].id}`) ??
       (transcripts[0] && `result:segment:${transcripts[0].id}`) ??
-      'result:all')
+      (failed ? 'result:retry' : 'result:all'))
     : (strong[0]?.items[0]?.value ?? '');
-  // Put the cursor on the top item whenever the query or the (fresh) results change. Adjusted while
-  // rendering, not in an effect, so the first paint already shows it.
-  const [selectionFor, setSelectionFor] = useState<{ q: string; data: unknown }>({
+  // Put the cursor on the top item whenever the query, the (fresh) results or a failure change. Adjusted
+  // while rendering, not in an effect, so the first paint already shows it.
+  const [selectionFor, setSelectionFor] = useState<{ q: string; data: unknown; failed: boolean }>({
     q: '',
     data: undefined,
+    failed: false,
   });
-  if (selectionFor.q !== q || selectionFor.data !== data) {
-    setSelectionFor({ q, data });
+  if (selectionFor.q !== q || selectionFor.data !== data || selectionFor.failed !== failed) {
+    setSelectionFor({ q, data, failed });
     setSelected(firstValue);
   }
 
@@ -297,10 +308,21 @@ export function SearchDialog({
                     No notes or transcripts match “{q}”.
                   </p>
                 )}
-                {search.status === 'error' && (
-                  <p role="alert" className="px-2 py-1.5 text-copy-14 text-red-900">
-                    Search isn’t available right now.
-                  </p>
+                {failed && (
+                  <>
+                    <p role="alert" className="px-2 py-1.5 text-copy-14 text-red-900">
+                      Search isn’t available right now.
+                    </p>
+                    <CommandItem
+                      value="result:retry"
+                      // Keep focus in the input: the palette stays open for the user to keep typing.
+                      onMouseDown={(event) => event.preventDefault()}
+                      onSelect={() => setAttempt((n) => n + 1)}
+                    >
+                      <IconRefresh />
+                      Try again
+                    </CommandItem>
+                  </>
                 )}
                 <SearchResultItem
                   target={{ kind: 'search', q }}
