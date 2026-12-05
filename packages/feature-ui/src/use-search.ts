@@ -1,7 +1,7 @@
 'use client';
 
 import { OatApiError } from '@oat/client';
-import { useCallback, useEffect, useState, type ClipboardEvent } from 'react';
+import { useEffect, useState } from 'react';
 
 import { MAX_SEARCH_QUERY_LENGTH, SEARCH_QUERY_TOO_LONG_MESSAGE, type SearchType } from './helpers';
 import { useFeatureUi } from './provider';
@@ -14,33 +14,6 @@ export type SearchState =
   | ({ status: 'loading'; query: string } & Partial<SearchResult>)
   | ({ status: 'done'; query: string } & SearchResult)
   | (SearchFailure & { query: string });
-
-export function useSearchInput(query: string, onQueryChange: (query: string) => void) {
-  const [rejectedFor, setRejectedFor] = useState<string>();
-  const changeQuery = useCallback(
-    (next: string) => {
-      setRejectedFor(undefined);
-      onQueryChange(next);
-    },
-    [onQueryChange],
-  );
-  function onPaste(event: ClipboardEvent<HTMLInputElement>) {
-    const { value, selectionStart, selectionEnd } = event.currentTarget;
-    const selectedLength = (selectionEnd ?? 0) - (selectionStart ?? 0);
-    const pasted = event.clipboardData.getData('text/plain').replace(/[\r\n]/g, '');
-    if (value.length - selectedLength + pasted.length > MAX_SEARCH_QUERY_LENGTH) {
-      event.preventDefault();
-      setRejectedFor(query);
-    } else {
-      setRejectedFor(undefined);
-    }
-  }
-  return {
-    changeQuery,
-    inputProps: { maxLength: MAX_SEARCH_QUERY_LENGTH, onPaste },
-    pasteMessage: rejectedFor === query ? SEARCH_QUERY_TOO_LONG_MESSAGE : undefined,
-  };
-}
 
 /**
  * Debounced search-as-you-type: fetches `delay` ms after `query` settles and aborts the previous request.

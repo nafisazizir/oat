@@ -18,7 +18,7 @@ import { useCallback, useState, type ComponentProps } from 'react';
 
 import { formatTimestamp } from './helpers';
 import { Highlight } from './highlight';
-import { useSearch, useSearchInput } from './use-search';
+import { useSearch } from './use-search';
 import { type AppTarget, useFeatureUi } from './provider';
 
 function SearchResultItem({
@@ -120,16 +120,13 @@ export function SearchDialog({
 }) {
   const { workspaceId, navigate } = useFeatureUi();
   const [query, setQuery] = useState('');
-  const { changeQuery, inputProps, pasteMessage } = useSearchInput(query, setQuery);
   const [selected, setSelected] = useState('');
-  const q = query.trim();
   const search = useSearch(open ? query : '', {
     type: 'all',
     workspaceId,
     limit: PALETTE_LIMIT,
   });
-  const validationMessage =
-    pasteMessage ?? (search.status === 'validation' ? search.message : undefined);
+  const q = search.status === 'idle' || search.status === 'validation' ? '' : search.query;
   const data = search.status === 'done' ? search.data : undefined;
   const notes = q ? (data?.notes?.items ?? []) : [];
   const transcripts = q ? (data?.transcripts?.items ?? []) : [];
@@ -137,9 +134,9 @@ export function SearchDialog({
   const onOpenChange = useCallback(
     (next: boolean) => {
       setOpen(next);
-      if (!next) changeQuery('');
+      if (!next) setQuery('');
     },
-    [setOpen, changeQuery],
+    [setOpen],
   );
 
   const run = useCallback(
@@ -199,15 +196,14 @@ export function SearchDialog({
         }}
       >
         <CommandInput
-          {...inputProps}
           placeholder="Search notes, transcripts and commands…"
           value={query}
-          onValueChange={changeQuery}
+          onValueChange={setQuery}
         />
         <CommandList className="max-h-[min(28rem,60vh)]">
-          {validationMessage ? (
+          {search.status === 'validation' ? (
             <p role="alert" className="px-3 py-2 text-copy-14 text-red-900">
-              {validationMessage}
+              {search.message}
             </p>
           ) : !q ? (
             <>

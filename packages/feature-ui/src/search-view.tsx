@@ -27,7 +27,7 @@ import {
 } from './helpers';
 
 import { Highlight } from './highlight';
-import { useSearch, useSearchInput } from './use-search';
+import { useSearch } from './use-search';
 import { TargetLink, useFeatureUi } from './provider';
 import { mergeSearchPages, searchSources, type SearchResult } from './sources';
 
@@ -173,9 +173,6 @@ export function SearchView({
   const { workspaceId, searchSources: sources, notify } = useFeatureUi();
   const [attempt, setAttempt] = useState(0);
   const search = useSearch(query, { type: 'all', workspaceId, limit: PAGE, attempt });
-  const { changeQuery, inputProps, pasteMessage } = useSearchInput(query, onQueryChange);
-  const validationMessage =
-    pasteMessage ?? (search.status === 'validation' ? search.message : undefined);
   // "Load more" pages per tab, kept only while the first page they continue is on screen.
   const [more, setMore] = useState<Extra>({});
   const [loadingMore, setLoadingMore] = useState(false);
@@ -239,14 +236,13 @@ export function SearchView({
       >
         <InputGroup size="lg">
           <InputGroupInput
-            {...inputProps}
             autoFocus
             type="search"
             aria-label="Search notes and transcripts"
             placeholder="Search notes and transcripts…"
             value={query}
             onChange={(event) => {
-              changeQuery(event.target.value);
+              onQueryChange(event.target.value);
             }}
           />
           <InputGroupAddon>
@@ -260,9 +256,9 @@ export function SearchView({
           Offline — showing notes on this device
         </p>
       )}
-      {validationMessage ? (
+      {search.status === 'validation' ? (
         <p role="alert" className="text-copy-14 text-red-900">
-          {validationMessage}
+          {search.message}
         </p>
       ) : !q ? (
         <SearchEmpty icon={IconSearch} title="Search your workspace">

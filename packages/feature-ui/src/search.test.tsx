@@ -197,7 +197,7 @@ describe('SearchDialog', () => {
     expect(screen.getByText('Search all results for “missing”')).toBeTruthy();
   });
 
-  it('explains an overlong paste without sending a search', async () => {
+  it('keeps an overlong paste editable without sending a search', async () => {
     const search = vi.fn(async (query: string) => ({ query }));
     render(<SearchDialog open onOpenChange={vi.fn()} />, {
       wrapper: wrap(adapter([{ id: 'server', search }])),
@@ -205,15 +205,17 @@ describe('SearchDialog', () => {
     const user = userEvent.setup();
     const input = screen.getByRole<HTMLInputElement>('combobox');
     await user.click(input);
-    await user.paste('word '.repeat(210));
+    const pasted = 'word '.repeat(210);
+    await user.paste(pasted);
     expect((await screen.findByRole('alert')).textContent).toContain(
       'Search queries can be up to 200 characters.',
     );
-    expect(input.value).toBe('');
+    expect(input.value).toBe(pasted);
     expect(search).not.toHaveBeenCalled();
 
+    await user.clear(input);
     await user.type(input, 'word');
-    await waitFor(() => expect(search).toHaveBeenCalled());
+    await waitFor(() => expect(search).toHaveBeenCalledExactlyOnceWith('word', expect.anything()));
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

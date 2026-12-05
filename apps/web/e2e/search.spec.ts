@@ -85,13 +85,19 @@ test('the palette explains a long paste and accepts a shorter query', async ({ p
   await page.keyboard.press('Control+k');
   const palette = page.getByRole('dialog', { name: 'Command palette' });
   const input = palette.getByRole('combobox');
+  const pasted = 'word '.repeat(210);
+  const queries: (string | null)[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/search') queries.push(url.searchParams.get('q'));
+  });
   await input.click();
-  await page.evaluate(() => navigator.clipboard.writeText('word '.repeat(210)));
+  await page.evaluate((text) => navigator.clipboard.writeText(text), pasted);
   await input.press('Control+v');
   await expect(palette.getByRole('alert')).toHaveText(
     'Search queries can be up to 200 characters.',
   );
-  await expect(input).toHaveValue('');
+  await expect(input).toHaveValue(pasted);
 
   const response = page.waitForResponse((res) => {
     const url = new URL(res.url());
@@ -100,6 +106,7 @@ test('the palette explains a long paste and accepts a shorter query', async ({ p
   await input.fill('word');
   expect((await response).status()).toBe(200);
   await expect(palette.getByRole('alert')).toHaveCount(0);
+  expect(queries).toEqual(['word']);
 });
 
 test('shared host commands include pages, sidebar, settings and checked themes', async ({
