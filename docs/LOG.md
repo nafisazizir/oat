@@ -476,3 +476,5 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Failed-save drafts](tasks/3.3-documents.md#follow-up-failed-save-drafts) ·
   Retain unsaved title and body by account and document. Web workspace navigation tries saving and
   asks before leaving if it still cannot save; reopening restores the draft and retries.
+  Review follow-up: preserve independent fields edited in separate tabs, retire conflict toasts
+  when their editor closes, and confirm before creating a note or switching workspaces.
