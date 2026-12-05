@@ -361,7 +361,7 @@ describe('AssistantChat', () => {
     );
 
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('Temporarily unavailable');
+    expect(alert.textContent).toContain("Couldn't load this chat.");
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByText('What is the plan?')).toBeTruthy();

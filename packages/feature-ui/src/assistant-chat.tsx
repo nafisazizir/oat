@@ -51,7 +51,7 @@ type Active =
       sources?: ChatSources;
     }
   | { state: 'loading'; key: string }
-  | { state: 'error'; key: string; message: string; unavailable: boolean };
+  | { state: 'error'; key: string; unavailable: boolean };
 
 const NOTE_SUGGESTIONS = [
   'Summarize this meeting in five bullets',
@@ -184,14 +184,9 @@ export function AssistantChat({
       },
       (error) => {
         if (controller.signal.aborted) return;
-        const failure = describeChatError(error);
-        const unavailable = failure.kind === 'not_found' || isApiError(error, 'not_found');
-        setActive({
-          state: 'error',
-          key: id,
-          message: unavailable ? 'This conversation is no longer available.' : failure.message,
-          unavailable,
-        });
+        const unavailable =
+          isApiError(error) && (error.status === 404 || error.code === 'not_found');
+        setActive({ state: 'error', key: id, unavailable });
         if (unavailable) void loadThreads();
       },
     );
@@ -243,7 +238,11 @@ export function AssistantChat({
       <div className="p-4">
         <Alert role="alert">
           <IconAlertCircle />
-          <AlertDescription>{active.message}</AlertDescription>
+          <AlertDescription>
+            {active.unavailable
+              ? 'This conversation is no longer available.'
+              : "Couldn't load this chat."}
+          </AlertDescription>
           <AlertAction>
             <Button
               size="sm"
