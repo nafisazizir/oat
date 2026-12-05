@@ -102,10 +102,7 @@ export function SignInForm({
         resend: error
           ? {
               step: 'error',
-              message:
-                error.status === 429
-                  ? 'Too many attempts. Try again when the countdown ends.'
-                  : 'We couldn’t resend the link. Try again.',
+              message: error.status === 429 ? 'Too many attempts.' : 'Couldn’t resend the link.',
             }
           : { step: 'sent' },
         cooldown: error
@@ -151,6 +148,9 @@ export function SignInForm({
   if (state.step === 'sent') {
     const resending = state.resend?.step === 'sending';
     const resendError = state.resend?.step === 'error' ? state.resend.message : null;
+    const feedback = resending
+      ? 'Sending…'
+      : (resendError ?? (state.resend?.step === 'sent' && state.cooldown ? 'New link sent' : null));
     return (
       <AuthPanel data-testid="magic-link-sent">
         <AuthHeader>
@@ -163,36 +163,41 @@ export function SignInForm({
           </AuthDescription>
         </AuthHeader>
         <AuthContent className="items-center">
-          <div className="flex flex-col items-center gap-1">
-            <Button
-              type="button"
-              variant="secondary"
-              className="min-w-36 tabular-nums"
-              disabled={resending || state.cooldown !== null}
-              onClick={() => void sendLink(state.email)}
-            >
-              {resending && <Spinner data-icon="inline-start" />}
-              {resending
-                ? 'Sending…'
-                : state.cooldown
-                  ? `Resend link in ${formatCooldown(state.cooldown.seconds)}`
-                  : 'Resend link'}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={resending}
-              onClick={() => setState({ step: 'form', pending: null, error: null })}
-            >
-              Use a different email
-            </Button>
-            <p
+          <Button
+            type="button"
+            disabled={resending}
+            onClick={() => setState({ step: 'form', pending: null, error: null })}
+          >
+            Use a different email
+          </Button>
+          <div className="flex min-h-8 flex-wrap items-center justify-center gap-x-1.5 text-center text-copy-13 text-gray-900">
+            <span
               role="status"
-              className={`text-center text-copy-13 not-empty:mt-1 ${resendError ? 'text-red-900' : 'text-gray-900'}`}
+              className={resendError ? 'empty:absolute text-red-900' : 'empty:absolute'}
             >
-              {resendError ??
-                (state.resend?.step === 'sent' ? 'A new sign-in link was sent.' : null)}
-            </p>
+              {feedback}
+            </span>
+            {state.cooldown ? (
+              <>
+                {feedback && <span aria-hidden="true">·</span>}
+                <span className="tabular-nums">
+                  Resend in {formatCooldown(state.cooldown.seconds)}
+                </span>
+              </>
+            ) : !resending ? (
+              <>
+                {!resendError && <span>Didn’t get it?</span>}
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="px-0 text-copy-13 underline"
+                  onClick={() => void sendLink(state.email)}
+                >
+                  Resend link
+                </Button>
+              </>
+            ) : null}
           </div>
           {mailpitUrl && (
             <a

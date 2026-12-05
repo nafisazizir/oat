@@ -74,16 +74,22 @@ test.describe('magic link', () => {
     await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
     const confirmation = page.getByTestId('magic-link-sent');
     await expect(confirmation).toContainText(email);
-    const coolingDown = confirmation.getByRole('button', { name: /Resend link in \d+s/ });
-    await expect(coolingDown).toBeDisabled();
+    const coolingDown = confirmation.getByText(/Resend in \d+s/);
+    const resend = confirmation.getByRole('button', { name: 'Resend link', exact: true });
+    await expect(confirmation.getByRole('button', { name: 'Use a different email' })).toBeEnabled();
+    await expect(coolingDown).toBeVisible();
+    await expect(resend).toHaveCount(0);
     const firstLink = await readMagicLink(email, baseURL!);
 
     await page.clock.fastForward(15_000);
-    await expect(coolingDown).toBeDisabled();
+    await expect(coolingDown).toBeVisible();
     await page.clock.fastForward(16_000);
-    await confirmation.getByRole('button', { name: 'Resend link', exact: true }).click();
-    await expect(confirmation.getByText('A new sign-in link was sent.')).toBeVisible();
-    await expect(coolingDown).toBeDisabled();
+    await resend.click();
+    await expect(
+      confirmation.getByRole('status').filter({ hasText: 'New link sent' }),
+    ).toBeVisible();
+    await expect(coolingDown).toBeVisible();
+    await expect(resend).toHaveCount(0);
 
     const newLink = await readMagicLink(email, baseURL!);
     expect(newLink).not.toBe(firstLink);
@@ -109,10 +115,10 @@ test.describe('magic link', () => {
       await confirmation.getByRole('button', { name: 'Resend link', exact: true }).click();
       await expect(confirmation.getByText(/Too many attempts/)).toBeVisible();
       await expect(confirmation).toContainText(email);
-      const coolingDown = confirmation.getByRole('button', { name: /Resend link in/ });
-      await expect(coolingDown).toBeDisabled();
+      const coolingDown = confirmation.getByText(/Resend in/);
+      await expect(coolingDown).toBeVisible();
       await page.clock.fastForward(31_000);
-      await expect(coolingDown).toBeDisabled();
+      await expect(coolingDown).toBeVisible();
       await page.clock.fastForward(90_000);
       await expect(
         confirmation.getByRole('button', { name: 'Resend link', exact: true }),
