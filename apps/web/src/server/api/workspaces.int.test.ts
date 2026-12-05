@@ -1,6 +1,7 @@
 import { findGoogleCalendarConnection, findInvite, type Mailer } from '@oat/auth';
 import { account, invite, joinRequest, membership } from '@oat/db';
 import { and, eq } from 'drizzle-orm';
+import type { CalendarSourceState } from '@oat/services/dto/calendar';
 import type {
   CalendarConnectionStatus,
   WorkspaceSettings,
@@ -21,6 +22,7 @@ let member: TestUser;
 let outsider: TestUser;
 let team: string;
 const disconnect = vi.fn(async (_id: string) => {});
+const checkCalendarAccess = vi.fn(async (): Promise<CalendarSourceState> => 'ok');
 beforeAll(async () => {
   h = await createHarness();
   [owner, member, outsider] = await Promise.all([
@@ -36,6 +38,7 @@ beforeAll(async () => {
       allowedOrigins: () => [BASE],
     },
     {
+      checkCalendarAccess,
       context: async (_id, headers): Promise<OperationContext> => {
         const session = await h.auth.api.getSession({ headers });
         if (!session) throw new Error('missing test session');
@@ -418,6 +421,7 @@ describe('joining and calendar REST', () => {
       email: null,
       hasCalendarScope: false,
       connectedAt: null,
+      needsReconnect: false,
     });
     const connectedAt = new Date('2026-11-21T00:00:00Z');
     await h.db.insert(account).values({
@@ -434,7 +438,16 @@ describe('joining and calendar REST', () => {
       email: null,
       hasCalendarScope: true,
       connectedAt: connectedAt.toISOString(),
+      needsReconnect: false,
     });
+    checkCalendarAccess.mockResolvedValueOnce('reconnect');
+    expect((await send(api.calendar.GET, 'GET')).body).toMatchObject({
+      connected: true,
+      hasCalendarScope: true,
+      needsReconnect: true,
+    });
+    checkCalendarAccess.mockResolvedValueOnce('error');
+    expect((await send(api.calendar.GET, 'GET')).body.needsReconnect).toBe(false);
     expect((await send(api.calendar.GET, 'GET', { as: outsider })).body.connected).toBe(false);
     expect((await send(api.calendar.DELETE, 'DELETE')).status).toBe(200);
     expect(disconnect).toHaveBeenLastCalledWith(owner.id);

@@ -82,6 +82,19 @@ it('requests folder children with an encoded folder ID and continuation cursor',
   });
 });
 
+it('requests a Trash page with its cursor and cancellation signal', async () => {
+  const { client, transport } = mock();
+  const signal = new AbortController().signal;
+  const query = { workspaceId: 'w', cursor: 'cursor-2' };
+  await client.documents.trashPage(query, { signal });
+  expect(transport).toHaveBeenCalledWith({
+    method: 'GET',
+    path: '/api/documents/trash',
+    query,
+    signal,
+  });
+});
+
 it('requests a sidebar page with its branch, offset and cancellation signal', async () => {
   const { client, transport } = mock();
   const signal = new AbortController().signal;

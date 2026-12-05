@@ -46,12 +46,15 @@ export function TrashDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { trash } = useShellData();
-  const { trashStatus } = useOptimisticTree();
+  const { trashStatus, hasMoreTrash, loadMoreTrash, moreTrashStatus } = useOptimisticTree();
   const { online } = useWorkspaceHost();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="trash-dialog" className="sm:max-w-lg">
-        <DialogHeader>
+      <DialogContent
+        data-testid="trash-dialog"
+        className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg"
+      >
+        <DialogHeader className="shrink-0">
           <DialogTitle>Trash</DialogTitle>
           <DialogDescription>Restore pages you deleted, or delete them for good.</DialogDescription>
         </DialogHeader>
@@ -61,7 +64,7 @@ export function TrashDialog({
           <p role="status">Loading trash…</p>
         ) : trashStatus === 'error' ? (
           <p role="alert">Couldn’t load trash. Close and reopen Trash to try again.</p>
-        ) : trash.length === 0 ? (
+        ) : trash.length === 0 && !hasMoreTrash ? (
           <EmptyState
             icon={IconTrash}
             title="The trash is empty"
@@ -70,11 +73,31 @@ export function TrashDialog({
             className="border-0"
           />
         ) : (
-          <ItemGroup className="-mx-2 max-h-96 gap-0.5 overflow-y-auto">
-            {trash.map((node) => (
-              <TrashRow key={node.id} node={node} onNavigate={() => onOpenChange(false)} />
-            ))}
-          </ItemGroup>
+          <>
+            {trash.length > 0 && (
+              <ItemGroup className="-mx-2 max-h-96 min-h-0 gap-0.5 overflow-y-auto">
+                {trash.map((node) => (
+                  <TrashRow key={node.id} node={node} onNavigate={() => onOpenChange(false)} />
+                ))}
+              </ItemGroup>
+            )}
+            {hasMoreTrash && (
+              <div className="grid shrink-0 gap-2">
+                {moreTrashStatus === 'error' && (
+                  <p role="alert" className="text-copy-14 text-red-900">
+                    Couldn’t load more. Try again.
+                  </p>
+                )}
+                <Button
+                  variant="outline"
+                  disabled={moreTrashStatus === 'loading'}
+                  onClick={loadMoreTrash}
+                >
+                  {moreTrashStatus === 'loading' ? 'Loading more…' : 'Load more'}
+                </Button>
+              </div>
+            )}
+          </>
         )}
       </DialogContent>
     </Dialog>

@@ -11,9 +11,11 @@ import {
   listUserWorkspaces,
   loadPermissionContext,
   pickActiveWorkspace,
+  type GoogleCalendarConnection,
 } from '@oat/auth';
 import { assertCan } from '@oat/core';
 import { joinRequest } from '@oat/db';
+import type { CalendarSourceState } from '@oat/services/dto/calendar';
 import {
   ActiveWorkspaceSchema,
   CreateWorkspaceSchema,
@@ -45,6 +47,10 @@ import { apiRoute, readJson, type ApiDeps } from './route';
 
 export type WorkspaceApiDeps = {
   context(userId: string, headers: Headers): Promise<OperationContext>;
+  checkCalendarAccess(
+    connection: GoogleCalendarConnection,
+    userId: string,
+  ): Promise<CalendarSourceState>;
 };
 
 function result<T extends { ok: boolean; error?: string; status?: number }>(value: T): T {
@@ -280,11 +286,13 @@ export function createWorkspaceApi(deps: ApiDeps, operations: WorkspaceApiDeps) 
     calendar: {
       GET: route(async (c): Promise<CalendarConnectionStatus> => {
         const connection = await findGoogleCalendarConnection(c.db, c.user.id);
+        const state = connection && (await operations.checkCalendarAccess(connection, c.user.id));
         return {
           connected: connection !== null,
           email: connection?.email ?? null,
           hasCalendarScope: connection?.hasCalendarScope ?? false,
           connectedAt: connection?.connectedAt.toISOString() ?? null,
+          needsReconnect: state === 'reconnect',
         };
       }),
       DELETE: route(async (c) => result(await calendar.disconnectGoogleCalendarAction(c))),

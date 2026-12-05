@@ -7,6 +7,7 @@ import {
   type FolderContentsPage,
   type SidebarPage,
 } from '@oat/services/dto/api-types';
+import { listTrashPage } from '@oat/services/trash-pages';
 import { documentNode, folderNode } from '@/lib/tree';
 
 import {
@@ -36,6 +37,7 @@ import { type ApiDeps, apiRoute, readJson } from './route';
  *   "not in trash" · 422 `confirm_private` (move would make the item private; resend with makePrivate).
  *
  *   GET    /api/documents?workspaceId=…[&trash=1]   live (or trashed) documents the actor can read
+ *   GET    /api/documents/trash?workspaceId=…[&cursor=…]  one page of readable trashed documents
  *   POST   /api/documents                            create → 201 DocumentDetail
  *   GET    /api/documents/:id                        DocumentDetail (incl. trashed, if readable)
  *   PATCH  /api/documents/:id                        { baseVersion, title?, contentJson? }
@@ -162,6 +164,11 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
         async ({ db, actor, request }) =>
           createDocument(db, actor, await readJson(request, CreateDocument)),
         { status: 201 },
+      ),
+    },
+    trashPage: {
+      GET: apiRoute(deps, async ({ db, actor, url }) =>
+        listTrashPage(db, actor, workspaceParam(url), url.searchParams.get('cursor')),
       ),
     },
     /** `/api/documents/[id]` */

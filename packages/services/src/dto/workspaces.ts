@@ -72,6 +72,8 @@ export interface CalendarConnectionStatus {
   email: string | null;
   hasCalendarScope: boolean;
   connectedAt: string | null;
+  /** True when the grant needs reauthorization; absent on older servers. */
+  needsReconnect?: boolean;
 }
 
 export interface MemberView {

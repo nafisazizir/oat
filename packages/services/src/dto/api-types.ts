@@ -32,6 +32,8 @@ export type DocumentSummary = {
 };
 
 export type DocumentDetail = DocumentSummary & { contentJson: JSONContent };
+export type TrashPage = { documents: DocumentSummary[]; nextCursor: string | null };
+export type TrashPageQuery = { workspaceId: string; cursor?: string };
 
 export type FolderSummary = {
   id: string;

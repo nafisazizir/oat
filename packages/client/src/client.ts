@@ -5,6 +5,8 @@ import type {
   DocumentListQuery,
   DocumentSummary,
   DocumentDetail,
+  TrashPage,
+  TrashPageQuery,
   DocumentSharing,
   UpdateSharingInput,
   CreateFolderInput,
@@ -186,6 +188,7 @@ export function createOatClient(transport: OatTransport) {
     },
     documents: {
       list: endpoint<DocumentSummary[]>()('GET', '/api/documents', queryInput<DocumentListQuery>),
+      trashPage: endpoint<TrashPage>()('GET', '/api/documents/trash', queryInput<TrashPageQuery>),
       get: endpoint<DocumentDetail>()('GET', '/api/documents/[id]', byId),
       create: endpoint<DocumentDetail>()('POST', '/api/documents', bodyInput<CreateDocumentInput>),
       update: endpoint<DocumentDetail>()(
