@@ -6,8 +6,8 @@ import { BlockFocus } from '@/components/document/block-focus';
 import { DocumentAssistant } from '@/components/assistant/document-assistant';
 import { MeetingEventLine } from '@/components/calendar/meeting-event-line';
 import { ConflictBannerSlot } from '@/components/document/conflict-banner-slot';
-import { FolderView } from '@oat/workspace-ui/folder-view';
 import { DocumentEditor } from '@/components/document/document-editor';
+import { PagedFolderView } from '@/components/document/paged-folder-view';
 import { MeetingNote } from '@/components/meeting/meeting-note';
 import { parseDeepLink, wantsTranscript } from '@/lib/transcript';
 import { titleOf } from '@/lib/tree';
@@ -112,5 +112,12 @@ export default async function DocumentPage({ params, searchParams }: Props) {
     );
   }
 
-  return <FolderView folder={data.folder} children={data.children} workspace={workspace} />;
+  return (
+    <PagedFolderView
+      key={data.folder.id}
+      folder={data.folder}
+      initial={data.contents}
+      workspace={workspace}
+    />
+  );
 }

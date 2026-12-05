@@ -121,6 +121,64 @@ test('finds an unloaded folder in the command palette without fetching it before
   expect(folderReads).toHaveLength(1);
 });
 
+test('pages folder contents, keeps nested folders and hides private folders from other users', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const folder = await apiCreateFolder(page, { name: 'Planning notes' });
+  const nested = await apiCreateFolder(page, { name: 'Reference material', parentId: folder.id });
+  await apiCreateDocument(page, { title: 'Project brief', folderId: nested.id });
+  const db = createDb(readFileSync(databaseUrlFile(new URL(page.url()).port), 'utf8').trim());
+  try {
+    await db.insert(document).values(
+      Array.from({ length: 25 }, (_, i) => ({
+        workspaceId: folder.workspaceId,
+        ownerId: folder.ownerId,
+        folderId: folder.id,
+        kind: 'page' as const,
+        title: `Planning note ${i + 1}`,
+        createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)),
+      })),
+    );
+  } finally {
+    await db.$client.end();
+  }
+
+  const childrenPath = `/api/folders/${folder.id}/children`;
+  const contents = page.getByTestId('folder-contents');
+  const rows = contents.getByRole('listitem');
+  const more = page.getByRole('main').getByRole('button', { name: 'Load more' });
+  const response = await page.goto(`/d/${folder.id}`);
+  expect(await response!.text()).not.toContain('Planning note 25');
+  await expect(rows).toHaveCount(24);
+  await expect(rows.first()).toContainText('Reference material');
+  await expect(rows.last()).toContainText('Planning note 23');
+  await expect(contents.getByText('Project brief')).toHaveCount(0);
+
+  const nextPage = page.waitForResponse((res) => new URL(res.url()).pathname === childrenPath);
+  await more.click();
+  expect((await nextPage).status()).toBe(200);
+  await expect(rows).toHaveCount(26);
+  await expect(rows.first()).toContainText('Reference material');
+  await expect(rows.last()).toContainText('Planning note 25');
+  await expect(more).toHaveCount(0);
+  await contents.getByRole('link', { name: /Reference material/ }).click();
+  await expect(page).toHaveURL(`/d/${nested.id}`);
+  await expect(contents.getByRole('link', { name: /Project brief/ })).toBeVisible();
+
+  const other = await browser.newContext({ storageState: STORAGE_STATE, baseURL });
+  try {
+    const otherPage = await other.newPage();
+    await otherPage.goto(`/d/${folder.id}`);
+    await expect(otherPage.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+    await expect(otherPage.getByTestId('folder-contents')).toHaveCount(0);
+    expect((await otherPage.request.get(childrenPath)).status()).toBe(404);
+  } finally {
+    await other.close();
+  }
+});
+
 test('creates a page, writes with the slash menu, and it persists across a reload', async ({
   page,
 }) => {

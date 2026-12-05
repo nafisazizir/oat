@@ -520,3 +520,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Browser shortcut hints](tasks/platform-shortcut-hints.md) · The web label regressions
   went from two failures to three passing platform cases. Signed-in Linux Chromium runs captured the
   before and after sidebar and verified Ctrl+K and Ctrl+, still open the intended views.
+- 2026-12-05 · [Page large web folders](tasks/folder-pagination.md) · The 1,000-note folder
+  now mounts 24 rows initially and sends 117,808 rather than 1,882,854 decoded HTML bytes in
+  the local Chromium benchmark. Continuation checks the folder and each child's visibility.

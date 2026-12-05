@@ -62,6 +62,7 @@ export type SidebarNode = {
 };
 
 export type SidebarPage = { nodes: SidebarNode[]; nextOffset: number | null };
+export type FolderContentsPage = { nodes: SidebarNode[]; nextCursor: string | null };
 export const SIDEBAR_ID_BATCH_SIZE = 24;
 export type SidebarPageQuery = {
   workspaceId: string;

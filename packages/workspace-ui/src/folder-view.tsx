@@ -12,6 +12,7 @@ import {
   IconUsers,
 } from '@tabler/icons-react';
 import type { FolderSummary } from '@oat/services/dto/api-types';
+import type { ReactNode } from 'react';
 import { FolderActions } from './folder-actions';
 import { EmptyState, PageContainer, PageHeader } from './page';
 import { formatDay } from './format';
@@ -35,10 +36,12 @@ export function FolderView({
   folder,
   children,
   workspace,
+  contentsFooter,
 }: {
   folder: FolderSummary;
   children: readonly DocumentNode[];
   workspace: { name: string };
+  contentsFooter?: ReactNode;
 }) {
   const { Link } = useWorkspaceHost();
   const isPrivate = folder.visibility === 'private';
@@ -106,6 +109,7 @@ export function FolderView({
           })}
         </ul>
       )}
+      {contentsFooter}
     </PageContainer>
   );
 }
