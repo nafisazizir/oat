@@ -189,49 +189,51 @@ export function AppSidebar({
       data-workspace-id={workspace.id}
       data-saving={saving || undefined}
     >
-      <SidebarHeader className={cn('gap-3 px-2 pt-2', headerClassName)}>
-        {/* The toggle's box starts 8px in, like the menu buttons below, so its glyph lines up with
-            their icons and "Oat" with their labels. ShellHeader's toggle sits on the same pixels. */}
-        <div className={cn('flex h-8 items-center', headerRowClassName)}>
-          <SidebarTrigger data-testid="sidebar-header-trigger" />
-          <Link
-            route={{ view: 'home' }}
-            className="text-button-14 text-gray-1000 hover:underline group-data-[collapsible=icon]:hidden"
-          >
-            Oat
-          </Link>
-        </div>
-        <SidebarMenu className="gap-0.5">
-          {primaryAction}
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              tooltip={searchShortcut ? `Search · ${searchShortcut}` : 'Search'}
-              onClick={() => (onSearch ? onSearch() : host.navigate({ view: 'search' }))}
+      <nav aria-label="Workspace" className="flex size-full flex-col">
+        <SidebarHeader className={cn('gap-3 px-2 pt-2', headerClassName)}>
+          {/* The toggle's box starts 8px in, like the menu buttons below, so its glyph lines up with
+              their icons and "Oat" with their labels. ShellHeader's toggle sits on the same pixels. */}
+          <div className={cn('flex h-8 items-center', headerRowClassName)}>
+            <SidebarTrigger data-testid="sidebar-header-trigger" />
+            <Link
+              route={{ view: 'home' }}
+              className="text-button-14 text-gray-1000 hover:underline group-data-[collapsible=icon]:hidden"
             >
-              <IconSearch />
-              <span>Search</span>
-            </SidebarMenuButton>
-            {searchShortcut && (
-              <SidebarMenuBadge>
-                <Kbd>{searchShortcut}</Kbd>
-              </SidebarMenuBadge>
-            )}
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarHeader>
-      <SidebarContent className="gap-0">
-        {beforeTree}
-        <TreeSection area="private" />
-        <TreeSection area="shared" />
-        <ChatsSection key={workspace.id} />
-      </SidebarContent>
-      <SidebarFooter>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <WorkspaceSwitcher accountItems={accountItems} status={footerExtra} />
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
+              Oat
+            </Link>
+          </div>
+          <SidebarMenu className="gap-0.5">
+            {primaryAction}
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                tooltip={searchShortcut ? `Search · ${searchShortcut}` : 'Search'}
+                onClick={() => (onSearch ? onSearch() : host.navigate({ view: 'search' }))}
+              >
+                <IconSearch />
+                <span>Search</span>
+              </SidebarMenuButton>
+              {searchShortcut && (
+                <SidebarMenuBadge>
+                  <Kbd>{searchShortcut}</Kbd>
+                </SidebarMenuBadge>
+              )}
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarHeader>
+        <SidebarContent className="gap-0">
+          {beforeTree}
+          <TreeSection area="private" />
+          <TreeSection area="shared" />
+          <ChatsSection key={workspace.id} />
+        </SidebarContent>
+        <SidebarFooter>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <WorkspaceSwitcher accountItems={accountItems} status={footerExtra} />
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarFooter>
+      </nav>
     </Sidebar>
   );
 }

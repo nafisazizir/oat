@@ -211,6 +211,8 @@ describe('shared workspace shell', () => {
       platformSpy.mockRestore();
     });
     setup();
+    const navigation = screen.getByRole('navigation', { name: 'Workspace' });
+    expect(navigation.contains(screen.getByRole('link', { name: 'Oat' }))).toBe(true);
     expect(screen.getByTestId('sidebar-header-trigger')).toBeTruthy();
     expect(screen.getByTestId('workspace-switcher').textContent).toContain('Workspace');
     expect(screen.getByRole('button', { name: 'Workspace' })).toBeTruthy();
