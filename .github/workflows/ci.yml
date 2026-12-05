@@ -1,5 +1,5 @@
-# Hosted CI (D-42): `pnpm run ci --fast` split across parallel jobs for PRs, pushes to main and manual runs.
-# Run the full gate locally with `pnpm run ci`, or the macOS sidecar checks with `pnpm run ci --only swift`.
+# Hosted CI: fast checks, migrations, integration tests and web Playwright.
+# Run the full gate, including the macOS-only checks, locally with `pnpm run ci`.
 name: CI
 
 on:
@@ -69,3 +69,61 @@ jobs:
         with:
           path: .turbo/cache
           key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
+
+  stack-tests:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Integration
+          - name: Web E2E (1/2)
+            shard: '1/2'
+          - name: Web E2E (2/2)
+            shard: '2/2'
+    env:
+      DATABASE_URL: postgres://oat:oat@localhost:54329/oat
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium and system dependencies
+        if: matrix.shard
+        run: pnpm --filter @oat/web exec playwright install --with-deps chromium
+
+      - name: Start the test stack
+        run: pnpm run ci --only stack
+
+      - name: Check migrations and run integration tests
+        if: ${{ !matrix.shard }}
+        run: pnpm run ci --only migrate,test:int
+
+      - name: Run web end-to-end tests
+        if: matrix.shard
+        env:
+          E2E_SHARD: ${{ matrix.shard }}
+          E2E_WORKERS: '2'
+          E2E_TIMEOUT_SCALE: '3'
+        run: pnpm --filter @oat/web run e2e --shard="$E2E_SHARD"
+
+      - name: Show test stack logs
+        if: failure()
+        run: docker compose logs --no-color --tail=100
+
+      - name: Upload Playwright results on failure
+        if: failure() && matrix.shard
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-e2e-results-${{ strategy.job-index }}
+          path: apps/web/test-results/

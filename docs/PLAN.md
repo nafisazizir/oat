@@ -1,5 +1,8 @@
 # Oat — Plan & Task Board
 
+- [ ] Run integration and web E2E gates on hosted CI alongside the fast tier.
+  [task](tasks/ci-full-test-gates.md)
+
 - [ ] Human-requested compact Enhanced dropdown rows on web and desktop. Web focused E2E is green
   after fixing the history-restore toast; native desktop verification still needs a Mac.
   [task](tasks/enhanced-menu-sm.md)
