@@ -479,3 +479,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Web production configuration](tasks/web-prod-config.md) · Production startup
   validates provider settings, and the web app sends a site-wide security policy. Verified
   exit 1 with missing config and a 200 response with all configured headers in a mock-free setup.
+- 2026-12-05 · [Dock Stop](tasks/dock-stop.md) · A recording note with the transcript closed showed
+  only the waveform and Pause, so Stop was absent from the page. Web and desktop now show Stop in the
+  dock group while the transcript is closed; the open transcript still keeps Stop in its footer.
