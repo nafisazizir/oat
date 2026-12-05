@@ -32,12 +32,25 @@ it('writes the ZIP byte-for-byte in the selected destination and cleans partial 
         headers: { 'content-type': 'application/zip', 'x-oat-export-count': '2' },
       }),
     );
-    expect(await io.exportNotes({ workspaceId: 'team' })).toEqual({ count: 2 });
+    expect(await io.exportNotes({ workspaceId: 'team' })).toEqual({ count: 2, truncated: false });
     expect(await readFile(path)).toEqual(Buffer.from(zip));
     expect(request).toHaveBeenCalledWith(
       '/api/workspaces/team/export',
       expect.objectContaining({ token: 'desktop-session' }),
     );
+    request.mockResolvedValueOnce(
+      new Response(zip, {
+        headers: {
+          'content-type': 'application/zip',
+          'x-oat-export-count': '2000',
+          'x-oat-export-truncated': '1',
+        },
+      }),
+    );
+    expect(await io.exportNotes({ workspaceId: 'team' })).toEqual({
+      count: 2_000,
+      truncated: true,
+    });
     request.mockResolvedValueOnce(
       new Response(
         new ReadableStream({

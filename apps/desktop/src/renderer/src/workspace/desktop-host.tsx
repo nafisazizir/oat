@@ -104,8 +104,7 @@ export function DesktopWorkspaceHost({
         switchDesktopWorkspace(workspaceId, shell.online, setActiveWorkspace),
       appOrigin: shell.appOrigin,
       Link: DesktopLink,
-      exportNotes: async (workspaceId) =>
-        (await call('settings:export-notes', { workspaceId }))?.count ?? null,
+      exportNotes: (workspaceId) => call('settings:export-notes', { workspaceId }),
       workspaceExitBlockedReason: recordingActive
         ? 'Stop recording before leaving or deleting a workspace.'
         : undefined,
