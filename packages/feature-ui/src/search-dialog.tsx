@@ -18,7 +18,7 @@ import { useCallback, useState, type ComponentProps } from 'react';
 
 import { formatTimestamp } from './helpers';
 import { Highlight } from './highlight';
-import { useSearch } from './use-search';
+import { useSearch, useSearchInput } from './use-search';
 import { type AppTarget, useFeatureUi } from './provider';
 
 function SearchResultItem({
@@ -120,6 +120,7 @@ export function SearchDialog({
 }) {
   const { workspaceId, navigate } = useFeatureUi();
   const [query, setQuery] = useState('');
+  const { changeQuery, inputProps, pasteMessage } = useSearchInput(query, setQuery);
   const [selected, setSelected] = useState('');
   const q = query.trim();
   const search = useSearch(open ? query : '', {
@@ -127,6 +128,8 @@ export function SearchDialog({
     workspaceId,
     limit: PALETTE_LIMIT,
   });
+  const validationMessage =
+    pasteMessage ?? (search.status === 'validation' ? search.message : undefined);
   const data = search.status === 'done' ? search.data : undefined;
   const notes = q ? (data?.notes?.items ?? []) : [];
   const transcripts = q ? (data?.transcripts?.items ?? []) : [];
@@ -134,9 +137,9 @@ export function SearchDialog({
   const onOpenChange = useCallback(
     (next: boolean) => {
       setOpen(next);
-      if (!next) setQuery('');
+      if (!next) changeQuery('');
     },
-    [setOpen],
+    [setOpen, changeQuery],
   );
 
   const run = useCallback(
@@ -196,12 +199,17 @@ export function SearchDialog({
         }}
       >
         <CommandInput
+          {...inputProps}
           placeholder="Search notes, transcripts and commands…"
           value={query}
-          onValueChange={setQuery}
+          onValueChange={changeQuery}
         />
         <CommandList className="max-h-[min(28rem,60vh)]">
-          {!q ? (
+          {validationMessage ? (
+            <p role="alert" className="px-3 py-2 text-copy-14 text-red-900">
+              {validationMessage}
+            </p>
+          ) : !q ? (
             <>
               <LocalGroups groups={local.slice(0, 2)} />
               <CommandSeparator />

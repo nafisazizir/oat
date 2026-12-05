@@ -13,6 +13,8 @@ export type {
   SearchResponse,
 } from '@oat/services/dto/search';
 
+export const MAX_SEARCH_QUERY_LENGTH = 200;
+export const SEARCH_QUERY_TOO_LONG_MESSAGE = `Search queries can be up to ${MAX_SEARCH_QUERY_LENGTH} characters.`;
 export const MAX_SEARCH_OFFSET = 1000;
 
 /** Opaque page cursor (an offset today). */

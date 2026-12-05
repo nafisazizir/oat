@@ -501,3 +501,5 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [STT Gateway migration](tasks/stt-ai-gateway.md) · D-44: live transcription and archive backfill moved to AI Gateway; verification tracked in the task file.
 - 2026-12-05 · [STT Gateway review](tasks/stt-ai-gateway.md) · Kept replay-loss warnings visible, preserved timed finals after untimed ones, and added per-account STT request limits.
 - 2026-12-05 · [STT Gateway staging smoke](tasks/stt-ai-gateway.md) · Verified batch with OIDC and realtime with a scoped key; production startup now requires the key for realtime grants.
+- 2026-12-05 · [Search query validation](tasks/3.6-search.md#follow-up-query-length-validation) ·
+  Unified the palette, page, and API limit; a long paste now explains the limit instead of showing an outage.

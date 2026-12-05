@@ -197,6 +197,35 @@ describe('SearchDialog', () => {
     expect(screen.getByText('Search all results for “missing”')).toBeTruthy();
   });
 
+  it('explains an overlong paste without sending a search', async () => {
+    const search = vi.fn(async (query: string) => ({ query }));
+    render(<SearchDialog open onOpenChange={vi.fn()} />, {
+      wrapper: wrap(adapter([{ id: 'server', search }])),
+    });
+    const user = userEvent.setup();
+    const input = screen.getByRole<HTMLInputElement>('combobox');
+    await user.click(input);
+    await user.paste('word '.repeat(210));
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Search queries can be up to 200 characters.',
+    );
+    expect(input.value).toBe('');
+    expect(search).not.toHaveBeenCalled();
+
+    await user.type(input, 'word');
+    await waitFor(() => expect(search).toHaveBeenCalled());
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows a validation message rather than an outage for an API 400', async () => {
+    const search = vi.fn().mockRejectedValue(new OatApiError(400, 'bad_request', 'Invalid query.'));
+    render(<SearchDialog open onOpenChange={vi.fn()} />, {
+      wrapper: wrap(adapter([{ id: 'server', search }])),
+    });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'word' } });
+    expect((await screen.findByRole('alert')).textContent).toContain('Invalid query.');
+  });
+
   it.each(['click', 'keyboard'])(
     'exposes a single native option/link and navigates once on %s',
     async (mode) => {
@@ -302,6 +331,24 @@ describe('SearchDialog', () => {
 });
 
 describe('SearchView', () => {
+  it('explains an overlong query from the URL without searching or offering retry', async () => {
+    const search = vi.fn();
+    render(
+      <SearchView
+        query={'w'.repeat(201)}
+        type="notes"
+        onQueryChange={vi.fn()}
+        onTypeChange={vi.fn()}
+      />,
+      { wrapper: wrap(adapter([{ id: 'server', search }])) },
+    );
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Search queries can be up to 200 characters.',
+    );
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(search).not.toHaveBeenCalled();
+  });
+
   it('renders controlled query/filter changes and real hrefs on the web', async () => {
     const value = { ...adapter([found]), hrefFor: () => '/d/doc' };
     const onTypeChange = vi.fn();

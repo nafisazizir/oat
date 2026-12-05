@@ -80,6 +80,28 @@ test('command palette separators do not break listbox accessibility', async ({ p
   await expect(dialog).toBeHidden();
 });
 
+test('the palette explains a long paste and accepts a shorter query', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  const input = palette.getByRole('combobox');
+  await input.click();
+  await page.evaluate(() => navigator.clipboard.writeText('word '.repeat(210)));
+  await input.press('Control+v');
+  await expect(palette.getByRole('alert')).toHaveText(
+    'Search queries can be up to 200 characters.',
+  );
+  await expect(input).toHaveValue('');
+
+  const response = page.waitForResponse((res) => {
+    const url = new URL(res.url());
+    return url.pathname === '/api/search' && url.searchParams.get('q') === 'word';
+  });
+  await input.fill('word');
+  expect((await response).status()).toBe(200);
+  await expect(palette.getByRole('alert')).toHaveCount(0);
+});
+
 test('shared host commands include pages, sidebar, settings and checked themes', async ({
   page,
 }) => {
