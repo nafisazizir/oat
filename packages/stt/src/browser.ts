@@ -48,6 +48,7 @@ export class GatewaySttStream extends BaseSttStream {
   #firstUs: number | undefined;
   #reportedLostToUs = -Infinity;
   #pendingFinal: string | undefined;
+  #partialEndMs: number | undefined;
   #finishing = false;
   #finish: Promise<void> | undefined;
   #resolve: (() => void) | undefined;
@@ -192,9 +193,21 @@ export class GatewaySttStream extends BaseSttStream {
 
   #flushPending() {
     if (this.#pendingFinal === undefined) return;
-    const text = this.#pendingFinal;
+    const text = this.#pendingFinal.trim();
     this.#pendingFinal = undefined;
-    this.#emitTranscript(text, true);
+    const floor = this.committedMs ?? (this.#timeline.originUs ?? 0) / 1000;
+    const endMs = Math.max(floor, this.#partialEndMs ?? floor);
+    this.#partialEndMs = undefined;
+    if (text && this.#sentThroughUs !== undefined) {
+      this.emitSegment({
+        source: this.source,
+        text,
+        startMs: Math.round(floor),
+        endMs: Math.round(endMs),
+        isFinal: true,
+        speechFinal: true,
+      });
+    } else this.retractInterim();
   }
 
   #emitTranscript(text: string, isFinal: boolean, start?: number, end?: number, words?: SttWord[]) {
@@ -222,6 +235,8 @@ export class GatewaySttStream extends BaseSttStream {
     if (newWords && newWords.length !== words?.length) {
       text = newWords.map((word) => word.punctuatedWord ?? word.word).join(' ');
     }
+    if (isFinal) this.#partialEndMs = undefined;
+    else if (end !== undefined && Number.isFinite(end)) this.#partialEndMs = endMs;
     if (text.trim() && endMs > floor) {
       this.emitSegment({
         source: this.source,
@@ -233,13 +248,15 @@ export class GatewaySttStream extends BaseSttStream {
         ...(newWords?.length ? { words: newWords } : {}),
       });
     } else if (isFinal) this.retractInterim();
-    if (isFinal && endMs > floor) this.#committedUs = Math.round(endMs * 1000);
+    if (isFinal && (end !== undefined || words?.length) && endMs > floor)
+      this.#committedUs = Math.round(endMs * 1000);
   }
 
   #detach() {
     clearTimeout(this.#drainTimer);
     this.#unsent = [];
     this.#pendingFinal = undefined;
+    this.#partialEndMs = undefined;
     if (this.#socket) {
       this.#socket.onopen =
         this.#socket.onmessage =

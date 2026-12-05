@@ -46,6 +46,41 @@ const frame = (tUs = 0) => ({
 afterEach(() => vi.useRealTimers());
 
 describe('browser STT', () => {
+  it('keeps later timed finals when an earlier final has no timestamps', async () => {
+    vi.useFakeTimers();
+    const socket = new Socket();
+    const stream = new GatewaySttStream({
+      source: 'mic',
+      sampleRate: 16000,
+      socket: () => socket,
+      getToken: async () => ({
+        listenUrl: 'ws://localhost/listen',
+        accessToken: 'token',
+        expiresIn: 60,
+        keyterms: [],
+      }),
+    });
+    const segments: SttSegment[] = [];
+    stream.on('segment', (segment) => segments.push(segment));
+    await vi.advanceTimersByTimeAsync(0);
+    socket.open();
+    for (let i = 0; i < 50; i++) stream.write(frame(i * 20_000));
+    socket.result('First utterance', false, 0.2);
+    socket.message({ type: 'transcript-final', text: 'First utterance' });
+    socket.message({
+      type: 'transcript-final',
+      text: 'Second utterance',
+      startSecond: 0.3,
+      endSecond: 0.6,
+    });
+    expect(segments.filter((s) => s.isFinal)).toEqual([
+      expect.objectContaining({ text: 'First utterance', endMs: 200 }),
+      expect.objectContaining({ text: 'Second utterance', startMs: 300, endMs: 600 }),
+    ]);
+    expect(stream.committedMs).toBe(600);
+    stream.close();
+  });
+
   it('reconnects and drains unsent speech while finishing instead of silently resolving', async () => {
     vi.useFakeTimers();
     const sockets: Socket[] = [];
