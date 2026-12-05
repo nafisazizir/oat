@@ -418,6 +418,66 @@ describe('<OatEditor>', () => {
     expect(collectBlockIds(editor!.getJSON())).toEqual(['b']);
   });
 
+  it.each(['https://', 'http://', 'https:///notes'])(
+    'rejects %j without applying a link and lets me correct it',
+    async (href) => {
+      const { editor, onChange } = await mount({
+        value: {
+          type: 'doc',
+          content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Oat' }] }],
+        },
+      });
+      act(() => void editor.commands.setTextSelection({ from: 1, to: 4 }));
+      fireEvent.keyDown(editor.view.dom, { key: 'k', ctrlKey: true });
+      const input = await screen.findByRole('textbox', { name: 'Link URL' });
+      onChange.mockClear();
+
+      fireEvent.change(input, { target: { value: href } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(editor.getAttributes('link').href).toBeUndefined();
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByRole('textbox', { name: 'Link URL' })).toBe(input);
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(screen.getByRole('alert').textContent).toBe('Enter a valid link URL.');
+
+      fireEvent.change(input, { target: { value: 'example.com' } });
+      expect(screen.queryByRole('alert')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Apply link' }));
+      expect(editor.getAttributes('link').href).toBe('https://example.com');
+      expect(onChange).toHaveBeenCalled();
+      expect(screen.queryByRole('textbox', { name: 'Link URL' })).toBeNull();
+    },
+  );
+
+  it('rejects a blank URL without removing the existing link', async () => {
+    const { editor } = await mount({
+      value: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              {
+                type: 'text',
+                text: 'Oat',
+                marks: [{ type: 'link', attrs: { href: 'https://oat.app' } }],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    act(() => void editor.commands.setTextSelection({ from: 1, to: 4 }));
+    fireEvent.keyDown(editor.view.dom, { key: 'k', ctrlKey: true });
+    const input = await screen.findByRole('textbox', { name: 'Link URL' });
+
+    fireEvent.change(input, { target: { value: ' ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply link' }));
+    expect(editor.getAttributes('link').href).toBe('https://oat.app');
+    expect(screen.getByRole('textbox', { name: 'Link URL' })).toBe(input);
+    expect(screen.getByRole('alert').textContent).toBe('Enter a link URL.');
+  });
+
   it('respects editable={false}', async () => {
     const { editor, rerender } = await mount({ editable: false });
     expect(editor.isEditable).toBe(false);
