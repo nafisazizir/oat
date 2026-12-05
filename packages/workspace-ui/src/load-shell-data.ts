@@ -5,7 +5,7 @@ export async function loadShellData(
   client: OatClient,
   user: ShellUser,
   workspaceId?: string,
-): Promise<ShellData> {
+): Promise<Omit<ShellData, 'canJoin'>> {
   const list = await client.workspaces.list();
   const workspaces = list.workspaces.map((w) => ({ ...w, members: w.memberCount }));
   const workspace =
@@ -13,10 +13,9 @@ export async function loadShellData(
     workspaces.find((w) => w.id === list.activeWorkspaceId) ??
     workspaces[0];
   if (!workspace) throw new Error('signed-in user has no workspace');
-  const [folders, documents, choices] = await Promise.all([
+  const [folders, documents] = await Promise.all([
     client.folders.tree(workspace.id),
     client.documents.list({ workspaceId: workspace.id }),
-    client.workspaces.joinable(),
   ]);
   return {
     user,
@@ -24,6 +23,5 @@ export async function loadShellData(
     workspaces,
     documents: [...folders.map(folderNode), ...documents.map(documentNode)],
     trash: [],
-    canJoin: choices.invites.length > 0 || choices.workspaces.length > 0,
   };
 }

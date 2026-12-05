@@ -71,6 +71,7 @@ export function DesktopWorkspaceHost({
   notes,
   snapshot,
   lastSyncedAt,
+  pullRevision,
   route,
   navigate,
   children,
@@ -82,6 +83,7 @@ export function DesktopWorkspaceHost({
   notes: readonly MeetingNoteSummary[] | null;
   snapshot: WorkspacesSnapshot | null;
   lastSyncedAt: number | null;
+  pullRevision: number;
   route: AppRoute;
   navigate: WorkspaceHost['navigate'];
   children: ReactNode;
@@ -95,6 +97,7 @@ export function DesktopWorkspaceHost({
     notes,
     snapshot,
     lastSyncedAt,
+    pullRevision,
     route.view === 'document' ? route.id : undefined,
   );
   const host = useMemo<WorkspaceHost>(

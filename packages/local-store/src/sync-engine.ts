@@ -54,6 +54,8 @@ export interface SyncStatus {
   parked: number;
   /** Wall clock (Unix ms) of the last complete run. */
   lastSyncedAt: number | null;
+  /** Advances after a successful run that moved the pull cursor or changed workspace membership. */
+  pullRevision: number;
   /** User-facing reason for `offline` / `error` / `stopped`. */
   error: string | null;
 }
@@ -114,6 +116,7 @@ export class SyncEngine {
   #timerDue = Infinity;
   #serverErrors = 0;
   #lagging = 0;
+  #pullChanged = false;
 
   constructor(options: SyncEngineOptions) {
     this.#o = options;
@@ -124,6 +127,7 @@ export class SyncEngine {
       pending: options.store.outboxSize(),
       parked: options.store.parkedCount(),
       lastSyncedAt: null,
+      pullRevision: 0,
       error: null,
     };
   }
@@ -207,6 +211,7 @@ export class SyncEngine {
       next.pending === this.#status.pending &&
       next.parked === this.#status.parked &&
       next.lastSyncedAt === this.#status.lastSyncedAt &&
+      next.pullRevision === this.#status.pullRevision &&
       next.error === this.#status.error
     ) {
       return;
@@ -271,7 +276,8 @@ export class SyncEngine {
       let lagging = false;
       for (let page = 0; page < (this.#o.maxPullPages ?? 100); page++) {
         const response = await transport.pull(cursor);
-        const { restart } = store.applyPull(response, cursor);
+        const { restart, workspaceIdsChanged } = store.applyPull(response, cursor);
+        this.#pullChanged ||= workspaceIdsChanged || response.cursor !== cursor;
         if (restart) {
           this.#o.log?.info('sync: joined a workspace; pulling from the beginning');
           cursor = null;
@@ -283,12 +289,15 @@ export class SyncEngine {
       }
       await this.#backfill();
       this.#failures = 0;
+      const pullRevision = this.#status.pullRevision + Number(this.#pullChanged);
+      this.#pullChanged = false;
       this.#set({
         state: 'idle',
         error: null,
         pending: store.outboxSize(),
         parked: store.parkedCount(),
         lastSyncedAt: this.#now(),
+        pullRevision,
       });
       // Something was written while we pushed: go again right away, otherwise the interval backstop
       // (sooner while the server holds changes back).

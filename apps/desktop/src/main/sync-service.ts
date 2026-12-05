@@ -66,6 +66,7 @@ const STOPPED: SyncStatus = {
   pending: 0,
   parked: 0,
   lastSyncedAt: null,
+  pullRevision: 0,
   error: null,
 };
 
@@ -266,6 +267,7 @@ export class SyncService {
       cur.pending === status.pending &&
       cur.parked === status.parked &&
       cur.lastSyncedAt === status.lastSyncedAt &&
+      cur.pullRevision === status.pullRevision &&
       cur.error === status.error
     ) {
       return;

@@ -31,6 +31,7 @@ const model = vi.hoisted(() => {
     pending: 0,
     parked: 0,
     lastSyncedAt: null as number | null,
+    pullRevision: 0,
     error: null,
   };
   return {
@@ -202,6 +203,7 @@ beforeEach(() => {
   model.folderName = 'Projects';
   model.page = { ...model.page, title: 'Project page', version: 1, deletedAt: null };
   model.sync.lastSyncedAt = null;
+  model.sync.pullRevision = 0;
   model.notes = [];
   model.recording.status = 'idle';
   model.invoke.mockReset().mockImplementation(async (channel: string, request?: OatRequest) => {
@@ -833,6 +835,7 @@ describe('desktop shell', () => {
     expect(screen.getByRole('heading', { name: 'This folder is empty' })).toBeTruthy();
     model.folderName = 'Renamed projects';
     model.sync.lastSyncedAt = 1;
+    model.sync.pullRevision = 1;
     rerender(<MainWindow />);
     expect(await screen.findByRole('heading', { name: 'Renamed projects' })).toBeTruthy();
   });

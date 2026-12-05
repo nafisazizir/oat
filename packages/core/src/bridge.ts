@@ -234,6 +234,7 @@ export const syncStatusSchema = z.object({
   parked: z.number().int().nonnegative(),
   /** Wall clock (Unix ms) of the last complete sync. */
   lastSyncedAt: z.number().nullable(),
+  pullRevision: z.number().int().nonnegative(),
   error: z.string().max(500).nullable(),
 });
 export type SyncStatusSnapshot = z.infer<typeof syncStatusSchema>;
@@ -526,6 +527,13 @@ export function initialMainState(): MainState {
     auth: { status: 'restoring' },
     recording: { status: 'idle' },
     activeMeetingId: null,
-    sync: { state: 'stopped', pending: 0, parked: 0, lastSyncedAt: null, error: null },
+    sync: {
+      state: 'stopped',
+      pending: 0,
+      parked: 0,
+      lastSyncedAt: null,
+      pullRevision: 0,
+      error: null,
+    },
   };
 }
