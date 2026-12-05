@@ -28,15 +28,18 @@ export function useTrashPages(key: string, loader?: LoadTrash) {
   const [open, setOpen] = useState(false);
   const [read, setRead] = useState<Read | null>(null);
   const current = useRef<Session | null>(null);
-  const active = open && read?.session.key === key && read.session.loader === loader ? read : null;
+  const active =
+    open &&
+    read?.session.key === key &&
+    read.session.loader === loader &&
+    !read.session.controller.signal.aborted
+      ? read
+      : null;
 
   const load = useCallback((session: Session, cursor: string | null) => {
     const { signal } = session.controller;
     if (session.loading || signal.aborted) return;
     session.loading = true;
-    if (cursor !== null) {
-      setRead((prev) => prev && { ...prev, moreStatus: 'loading' });
-    }
     void session.loader(cursor, signal).then(
       (page) => {
         session.loading = false;
@@ -90,7 +93,11 @@ export function useTrashPages(key: string, loader?: LoadTrash) {
   }, []);
 
   const loadMoreTrash = useCallback(() => {
-    if (active && active.nextCursor !== null) load(active.session, active.nextCursor);
+    if (!active || active.nextCursor === null || active.session.loading) return;
+    setRead((prev) =>
+      prev?.session === active.session ? { ...prev, moreStatus: 'loading' } : prev,
+    );
+    load(active.session, active.nextCursor);
   }, [active, load]);
 
   // Keep confirmed removals across shell refreshes and out of any in-flight page.

@@ -81,7 +81,7 @@ export function TrashDialog({
             {hasMoreTrash && (
               <div className="grid gap-2">
                 {moreTrashStatus === 'error' && (
-                  <p role="alert" className="text-sm text-destructive">
+                  <p role="alert" className="text-copy-14 text-red-900">
                     Couldn’t load more. Try again.
                   </p>
                 )}
