@@ -203,6 +203,12 @@ describe('AssistantChat', () => {
       env,
     );
     await screen.findByTestId('chat-answer');
+    expect(screen.getAllByRole('heading').map((heading) => heading.tagName)).toEqual([
+      'H1',
+      'H2',
+      'H3',
+    ]);
+    expect(screen.getByRole('heading', { level: 2, name: 'Conversation' })).toBeTruthy();
     await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
     await screen.findByRole('button', { name: /Older chat/ });
     await send('What should we do next?');
@@ -226,6 +232,9 @@ describe('AssistantChat', () => {
       const env = setup();
       env.value.user.name = 'Alexandertheverylongfirstname Morgan';
       render(<AssistantChat scope={scope} workspaceId="w" layout={layout} />, env);
+      expect(
+        screen.getByRole('heading', { name: 'Assistant', level: layout === 'page' ? 1 : 2 }),
+      ).toBeTruthy();
       const heading = screen.getByRole('heading', { name: 'Hello, Alexandertheverylongfirstname' });
       expect(heading.className).toContain(
         layout === 'panel' ? 'text-heading-24' : 'text-heading-32',

@@ -425,6 +425,7 @@ export function AssistantChat({
 
   return (
     <div className="flex min-h-0 flex-1">
+      <h1 className="sr-only">Assistant</h1>
       <nav
         aria-label="Conversations"
         className="hidden w-60 shrink-0 flex-col gap-2 border-e border-gray-alpha-400 p-3 md:flex"
