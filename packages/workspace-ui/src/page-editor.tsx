@@ -14,17 +14,9 @@ import {
   IconLock,
   IconUsers,
 } from '@tabler/icons-react';
-import {
-  createContext,
-  useContext,
-  Fragment,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
-import { toast } from 'sonner';
+import { createContext, useContext, Fragment, useRef, useState } from 'react';
 
+import { NoteEditConflict } from './conflicts';
 import { DocumentActions, DocumentTrashBanner } from './document-actions';
 import { PageContainer } from './page';
 import type { DocumentDetail } from '@oat/services/dto/api-types';
@@ -47,16 +39,9 @@ export type PageEditorProps = {
   children?: React.ReactNode;
   save?: SaveDocument;
   onSaved?: (doc: DocumentDetail, patch: { title?: string; contentJson?: JSONContent }) => void;
-  onReload?: () => void;
 };
 
-function usePageEditorState({
-  document: doc,
-  workspace,
-  save,
-  onSaved,
-  onReload,
-}: PageEditorProps) {
+function usePageEditorState({ document: doc, workspace, save, onSaved }: PageEditorProps) {
   const host = useWorkspaceHost();
   const [title, setTitle] = useState(doc.title);
   // The editor's content: as loaded, then replaced when an enhancement lands (4.4).
@@ -79,40 +64,15 @@ function usePageEditorState({
       // The sidebar, breadcrumbs and tab title show the title: re-render the shell.
       if (patch.title !== undefined) host.refresh();
     },
+    onResolved: (next, savedPatch) => {
+      setTitle(next.title);
+      setContent(next.contentJson);
+      setUpdatedAt(next.updatedAt);
+      if (savedPatch) onSaved?.(next, savedPatch);
+      host.refresh();
+    },
     onExternalChange: (change) => setTitle(change.title),
   });
-
-  const { discard, reset } = autosave;
-  /** Reload to the server copy, without the "unsaved changes" prompt: the user chose to drop them. */
-  const reload = useCallback(() => {
-    discard();
-    if (onReload) {
-      onReload();
-      return;
-    }
-    void host.client.documents.get(doc.id).then(
-      (next) => {
-        reset(next);
-        setTitle(next.title);
-        setContent(next.contentJson);
-        setUpdatedAt(next.updatedAt);
-        toast.dismiss(`conflict-${doc.id}`);
-        host.refresh();
-      },
-      () => toast.error('Couldn’t reload this page. Try again.'),
-    );
-  }, [discard, onReload, host, doc.id, reset]);
-
-  useEffect(() => {
-    if (autosave.state === 'conflict') {
-      toast.error('This note changed elsewhere', {
-        id: `conflict-${doc.id}`,
-        description: 'Reload to see the latest version. Your recent edits here weren’t saved.',
-        duration: Infinity,
-        action: { label: 'Reload', onClick: reload },
-      });
-    }
-  }, [autosave.state, doc.id, reload]);
 
   return {
     doc,
@@ -128,7 +88,6 @@ function usePageEditorState({
     editable,
     autoFocusTitle,
     autosave,
-    reload,
   };
 }
 
@@ -178,10 +137,10 @@ export function PageEditorSurface({
     editable,
     autoFocusTitle,
     autosave,
-    reload,
   } = usePageEditor();
   const isMeeting = doc.kind === 'meeting';
   const node = documentNode(doc);
+  const canType = editable && !autosave.conflict;
 
   return (
     <PageContainer className="gap-6">
@@ -196,12 +155,7 @@ export function PageEditorSurface({
             beforeRemove={autosave.settle}
           >
             {editable && (
-              <SaveStatus
-                state={autosave.state}
-                error={autosave.error}
-                onRetry={autosave.retry}
-                onReload={reload}
-              />
+              <SaveStatus state={autosave.state} error={autosave.error} onRetry={autosave.retry} />
             )}
             {statusExtra}
             {headerActions}
@@ -212,14 +166,15 @@ export function PageEditorSurface({
         <textarea
           aria-label="Title"
           data-testid="document-title"
-          value={title}
-          readOnly={!editable}
+          value={autosave.conflict?.local.title ?? title}
+          readOnly={!canType}
           placeholder="Untitled"
           rows={1}
           maxLength={200}
           autoFocus={autoFocusTitle}
           className="w-full resize-none bg-transparent text-heading-32 text-gray-1000 caret-gray-1000 [field-sizing:content] outline-none placeholder:text-gray-700"
           onChange={(event) => {
+            if (!canType) return;
             const next = event.target.value.replace(/\n/g, ' ');
             setTitle(next);
             autosave.queue({ title: next });
@@ -251,12 +206,13 @@ export function PageEditorSurface({
         )}
       </header>
 
+      {autosave.conflict && <NoteEditConflict autosave={autosave} conflict={autosave.conflict} />}
       {beforeEditor}
 
       <div hidden={streaming} data-testid="note-editor">
         <OatEditor
-          value={content}
-          editable={editable && !streaming}
+          value={autosave.conflict?.local.contentJson ?? content}
+          editable={canType && !streaming}
           aria-label="Note"
           placeholder={editable ? 'Write something, or press / for blocks' : false}
           onReady={(editor) => {
@@ -298,12 +254,10 @@ function SaveStatus({
   state,
   error,
   onRetry,
-  onReload,
 }: {
   state: SaveState;
   error: string | null;
   onRetry: () => void;
-  onReload: () => void;
 }) {
   const base = 'inline-flex min-h-6 items-center gap-1';
   switch (state) {
@@ -349,10 +303,7 @@ function SaveStatus({
           role="alert"
         >
           <IconAlertCircle className="size-3.5" />
-          Changed elsewhere
-          <Button size="xs" variant="ghost" className="text-red-900" onClick={onReload}>
-            Reload
-          </Button>
+          Not saved · Changed elsewhere
         </span>
       );
   }
