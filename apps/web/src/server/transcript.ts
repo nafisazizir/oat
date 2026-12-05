@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { type Db, meeting, transcriptSegment } from '@oat/db';
-import { and, asc, eq, gte } from 'drizzle-orm';
+import { and, asc, count, eq, gte } from 'drizzle-orm';
 
 import type { TranscriptLine } from '@/lib/transcript';
 
@@ -10,6 +10,21 @@ import { getDocument } from './documents';
 
 /** Longest transcript the in-app reader renders (a few hours of speech). */
 const MAX_LINES = 5000;
+
+const finalLines = (meetingId: string) =>
+  and(eq(transcriptSegment.meetingId, meetingId), eq(transcriptSegment.isFinal, true));
+
+/** The reader's line count without loading the text (the caller has checked read access). */
+export async function transcriptLineCount(db: Db, meetingId: string): Promise<number> {
+  const slice = db
+    .select({ id: transcriptSegment.id })
+    .from(transcriptSegment)
+    .where(finalLines(meetingId))
+    .limit(MAX_LINES)
+    .as('transcript_slice');
+  const [row] = await db.select({ total: count() }).from(slice);
+  return row?.total ?? 0;
+}
 
 /**
  * The final transcript of a meeting note, for the document page's transcript reader (6.4: citation and search
@@ -49,8 +64,7 @@ export async function transcriptLines(
     .from(transcriptSegment)
     .where(
       and(
-        eq(transcriptSegment.meetingId, meetingId),
-        eq(transcriptSegment.isFinal, true),
+        finalLines(meetingId),
         afterMs === undefined ? undefined : gte(transcriptSegment.startMs, afterMs),
       ),
     )

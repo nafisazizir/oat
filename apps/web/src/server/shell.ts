@@ -222,14 +222,13 @@ export async function listRecentPages(limit: number): Promise<DocumentNode[]> {
 }
 
 /**
- * A meeting note's times, attendees and transcript for its page (3.4); `null` for a page, a folder or
- * anything the user can't read (the page itself decides what to show then). Safe to start in parallel
- * with `loadDocumentPage`.
+ * A meeting note's times and attendees (plus the transcript for moment links or live recordings);
+ * `null` for a page, a folder or anything the user can't read. Safe to start alongside `loadDocumentPage`.
  */
-export async function loadDocumentMeeting(id: string) {
+export async function loadDocumentMeeting(id: string, openAtMoment: boolean) {
   const { db, actor } = await getContext();
   try {
-    return await loadMeetingInfo(db, actor, id, { transcript: true });
+    return await loadMeetingInfo(db, actor, id, { transcript: openAtMoment ? true : 'live' });
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;

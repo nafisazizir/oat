@@ -4,13 +4,13 @@ import { type Db, meeting, participant, transcriptSegment } from '@oat/db';
 import { and, asc, count, eq, max } from 'drizzle-orm';
 import { z } from 'zod';
 
-import type { MeetingInfo, MeetingParticipant } from '@/lib/meeting';
+import { maybeLive, type MeetingNoteInfo, type MeetingParticipant } from '@/lib/meeting';
 
 import type { Actor } from './actor';
 import { badRequest, forbidden, notFound } from './api/errors';
 import { type ApiDeps, apiRoute, readJson } from './api/route';
 import { getDocument } from './documents';
-import { transcriptLines } from './transcript';
+import { transcriptLineCount, transcriptLines } from './transcript';
 
 /*
  * The meeting side of a meeting note (3.4): its times and attendees for the document page's header, and the
@@ -56,8 +56,8 @@ export async function loadMeetingInfo(
   actor: Actor,
   documentId: string,
   /** `after`: only lines starting at or after this many ms (live polling fetches what's new). */
-  opts: { transcript?: boolean; after?: number; recording?: boolean } = {},
-): Promise<MeetingInfo | null> {
+  opts: { transcript?: boolean | 'live'; after?: number; recording?: boolean } = {},
+): Promise<MeetingNoteInfo | null> {
   const doc = await getDocument(db, actor, documentId);
   if (doc.kind !== 'meeting') return null;
   const [meet] = await db
@@ -69,18 +69,33 @@ export async function loadMeetingInfo(
     })
     .from(meeting)
     .where(eq(meeting.documentId, doc.id));
-  const participants = meet
-    ? await db
-        .select({
-          id: participant.id,
-          name: participant.name,
-          email: participant.email,
-          source: participant.source,
-        })
-        .from(participant)
-        .where(eq(participant.meetingId, meet.id))
-        .orderBy(asc(participant.createdAt), asc(participant.id))
-    : [];
+  const times = {
+    startedAt: meet?.startedAt?.toISOString() ?? null,
+    endedAt: meet?.endedAt?.toISOString() ?? null,
+  };
+  const includeLines =
+    opts.transcript === true || (opts.transcript === 'live' && maybeLive(times, Date.now()));
+  const [participants, transcriptData] = await Promise.all([
+    meet
+      ? db
+          .select({
+            id: participant.id,
+            name: participant.name,
+            email: participant.email,
+            source: participant.source,
+          })
+          .from(participant)
+          .where(eq(participant.meetingId, meet.id))
+          .orderBy(asc(participant.createdAt), asc(participant.id))
+      : [],
+    includeLines
+      ? (meet ? transcriptLines(db, meet.id, opts.after) : Promise.resolve([])).then(
+          (transcript) => ({ transcript }),
+        )
+      : opts.transcript === 'live' && meet
+        ? transcriptLineCount(db, meet.id).then((transcriptCount) => ({ transcriptCount }))
+        : {},
+  ]);
   const [lastSegment] =
     opts.recording && meet
       ? await db
@@ -90,8 +105,7 @@ export async function loadMeetingInfo(
       : [];
   return {
     meetingId: meet?.id ?? null,
-    startedAt: meet?.startedAt?.toISOString() ?? null,
-    endedAt: meet?.endedAt?.toISOString() ?? null,
+    ...times,
     participants: participants.map(toParticipant),
     ...(opts.recording
       ? {
@@ -101,9 +115,7 @@ export async function loadMeetingInfo(
           },
         }
       : {}),
-    ...(opts.transcript
-      ? { transcript: meet ? await transcriptLines(db, meet.id, opts.after) : [] }
-      : {}),
+    ...transcriptData,
   };
 }
 
