@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { SearchCommandGroup } from '@oat/feature-ui/search';
+import type * as WorkspaceUi from '@oat/workspace-ui';
 import { afterEach, expect, it, vi } from 'vitest';
 import { FeatureSearch } from './feature-search';
 
@@ -10,22 +11,26 @@ const model = vi.hoisted(() => ({
   refresh: vi.fn(),
   error: vi.fn(),
 }));
-vi.mock('@oat/workspace-ui', () => ({
-  useWorkspaceHost: () => ({
-    client: { workspaces: { switchActive: model.switchActive } },
-    navigate: model.navigate,
-    refresh: model.refresh,
-  }),
-  useShellData: () => ({
-    documents: [],
-    workspace: { id: 'w' },
-    workspaces: [
-      { id: 'w', name: 'Current' },
-      { id: 'other', name: 'Other' },
-    ],
-  }),
-  useTreeActions: () => ({ canCreate: false }),
-}));
+vi.mock('@oat/workspace-ui', async () => {
+  const actual = await vi.importActual<typeof WorkspaceUi>('@oat/workspace-ui');
+  return {
+    switchWorkspace: actual.switchWorkspace,
+    useWorkspaceHost: () => ({
+      client: { workspaces: { switchActive: model.switchActive } },
+      navigate: model.navigate,
+      refresh: model.refresh,
+    }),
+    useShellData: () => ({
+      documents: [],
+      workspace: { id: 'w' },
+      workspaces: [
+        { id: 'w', name: 'Current' },
+        { id: 'other', name: 'Other' },
+      ],
+    }),
+    useTreeActions: () => ({ canCreate: false }),
+  };
+});
 vi.mock('@oat/ui/components/sidebar', () => ({ useSidebar: () => ({ toggleSidebar: vi.fn() }) }));
 vi.mock('@oat/settings-ui', () => ({ useTheme: () => ({ theme: 'system', setTheme: vi.fn() }) }));
 vi.mock('sonner', () => ({ toast: { error: model.error } }));
