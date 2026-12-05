@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 
 import { createDb, meeting, participant, transcriptSegment } from '@oat/db';
+import { syncActionItems } from '@oat/indexing';
 import type { Page } from '@playwright/test';
 
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
@@ -203,12 +204,17 @@ test('the My tasks toolbar fits narrow phone viewports', async ({ page }) => {
     },
   });
   expect(updated.status(), await updated.text()).toBe(200);
+  const port = new URL(page.url()).port || '80';
+  const db = createDb(readFileSync(databaseUrlFile(port), 'utf8').trim(), { max: 1 });
+  try {
+    await syncActionItems(db, doc.id);
+  } finally {
+    await db.$client.end();
+  }
 
   await page.setViewportSize({ width: 320, height: 844 });
-  await expect(async () => {
-    await page.goto('/tasks?view=created');
-    await expect(page.getByTestId('task-row')).toHaveCount(tasks.length, { timeout: 2000 });
-  }).toPass({ timeout: 30_000 });
+  await page.goto('/tasks?view=created');
+  await expect(page.getByTestId('task-row')).toHaveCount(tasks.length);
   await page.evaluate(() => document.fonts.ready);
 
   const tabList = page.getByRole('tablist', { name: 'Whose tasks' });
