@@ -44,6 +44,15 @@ type Snapshot = { title: string; contentJson: JSONContent };
 type Draft = { base: Snapshot; version: number; patch: Patch; updatedAt?: number };
 type DraftEntry = { key: string; value: string; draft: Draft };
 
+function needsRecovery(field: keyof Patch, draft: Draft, server: Snapshot, version: number) {
+  return (
+    draft.patch[field] !== undefined &&
+    (version < draft.version ||
+      (jsonEqual(draft.base[field], server[field]) &&
+        !jsonEqual(draft.patch[field], server[field])))
+  );
+}
+
 function parseDraft(value: string | null): Draft | null {
   if (!value) return null;
   try {
@@ -221,20 +230,59 @@ export function useAutosave({
         if (pending.current) sendNext = true;
         else setState('saved');
       } catch (err) {
-        keepUnsaved(pending, patch);
         const server = isApiError(err, 'stale_version')
           ? (err.details as ApiErrorBody | undefined)?.document
           : undefined;
-        if (server && rebases.current < MAX_REBASES && canRebase(patch, base.current, server)) {
+        const retryBase = { ...base.current };
+        const queued = (pending as { current: Patch | null }).current;
+        if (server) {
+          const { title, contentJson } = recoveredFields.current;
+          const obsolete: Patch = {};
+          if (title && ownPatch.current?.title === undefined) {
+            if (needsRecovery('title', title.draft, server, server.version)) {
+              retryBase.title = title.draft.base.title;
+            } else {
+              delete patch.title;
+              obsolete.title = server.title;
+            }
+          }
+          if (contentJson && ownPatch.current?.contentJson === undefined) {
+            if (needsRecovery('contentJson', contentJson.draft, server, server.version)) {
+              retryBase.contentJson = contentJson.draft.base.contentJson;
+            } else {
+              delete patch.contentJson;
+              obsolete.contentJson = server.contentJson;
+            }
+          }
+          if (obsolete.title !== undefined || obsolete.contentJson !== undefined) {
+            callbacks.current.onRestore?.(obsolete);
+          }
+        }
+        if (patch.title === undefined && patch.contentJson === undefined && !queued) {
+          if (server) {
+            versionRef.current = server.version;
+            base.current = { title: server.title, contentJson: server.contentJson };
+          }
+          retireRecoveredDrafts();
+          setState('idle');
+          setError(null);
+        } else if (
+          server &&
+          rebases.current < MAX_REBASES &&
+          canRebase({ ...patch, ...queued }, retryBase, server)
+        ) {
+          keepUnsaved(pending, patch);
           rebases.current += 1;
           versionRef.current = server.version;
           base.current = { title: server.title, contentJson: server.contentJson };
           persist();
           sendNext = true;
         } else if (isApiError(err, 'stale_version')) {
+          keepUnsaved(pending, patch);
           stopped.current = true;
           setState('conflict');
         } else {
+          keepUnsaved(pending, patch);
           // Keep the edits and retry transient failures while the editor is open.
           setState('error');
           setError(err instanceof Error ? err.message : 'Couldn’t save.');
@@ -306,39 +354,19 @@ export function useAutosave({
       if (entry.draft.patch.title !== undefined) titleEntry = entry;
       if (entry.draft.patch.contentJson !== undefined) contentEntry = entry;
     }
-    const title = titleEntry?.draft;
-    const content = contentEntry?.draft;
-    const draft = {
-      base: {
-        title: title?.base.title ?? initial.title,
-        contentJson: content?.base.contentJson ?? initial.contentJson,
-      },
-      version: Math.min(title?.version ?? Infinity, content?.version ?? Infinity),
-      patch: {
-        ...(title?.patch.title !== undefined && { title: title.patch.title }),
-        ...(content?.patch.contentJson !== undefined && { contentJson: content.patch.contentJson }),
-      },
-    };
-
-    const patch = draft.patch;
-    if (versionRef.current >= draft.version) {
-      // An earlier request may have succeeded after the editor unmounted.
-      if (patch.title === base.current.title) delete patch.title;
-      if (jsonEqual(patch.contentJson, base.current.contentJson)) delete patch.contentJson;
-      if (patch.title === undefined && patch.contentJson === undefined) {
-        retireRecoveredDrafts();
-        return;
-      }
-      if (!canRebase(patch, draft.base, base.current)) {
-        base.current = draft.base;
-        versionRef.current = draft.version;
-        stopped.current = true;
-        setState('conflict');
-      }
-    } else {
-      // The router may have cached a server snapshot older than the draft's base.
-      versionRef.current = draft.version;
-      base.current = draft.base;
+    const patch: Patch = {};
+    if (titleEntry && needsRecovery('title', titleEntry.draft, base.current, versionRef.current)) {
+      patch.title = titleEntry.draft.patch.title;
+    }
+    if (
+      contentEntry &&
+      needsRecovery('contentJson', contentEntry.draft, base.current, versionRef.current)
+    ) {
+      patch.contentJson = contentEntry.draft.patch.contentJson;
+    }
+    if (patch.title === undefined && patch.contentJson === undefined) {
+      retireRecoveredDrafts();
+      return;
     }
     recoveredFields.current = {
       title: patch.title === undefined ? undefined : titleEntry,
@@ -346,11 +374,9 @@ export function useAutosave({
     };
     pending.current = patch;
     callbacks.current.onRestore?.(patch);
-    if (!stopped.current) {
-      setState('pending');
-      schedule();
-    }
-  }, [draftPrefix, enabled, initial, retireRecoveredDrafts, schedule]);
+    setState('pending');
+    schedule();
+  }, [draftPrefix, enabled, retireRecoveredDrafts, schedule]);
 
   // Same-tab changes made elsewhere (sidebar rename/move, restore): adopt their version.
   useEffect(() => {

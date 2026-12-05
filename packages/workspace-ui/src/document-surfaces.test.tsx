@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createOatClient, type OatRequest, type OatTransport } from '@oat/client';
+import { createOatClient, OatApiError, type OatRequest, type OatTransport } from '@oat/client';
 import type { DocumentDetail, DocumentSharing, FolderSummary } from '@oat/services/dto/api-types';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -334,7 +334,7 @@ describe('PageEditor', () => {
     render(page, { wrapper: recovered.Wrapper });
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', doc.title);
   });
-  it('keeps a recovered draft visible without overwriting a newer server edit', async () => {
+  it('recovers an independent body without restoring a title that changed on the server', async () => {
     const { Wrapper } = fake('unavailable');
     const { unmount } = render(<PageEditor document={doc} workspace={workspace} />, {
       wrapper: Wrapper,
@@ -342,6 +342,9 @@ describe('PageEditor', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
       target: { value: 'Local title' },
     });
+    await userEvent
+      .setup()
+      .type(await screen.findByRole('textbox', { name: 'Note' }), 'Draft body');
     expect(await screen.findByText('Couldn’t save')).toBeTruthy();
     unmount();
 
@@ -350,9 +353,44 @@ describe('PageEditor', () => {
       <PageEditor document={{ ...doc, title: 'Server title', version: 2 }} workspace={workspace} />,
       { wrapper: reopened.Wrapper },
     );
-    expect(await screen.findByText('Changed elsewhere')).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Local title');
-    expect(reopened.update).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Server title');
+    expect(await screen.findByRole('textbox', { name: 'Note' })).toHaveProperty(
+      'textContent',
+      expect.stringContaining('Draft body'),
+    );
+    await waitFor(() => expect(screen.getByTestId('save-status').dataset.state).toBe('saved'));
+    expect(reopened.update).toHaveBeenCalledOnce();
+    expect(reopened.update.mock.calls[0]?.[1]).not.toHaveProperty('title');
+  });
+  it('recovers the body alone when a stale route first learns of the remote title in a 409', async () => {
+    const failed = fake('unavailable');
+    const page = <PageEditor document={doc} workspace={workspace} />;
+    const { unmount } = render(page, { wrapper: failed.Wrapper });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Local title' },
+    });
+    await userEvent
+      .setup()
+      .type(await screen.findByRole('textbox', { name: 'Note' }), 'Draft body');
+    await screen.findByText('Couldn’t save');
+    unmount();
+
+    const reopened = fake();
+    reopened.update.mockRejectedValueOnce(
+      new OatApiError(409, 'stale_version', 'Changed elsewhere', {
+        document: { ...doc, title: 'Server title', version: 2 },
+      }),
+    );
+    reopened.update.mockResolvedValueOnce({
+      ...doc,
+      title: 'Server title',
+      version: 3,
+    });
+    render(page, { wrapper: reopened.Wrapper });
+    await waitFor(() => expect(screen.getByTestId('save-status').dataset.state).toBe('saved'));
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Server title');
+    expect(reopened.update).toHaveBeenCalledTimes(2);
+    expect(reopened.update.mock.calls[1]?.[1]).not.toHaveProperty('title');
   });
   it('recovers unsaved fields from two editors that were already open', async () => {
     const first = fake('unavailable');
