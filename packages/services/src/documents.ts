@@ -10,7 +10,7 @@ import {
 import { type Db, document, type DocumentRow, type FolderRow } from '@oat/db';
 import { emptyDoc, ensureBlockIds, type JSONContent, validateDoc } from '@oat/editor';
 import { toMarkdown } from '@oat/editor/markdown';
-import { and, asc, desc, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 
 import type { DocumentDetail, DocumentSummary } from './dto/api-types.ts';
 
@@ -123,7 +123,7 @@ export async function listDocuments(
   db: Db,
   actor: Actor,
   workspaceId: string,
-  options: { trash?: boolean; folderId?: string } = {},
+  options: { trash?: boolean; folderId?: string; ids?: string[] } = {},
 ): Promise<DocumentSummary[]> {
   requireMember(actor, workspaceId);
   const rows = await db
@@ -132,6 +132,7 @@ export async function listDocuments(
     .where(
       and(
         eq(document.workspaceId, workspaceId),
+        options.ids === undefined ? undefined : inArray(document.id, options.ids),
         options.folderId === undefined ? undefined : eq(document.folderId, options.folderId),
         options.trash ? isNotNull(document.deletedAt) : isNull(document.deletedAt),
         // Cheap pre-filter; `canReadDocument` below is the rule.

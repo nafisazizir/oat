@@ -43,6 +43,7 @@ const model = vi.hoisted(() => {
     needsSetup: false,
     showMeetingActions: false,
     trashMeeting: false,
+    trashPages: [] as string[],
     activeMeetingId: null as string | null,
     showFolder: false,
     folderName: 'Projects',
@@ -194,6 +195,7 @@ beforeEach(() => {
   model.needsSetup = false;
   model.showMeetingActions = false;
   model.trashMeeting = false;
+  model.trashPages = [];
   model.page.kind = 'page';
   model.activeMeetingId = null;
   model.showFolder = false;
@@ -239,12 +241,34 @@ beforeEach(() => {
       if (request?.path === '/api/workspaces/joinable') body = { invites: [], workspaces: [] };
       if (request?.path === '/api/documents')
         body = request.query?.trash
-          ? model.trashMeeting
+          ? model.trashMeeting && JSON.parse(String(request.query.ids)).includes(model.page.id)
             ? [{ ...model.page, deletedAt: '2026-11-21T00:00:00.000Z' }]
             : []
           : model.trashMeeting
             ? []
             : [model.page];
+      if (request?.path === '/api/documents/trash') {
+        const ids = model.trashPages.slice(
+          request.query?.cursor ? 24 : 0,
+          request.query?.cursor ? 48 : 24,
+        );
+        body = {
+          documents: ids.map((id) => ({
+            ...model.page,
+            id,
+            title: id,
+            deletedAt: '2026-11-21T00:00:00.000Z',
+          })),
+          nextCursor: !request.query?.cursor && model.trashPages.length > 24 ? 'next' : null,
+        };
+      }
+      const mutation = request?.path.match(/^\/api\/documents\/(note-\d+)(\/restore)?$/);
+      if (mutation && (request?.method === 'POST' || request?.method === 'DELETE')) {
+        const id = mutation[1]!;
+        model.trashPages = model.trashPages.filter((row) => row !== id);
+        if (request?.method === 'DELETE') return { status: 204, body: null };
+        body = { ...model.page, id, title: id };
+      }
       if (request?.path === '/api/documents/page') body = model.page;
       if (request?.path === '/api/chat/threads') body = { threads: [] };
       if (request?.path === '/api/tasks') body = { items: [], truncated: false };
@@ -272,6 +296,45 @@ async function runCommand(name: string) {
 }
 
 describe('desktop shell', () => {
+  it('loads desktop Trash on demand and removes restored and deleted rows from both pages', async () => {
+    model.trashPages = Array.from({ length: 28 }, (_, i) => `note-${i}`);
+    render(<MainWindow />);
+    await screen.findByRole('link', { name: 'Project page' });
+    const requests = () =>
+      model.invoke.mock.calls.flatMap(([channel, req]) => (channel === 'api:request' ? [req] : []));
+    expect(
+      requests().filter((req) => req.path === '/api/documents/trash' || req.query?.trash),
+    ).toEqual([]);
+    await runCommand('Trash');
+    await waitFor(() => expect(screen.getAllByTestId('trash-item')).toHaveLength(24));
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(screen.getAllByTestId('trash-item')).toHaveLength(28));
+    expect(
+      requests()
+        .filter((req) => req.path === '/api/documents/trash')
+        .map((req) => req.query?.cursor),
+    ).toEqual([undefined, 'next']);
+    for (const [restoreId, deleteId] of [
+      ['note-0', 'note-1'],
+      ['note-24', 'note-25'],
+    ] as const) {
+      const row = (id: string) =>
+        within(screen.getByTestId('trash-dialog'))
+          .queryByText(id, { exact: true })
+          ?.closest<HTMLElement>('[data-testid="trash-item"]') ?? null;
+      await userEvent.click(within(row(restoreId)!).getByRole('button', { name: 'Restore' }));
+      await userEvent.click(
+        within(row(deleteId)!).getByRole('button', { name: `Delete ${deleteId} forever` }),
+      );
+      await userEvent.click(within(row(deleteId)!).getByRole('button', { name: 'Delete forever' }));
+      await waitFor(() => {
+        expect(row(restoreId)).toBeNull();
+        expect(row(deleteId)).toBeNull();
+        expect(model.trashPages).not.toContain(restoreId);
+        expect(model.trashPages).not.toContain(deleteId);
+      });
+    }
+  });
   it('keeps a known trashed meeting on the native route offline with disabled lifecycle controls', async () => {
     model.showMeetingActions = true;
     model.trashMeeting = true;

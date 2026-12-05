@@ -45,7 +45,7 @@ describe('loadShellData', () => {
     });
     expect((await loadShellData(client, user, 'removed')).workspace.id).toBe('w');
   });
-  it('loads the active workspace, tree, trash and join choices through REST', async () => {
+  it('loads the active workspace, live tree and join choices without fetching Trash', async () => {
     const { client, transport } = fake();
     const data = await loadShellData(client, user);
     expect(data.workspace).toMatchObject({ id: 'w', members: 2, icon: '🌱' });
@@ -53,9 +53,9 @@ describe('loadShellData', () => {
       { id: 'f', kind: 'folder' },
       { id: 'doc', parentId: 'f' },
     ]);
-    expect(data.trash).toMatchObject([{ id: 'trash' }]);
+    expect(data.trash).toEqual([]);
     expect(data.canJoin).toBe(true);
-    expect(transport.mock.calls.map(([request]) => request.query)).toContainEqual({
+    expect(transport.mock.calls.map(([request]) => request.query)).not.toContainEqual({
       workspaceId: 'w',
       trash: true,
     });

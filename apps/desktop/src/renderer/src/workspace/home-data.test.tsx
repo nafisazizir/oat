@@ -4,13 +4,18 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type * as WorkspaceUi from '@oat/workspace-ui';
 import type { DesktopUser, MeetingNoteSummary } from '@oat/core/bridge';
 import { useDesktopShellData } from './use-desktop-shell-data';
-const model = vi.hoisted(() => ({ load: vi.fn(), call: vi.fn(), online: true }));
+const model = vi.hoisted(() => ({
+  load: vi.fn(),
+  call: vi.fn(),
+  trashByIds: vi.fn(),
+  online: true,
+}));
 vi.mock('@oat/workspace-ui', async (original) => ({
   ...(await original<typeof WorkspaceUi>()),
   loadShellData: model.load,
 }));
 vi.mock('../bridge', () => ({ call: model.call }));
-vi.mock('../lib/api', () => ({ api: {} }));
+vi.mock('../lib/api', () => ({ api: { documents: { trashByIds: model.trashByIds } } }));
 vi.mock('./api-status', () => ({ useApiOnline: () => model.online }));
 const user: DesktopUser = { id: 'u', name: 'Ada', email: 'ada@test.dev' };
 const workspace = { id: 'w', name: 'Team', role: 'member' as const, members: 1 };
@@ -48,6 +53,7 @@ const server = {
 };
 beforeEach(() => {
   model.load.mockReset();
+  model.trashByIds.mockReset().mockResolvedValue([]);
   model.call.mockResolvedValue({ appOrigin: '' });
   model.online = true;
 });
@@ -94,4 +100,30 @@ it('scopes pending meetings to the server active workspace even before SQLite me
     'other-pending',
     'page',
   ]);
+});
+it('reconciles only local documents absent from the live list and keeps matched Trash offline', async () => {
+  model.load.mockResolvedValue(server);
+  const cached = { ...pending, documentId: 'cached-trash' };
+  const notes = [pending, cached, { ...pending, documentId: 'page' }];
+  model.trashByIds.mockResolvedValue([
+    {
+      id: cached.documentId,
+      title: cached.title,
+      kind: 'meeting',
+      deletedAt: pending.createdAt,
+    },
+  ]);
+  const { result, rerender } = renderHook(() =>
+    useDesktopShellData(user, notes, snapshot, null, 'selected'),
+  );
+  await waitFor(() =>
+    expect(result.current.data.trash.map(({ id }) => id)).toEqual(['cached-trash']),
+  );
+  expect(model.trashByIds).toHaveBeenCalledWith('w', ['cached-trash', 'pending', 'selected'], {
+    signal: expect.any(AbortSignal),
+  });
+  expect(result.current.data.documents.map(({ id }) => id)).toEqual(['page', 'pending']);
+  model.online = false;
+  rerender();
+  expect(result.current.home.documents.map(({ id }) => id)).not.toContain('cached-trash');
 });

@@ -90,7 +90,13 @@ export function DesktopWorkspaceHost({
   setActiveWorkspace: (workspaceId: string) => Promise<void>;
 }) {
   const fullScreen = useMainState()?.fullScreen;
-  const shell = useDesktopShellData(user, notes, snapshot, lastSyncedAt);
+  const shell = useDesktopShellData(
+    user,
+    notes,
+    snapshot,
+    lastSyncedAt,
+    route.view === 'document' ? route.id : undefined,
+  );
   const host = useMemo<WorkspaceHost>(
     () => ({
       platform: 'desktop',
@@ -123,7 +129,10 @@ export function DesktopWorkspaceHost({
     <MeetingLinks.Provider value={{ notes, recordingMeetingId }}>
       <DesktopHomeData.Provider value={shell.home}>
         <WorkspaceHost value={host}>
-          <ShellDataProvider value={shell.data}>
+          <ShellDataProvider
+            value={shell.data}
+            loadTrash={shell.online ? shell.loadTrash : undefined}
+          >
             <DesktopFeatureProvider notes={notes} refreshKey={lastSyncedAt}>
               <TreeActionsProvider>
                 <ShellSidebarProvider
