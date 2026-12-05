@@ -48,6 +48,11 @@ import { setDoneRetryingOnce, toggleFailure } from './task-toggle';
 import { TargetLink, useFeatureUi } from './provider';
 
 const STATUS_LABELS: Record<TaskStatus, string> = { open: 'Open', done: 'Done', all: 'All' };
+const COMPACT_VIEW_LABELS: Record<TaskView, string> = {
+  assigned: 'Assigned',
+  created: 'Created',
+  all: 'Workspace',
+};
 const DUE_LABELS: Record<TaskDueFilter, string> = {
   any: 'Any due date',
   overdue: 'Overdue',
@@ -392,14 +397,24 @@ function TaskToolbar({
   const { status, due } = valueFilters;
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <TabsList aria-label="Whose tasks" className="rounded-md data-horizontal:h-8">
+      <TabsList
+        aria-label="Whose tasks"
+        className="rounded-md data-horizontal:h-8 max-sm:w-full max-sm:data-horizontal:h-11"
+      >
         {TASK_VIEWS.map((v) => (
-          <TabsTrigger key={v} value={v} disabled={disabled} data-testid={`tasks-view-${v}`}>
-            {TASK_VIEW_LABELS[v]}
+          <TabsTrigger
+            key={v}
+            value={v}
+            disabled={disabled}
+            aria-label={TASK_VIEW_LABELS[v]}
+            data-testid={`tasks-view-${v}`}
+          >
+            <span className="sm:hidden">{COMPACT_VIEW_LABELS[v]}</span>
+            <span className="hidden sm:inline">{TASK_VIEW_LABELS[v]}</span>
           </TabsTrigger>
         ))}
       </TabsList>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-[2fr_3fr]">
         <Select
           size="sm"
           disabled={disabled}
@@ -410,7 +425,11 @@ function TaskToolbar({
             onChange({ ...valueFilters, status: value as TaskStatus });
           }}
         >
-          <SelectTrigger aria-label="Status" data-testid="tasks-status" className="min-w-24">
+          <SelectTrigger
+            aria-label="Status"
+            data-testid="tasks-status"
+            className="min-w-24 max-sm:w-full max-sm:border-gray-alpha-400 max-sm:data-[size=sm]:h-10"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent align="end">
@@ -431,7 +450,11 @@ function TaskToolbar({
             onChange({ ...valueFilters, due: value as TaskDueFilter });
           }}
         >
-          <SelectTrigger aria-label="Due date" data-testid="tasks-due" className="min-w-36">
+          <SelectTrigger
+            aria-label="Due date"
+            data-testid="tasks-due"
+            className="min-w-36 max-sm:w-full max-sm:border-gray-alpha-400 max-sm:data-[size=sm]:h-10"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent align="end">
