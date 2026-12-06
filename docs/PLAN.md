@@ -138,6 +138,7 @@ Exit: start recording in the desktop app → live two-source transcript appears 
 ## M3 — Notes & editor
 Exit: create/edit pages and meeting notes on desktop and web; content syncs; Markdown export works.
 - [x] 3.1 `packages/editor`: TipTap setup, block set from SPEC §4, slash menu, Markdown shortcuts · deps: 1.3
+  - Follow-up: [dismiss suggestions with Shift+Tab without inserting](tasks/3.1-editor.md#follow-up-shifttab-dismissal).
 - [x] 3.2 JSON ↔ Markdown conversion with round-trip tests · deps: 3.1
 - [x] 3.3 Documents CRUD API + folders + sidebar tree · deps: 1.7, 3.1
   - Follow-up: [failed-save draft recovery across tabs, conflict review, and web navigation](tasks/3.3-documents.md#follow-up-failed-save-drafts).

@@ -1,6 +1,7 @@
 'use client';
 
 import type { Editor, JSONContent } from '@tiptap/core';
+import { PluginKey } from '@tiptap/pm/state';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { useEffect, useRef, useState } from 'react';
 
@@ -8,7 +9,7 @@ import { cn } from '@oat/ui/lib/utils';
 
 import { createExtensions, type MentionItem } from '../extensions.ts';
 import { collectBlockIds, ensureBlockIds } from '../schema.ts';
-import { SlashCommand } from '../slash-command.ts';
+import { SlashCommand, slashCommandPluginKey } from '../slash-command.ts';
 import type { SlashItem } from '../slash-items.ts';
 import { BubbleToolbar } from './bubble-toolbar.tsx';
 import { MentionMenu, SlashMenu } from './menus.tsx';
@@ -51,6 +52,7 @@ type MentionQuery = NonNullable<OatEditorProps['onMentionQuery']>;
 
 /** Latest `onMentionQuery` per editor (the suggestion plugin is created once, the prop changes). */
 const mentionSources = new WeakMap<Editor, MentionQuery>();
+const mentionPluginKey = new PluginKey('oatMention');
 
 function buildExtensions(
   placeholder: OatEditorProps['placeholder'],
@@ -61,13 +63,14 @@ function buildExtensions(
     taskItem: ReactTaskItem,
     mentionSuggestion: {
       char: '@',
+      pluginKey: mentionPluginKey,
       items: async ({ query, editor }) => (await mentionSources.get(editor)?.(query)) ?? [],
-      render: createSuggestionPopup<MentionItem>(MentionMenu),
+      render: createSuggestionPopup<MentionItem>(MentionMenu, mentionPluginKey),
     },
     extra: [
       SlashCommand.configure({
         ...(slashItems ? { items: slashItems } : {}),
-        render: createSuggestionPopup<SlashItem>(SlashMenu),
+        render: createSuggestionPopup<SlashItem>(SlashMenu, slashCommandPluginKey),
       }),
     ],
   });
