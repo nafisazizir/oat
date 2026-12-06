@@ -3,15 +3,16 @@ import { closeHistory } from '@tiptap/pm/history';
 import { Slice } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 
+function escapeCell(text: string): string {
+  return text
+    .replaceAll('\\', '\\\\')
+    .replaceAll('|', '\\|')
+    .replace(/\r\n?|\n/g, '\\n')
+    .replaceAll('\t', '\\t');
+}
+
 function formatRow(cells: string[]): string {
-  const escaped = cells.map((cell) =>
-    cell
-      .replaceAll('\\', '\\\\')
-      .replaceAll('|', '\\|')
-      .replace(/\r\n?|\n/g, '\\n')
-      .replaceAll('\t', '\\t'),
-  );
-  return `| ${escaped.join(' | ')} |`;
+  return `| ${cells.map(escapeCell).join(' | ')} |`;
 }
 
 function parseTsv(text: string): string[][] | undefined {
@@ -68,6 +69,27 @@ function tableRows(table: HTMLTableElement): (HTMLTableCellElement | undefined)[
   });
 }
 
+function appendCell(paragraph: HTMLParagraphElement, cell: HTMLTableCellElement) {
+  const document = paragraph.ownerDocument;
+  if (!cell.querySelector('a[href]')) {
+    paragraph.append(escapeCell(cell.textContent ?? ''));
+    return;
+  }
+  const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = escapeCell(node.textContent ?? '');
+    const link = node.parentElement?.closest('a[href]');
+    if (link && cell.contains(link)) {
+      const anchor = document.createElement('a');
+      anchor.setAttribute('href', link.getAttribute('href')!);
+      anchor.textContent = text;
+      paragraph.append(anchor);
+    } else {
+      paragraph.append(text);
+    }
+  }
+}
+
 function convertHtmlTables(html: string, document: Document): string {
   if (!/<table[\s>]/i.test(html)) return html;
   const template = document.createElement('template');
@@ -85,7 +107,12 @@ function convertHtmlTables(html: string, document: Document): string {
       if (!cells.length) continue;
       const paragraph = document.createElement('p');
       paragraph.style.whiteSpace = 'pre-wrap';
-      paragraph.textContent = formatRow(Array.from(cells, (cell) => cell?.textContent ?? ''));
+      paragraph.append('| ');
+      for (const [column, cell] of cells.entries()) {
+        if (column > 0) paragraph.append(' | ');
+        if (cell) appendCell(paragraph, cell);
+      }
+      paragraph.append(' |');
       replacement.append(paragraph);
     }
     table.replaceWith(replacement);
@@ -104,6 +131,7 @@ export const SpreadsheetPaste = Extension.create({
           handlePaste(view, _event, slice) {
             if (!spreadsheet) return false;
             spreadsheet = false;
+            if (!slice.content.size) return false;
             const tr = view.state.tr.replaceSelection(new Slice(slice.content, 0, 0));
             view.dispatch(
               closeHistory(tr).setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView(),

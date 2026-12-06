@@ -124,6 +124,21 @@ describe('clipboard paste', () => {
     expect(editor.getHTML()).toContain('<strong>After</strong>');
   });
 
+  it('keeps named links in HTML cells and applies the ordinary link validation', () => {
+    paste(
+      '',
+      '<table><tr><td><a href="https://example.org/spec">Read <b>the spec</b></a></td>' +
+        '<td><a href="javascript:alert(1)">Unsafe label</a></td></tr></table>',
+    );
+
+    expect(rows()).toEqual(['| Read the spec | Unsafe label |']);
+    const links = editor.view.dom.querySelectorAll('a');
+    expect(links).toHaveLength(1);
+    expect(links[0]?.textContent).toBe('Read the spec');
+    expect(links[0]?.getAttribute('href')).toBe('https://example.org/spec');
+    expect(validateDoc(editor.getJSON())).toEqual({ ok: true });
+  });
+
   it('keeps ordinary text paste on the default path', () => {
     paste('First line\nSecond line');
 

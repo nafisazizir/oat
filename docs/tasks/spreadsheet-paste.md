@@ -17,6 +17,9 @@ and rectangular TSV to one paragraph per row with explicit cell separators, foll
 [Markdown import precedent](3.2-markdown.md) of representing tables as text. No table nodes or
 new export or sync formats are introduced.
 
+Merged cells keep their column positions using empty slots, and named links use the same link
+validation as an ordinary rich-text paste.
+
 ## Verification
 
 Run `pnpm --filter @oat/editor test spreadsheet-paste`. The pre-fix regression reported
@@ -26,5 +29,6 @@ For a manual check, run `pnpm --filter @oat/editor playground`, open
 real range copied from Google Sheets; both clipboard forms displayed identical separated rows.
 The ordinary text and rich-text control output was identical before and after.
 
-Native Excel and desktop, non-Chromium paste, merged-cell layout, and live Notion export were
-not exercised. Editable tables and cell styling are out of scope.
+Native Excel and desktop, non-Chromium paste, and live Notion export were not exercised.
+Merged ranges and named links are covered by editor tests. Editable tables and cell styling are
+out of scope.
