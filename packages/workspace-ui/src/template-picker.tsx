@@ -11,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from '@oat/ui/components/dropdown-menu';
 import { Spinner } from '@oat/ui/components/spinner';
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useWorkspaceHost } from './host';
 
 export function TemplatePicker({
@@ -59,10 +59,21 @@ function Picker({
   const { client } = useWorkspaceHost();
   const [templates, setTemplates] = useState<TemplateList | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const latestLoad = useRef(0);
+  // Templates can be renamed, added or deleted elsewhere while the menu's host stays mounted, so every
+  // open reloads; the last list stays visible meanwhile, and only the newest response is applied.
   const loadTemplates = (open: boolean) => {
-    if (!open || templates) return;
+    if (!open) return;
+    const load = ++latestLoad.current;
     setLoadError(false);
-    void client.templates.list(workspaceId).then(setTemplates, () => setLoadError(true));
+    void client.templates.list(workspaceId).then(
+      (list) => {
+        if (load === latestLoad.current) setTemplates(list);
+      },
+      () => {
+        if (load === latestLoad.current) setLoadError(true);
+      },
+    );
   };
   const item = (t: TemplateDto) => (
     <DropdownMenuItem key={t.id} data-testid="enhance-template" onClick={() => onSelect(t.id)}>

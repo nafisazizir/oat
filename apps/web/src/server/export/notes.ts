@@ -2,6 +2,7 @@ import 'server-only';
 
 import { canReadDocument, type DocumentKind } from '@oat/core';
 import { type Db, document, workspace } from '@oat/db';
+import { toMarkdown } from '@oat/editor/markdown';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 
 import type { Actor } from '../actor';
@@ -52,8 +53,13 @@ export function noteMarkdown(note: {
   contentMd: string;
 }): string {
   const title = note.title.trim() || (note.kind === 'meeting' ? 'Untitled meeting' : 'Untitled');
+  const heading = toMarkdown({
+    type: 'heading',
+    attrs: { level: 1 },
+    content: [{ type: 'text', text: title }],
+  });
   const body = note.contentMd.trim();
-  return body ? `# ${title}\n\n${body}\n` : `# ${title}\n`;
+  return body ? `${heading}\n\n${body}\n` : `${heading}\n`;
 }
 
 /**
