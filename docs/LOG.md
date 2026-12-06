@@ -537,3 +537,8 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Unavailable post-meeting status](tasks/pipeline-status-unavailable.md) ·
   Local Chromium shows a quiet notice after two failed status reads and removes it on recovery.
   The existing idle cadence and mock-backed enhancement and Notion export still pass.
+- 2026-12-05 · [Assistant message paging](tasks/chat-message-paging.md) · Saved conversations
+  open with the newest 50 messages and offer older pages without moving the reading position.
+  The 500-message fixture dropped from 814,448 to 81,842 decoded bytes on open.
+- 2026-12-05 · [Copy the full transcript](tasks/full-transcript-copy.md) · Chromium copied all
+  5,001 initial-window and 5,002 centered-window segments without changing the reader window.

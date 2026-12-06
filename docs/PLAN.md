@@ -3,10 +3,15 @@
 - [ ] Eighth scout finding 8: show when post-meeting status is unavailable.
   [task](tasks/pipeline-status-unavailable.md)
 
+- [ ] Eighth scout finding 2: copy the full transcript. [task](tasks/full-transcript-copy.md)
+
 - [ ] Seventh scout finding 9: skip the desktop sidebar dataset reload after an empty sync.
   [task](tasks/idle-sync-sidebar-reload.md)
 
 - [ ] Page desktop Trash using the shared cursor API. [task](tasks/desktop-trash-pagination.md)
+
+- [ ] Seventh scout finding 6: page messages within long Assistant conversations.
+  [task](tasks/chat-message-paging.md)
 
 - [ ] Fifth scout finding 3: page the web Trash dialog. [task](tasks/trash-pagination.md)
 

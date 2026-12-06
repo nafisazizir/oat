@@ -30,7 +30,7 @@ import {
 } from '@oat/db';
 import { searchChunks } from '@oat/indexing/retrieval';
 import { consumeStream, type LanguageModel, type UIMessage } from 'ai';
-import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { DocumentDetail } from '@/lib/api-types';
@@ -40,6 +40,7 @@ import type {
   ChatSources,
   ChatThreadDetail,
   ChatThreadList,
+  ChatThreadQuery,
   ChatThreadSummary,
   ChatThreadsQuery,
   ProposalDecisionResult,
@@ -61,8 +62,8 @@ import { aiProfile } from './profile';
  *        Only the last message (the new user turn) is taken from the client; history comes from the thread.
  *        Response header `x-oat-thread-id`; the `start` part's metadata carries `{ threadId, userMessageId }`.
  *   GET  /api/chat/threads?workspaceId=…[&documentId=…][&cursor=…]  ChatThreadList (newest first)
- *   GET  /api/chat/threads/:id                                 ChatThreadDetail (+ `sources`: what its
- *        citations and proposals point at, re-resolved against the reader's current access, 6.4)
+ *   GET  /api/chat/threads/:id[?before=…|?messageId=…]          A page of messages, newest page by default
+ *        (+ `sources`: citations and proposals re-resolved against the reader's current access, 6.4)
  *   POST /api/chat/threads/:id/proposals/:proposalId           { decision: approve|reject }
  *        approve → re-applies the edits to the document at the proposal's `baseVersion` through the documents
  *        API (`updateDocument`): 409 `stale_version` (+ server copy) when the document moved on,
@@ -204,16 +205,17 @@ function publicProposal(p: NonNullable<StoredContext['proposals']>[number]): Cha
 // ---------------------------------------------------------------------------------------------------------
 
 const THREAD_PAGE_SIZE = 100;
-const ThreadCursor = z.tuple([
+const MESSAGE_PAGE_SIZE = 50;
+const ChatCursor = z.tuple([
   z.iso.datetime({ precision: 6 }).refine((value) => !value.startsWith('0000')),
   Id.refine((id) => !id.includes('\0')),
 ]);
 
-function readThreadCursor(cursor: string): z.infer<typeof ThreadCursor> {
+function readChatCursor(cursor: string): z.infer<typeof ChatCursor> {
   try {
     const bytes = Buffer.from(cursor, 'base64url');
     if (bytes.toString('base64url') === cursor) {
-      const parsed = ThreadCursor.safeParse(
+      const parsed = ChatCursor.safeParse(
         JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
       );
       if (parsed.success) return parsed.data;
@@ -229,7 +231,7 @@ export async function listThreads(
   actor: Actor,
   input: ChatThreadsQuery,
 ): Promise<ChatThreadList> {
-  const cursor = input.cursor === undefined ? undefined : readThreadCursor(input.cursor);
+  const cursor = input.cursor === undefined ? undefined : readChatCursor(input.cursor);
   if (roleIn(actor.ctx, input.workspaceId) === undefined) throw notFound('Workspace');
   if (input.documentId) await readableDocument(db, actor, input.documentId);
   const rows = await db
@@ -283,12 +285,30 @@ export async function listThreads(
   };
 }
 
-async function threadMessages(db: Db, threadId: string) {
+async function threadMessages(
+  db: Db,
+  threadId: string,
+  limit: number,
+  before?: z.infer<typeof ChatCursor>,
+  messageId?: string,
+) {
   return db
-    .select()
+    .select({
+      ...getTableColumns(chatMessage),
+      timestamp: sql<string>`to_char(${chatMessage.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+    })
     .from(chatMessage)
-    .where(eq(chatMessage.threadId, threadId))
-    .orderBy(asc(chatMessage.createdAt), asc(chatMessage.id));
+    .where(
+      and(
+        eq(chatMessage.threadId, threadId),
+        before
+          ? sql`(${chatMessage.createdAt}, ${chatMessage.id}) < (${before[0]}::timestamptz, ${before[1]})`
+          : undefined,
+        messageId === undefined ? undefined : eq(chatMessage.id, messageId),
+      ),
+    )
+    .orderBy(desc(chatMessage.createdAt), desc(chatMessage.id))
+    .limit(limit);
 }
 
 function toUiMessage(
@@ -309,9 +329,24 @@ function toUiMessage(
   };
 }
 
-export async function getThread(db: Db, actor: Actor, id: string): Promise<ChatThreadDetail> {
+export async function getThread(
+  db: Db,
+  actor: Actor,
+  id: string,
+  input: ChatThreadQuery,
+): Promise<ChatThreadDetail> {
   const thread = await ownThread(db, actor, id);
-  const rows = await threadMessages(db, thread.id);
+  const before = input.before === undefined ? undefined : readChatCursor(input.before);
+  const newestFirst = await threadMessages(
+    db,
+    thread.id,
+    input.messageId === undefined ? MESSAGE_PAGE_SIZE + 1 : 1,
+    before,
+    input.messageId,
+  );
+  if (input.messageId !== undefined && newestFirst.length === 0) throw notFound('Message');
+  const rows = newestFirst.slice(0, MESSAGE_PAGE_SIZE).reverse();
+  const oldest = rows[0];
   return {
     thread: summary(thread),
     messages: rows.map((row) => ({
@@ -319,6 +354,10 @@ export async function getThread(db: Db, actor: Actor, id: string): Promise<ChatT
       createdAt: row.createdAt.toISOString(),
     })),
     sources: await resolveSources(db, actor, thread, rows),
+    olderCursor:
+      newestFirst.length > MESSAGE_PAGE_SIZE && oldest
+        ? Buffer.from(JSON.stringify([oldest.timestamp, oldest.id])).toString('base64url')
+        : null,
   };
 }
 
@@ -328,24 +367,83 @@ export async function getThread(db: Db, actor: Actor, id: string): Promise<ChatT
 
 const SOURCE_TEXT_CHARS = 280;
 const MAX_SOURCE_IDS = 500;
-const MAX_CANDIDATE_DOCUMENTS = 50;
 
 const capText = (text: string) => {
   const line = text.replace(/\s+/g, ' ').trim();
   return line.length > SOURCE_TEXT_CHARS ? `${line.slice(0, SOURCE_TEXT_CHARS - 1)}…` : line;
 };
 
-/** `documentId` strings anywhere in stored parts (tool inputs and outputs): where cited blocks can live. */
-function documentIdsIn(value: unknown, out: Set<string>, depth = 0): void {
-  if (depth > 12 || out.size >= MAX_CANDIDATE_DOCUMENTS) return;
+function registerBlockDocuments(
+  value: unknown,
+  out: Map<string, Set<string>>,
+  wanted: ReadonlySet<string>,
+  depth = 0,
+): void {
+  if (depth > 12) return;
   if (Array.isArray(value)) {
-    for (const v of value) documentIdsIn(v, out, depth + 1);
+    for (const item of value) registerBlockDocuments(item, out, wanted, depth + 1);
   } else if (value !== null && typeof value === 'object') {
-    for (const [key, v] of Object.entries(value)) {
-      if (key === 'documentId' && typeof v === 'string' && v.length <= 100) out.add(v);
-      else documentIdsIn(v, out, depth + 1);
+    const { documentId } = value as { documentId?: unknown };
+    if (typeof documentId === 'string' && documentId.length <= 100) {
+      const registry = new CitationRegistry();
+      registry.addFromOutput(value);
+      for (const id of registry.blocks) {
+        if (!wanted.has(id)) continue;
+        const docs = out.get(id) ?? new Set<string>();
+        docs.add(documentId);
+        out.set(id, docs);
+      }
+    } else {
+      for (const item of Object.values(value)) registerBlockDocuments(item, out, wanted, depth + 1);
     }
   }
+}
+
+async function blockDocuments(
+  db: Db,
+  thread: ThreadRow,
+  rows: Awaited<ReturnType<typeof threadMessages>>,
+  wanted: ReadonlySet<string>,
+): Promise<Map<string, Set<string>>> {
+  const oldest = rows[0];
+  const candidates = new Map<string, Set<string>>();
+  if (!oldest || wanted.size === 0) return candidates;
+  // The first answers can cite tool results from the model history before this page.
+  const history = await threadMessages(db, thread.id, CHAT_LIMITS.historyMessages - 1, [
+    oldest.timestamp,
+    oldest.id,
+  ]);
+  const contextRows = [...history.reverse(), ...rows];
+  const toolsByRow = contextRows.map((row) => {
+    const docs = new Map<string, Set<string>>();
+    if (row.role === 'assistant') {
+      for (const part of row.partsJson as UIMessage['parts']) {
+        if (
+          part.type.startsWith('tool-') &&
+          'output' in part &&
+          part.state === 'output-available'
+        ) {
+          registerBlockDocuments(part.output, docs, wanted);
+        }
+      }
+    }
+    return docs;
+  });
+  for (let i = history.length; i < contextRows.length; i++) {
+    const row = contextRows[i]!;
+    if (row.role !== 'assistant') continue;
+    const context = (row.contextJson ?? {}) as StoredContext;
+    for (const { kind, id } of context.citations ?? []) {
+      if (kind !== 'block' || !wanted.has(id)) continue;
+      const docs = candidates.get(id) ?? new Set<string>();
+      if (thread.documentId) docs.add(thread.documentId);
+      for (let j = i; j >= 0 && i - j < CHAT_LIMITS.historyMessages; j--) {
+        for (const documentId of toolsByRow[j]!.get(id) ?? []) docs.add(documentId);
+      }
+      candidates.set(id, docs);
+    }
+  }
+  return candidates;
 }
 
 /** Plain text of every block with an id (TipTap JSON), by id. */
@@ -379,29 +477,27 @@ function blockTexts(doc: unknown): Map<string, string> {
 /**
  * Resolves a thread's citations and proposal targets for display. Everything is re-checked against the
  * reader's access *now*: a segment or block in a note they can no longer read (or that was deleted) is simply
- * absent, and the chip shows as unavailable. Blocks are looked up only in documents the thread itself
- * touched (its note, documents named in tool calls/results, proposal targets), never workspace-wide.
+ * absent, and the chip shows as unavailable. Blocks are looked up in the thread's note or in tool
+ * results that supplied the cited block, never workspace-wide.
  */
 async function resolveSources(
   db: Db,
   actor: Actor,
   thread: ThreadRow,
-  rows: (typeof chatMessage.$inferSelect)[],
+  rows: Awaited<ReturnType<typeof threadMessages>>,
 ): Promise<ChatSources> {
   const segIds = new Set<string>();
   const blockIds = new Set<string>();
   const proposalDocs = new Set<string>();
-  const candidates = new Set<string>(thread.documentId ? [thread.documentId] : []);
   for (const row of rows) {
     if (row.role !== 'assistant') continue;
     const context = (row.contextJson ?? {}) as StoredContext;
     for (const c of context.citations ?? []) (c.kind === 'seg' ? segIds : blockIds).add(c.id);
-    for (const p of context.proposals ?? []) {
-      proposalDocs.add(p.documentId);
-      candidates.add(p.documentId);
-    }
-    documentIdsIn(row.partsJson, candidates);
+    for (const p of context.proposals ?? []) proposalDocs.add(p.documentId);
   }
+  const wantedBlocks = new Set([...blockIds].slice(0, MAX_SOURCE_IDS));
+  const candidates = await blockDocuments(db, thread, rows, wantedBlocks);
+  const blockDocs = [...new Set([...candidates.values()].flatMap((docs) => [...docs]))];
 
   const segments =
     segIds.size === 0
@@ -420,7 +516,7 @@ async function resolveSources(
           .where(inArray(transcriptSegment.id, [...segIds].slice(0, MAX_SOURCE_IDS)));
 
   const wanted = [
-    ...new Set([...segments.map((s) => s.documentId), ...candidates, ...proposalDocs]),
+    ...new Set([...segments.map((s) => s.documentId), ...blockDocs, ...proposalDocs]),
   ];
   // Access fields only: no note bodies are read here (blocks are extracted in SQL below).
   type AccessRow = Pick<
@@ -461,10 +557,10 @@ async function resolveSources(
       text: capText(s.text),
     };
   }
-  const blockDocs = [...candidates].filter((id) => readable.has(id));
-  if (blockIds.size > 0 && blockDocs.length > 0) {
+  const readableBlockDocs = blockDocs.filter((id) => readable.has(id));
+  if (readableBlockDocs.length > 0) {
     // Only the cited blocks come back from Postgres (jsonpath over the body), not whole documents.
-    const ids = JSON.stringify([...blockIds].slice(0, MAX_SOURCE_IDS));
+    const ids = JSON.stringify([...wantedBlocks]);
     const rows = await db
       .select({
         id: document.id,
@@ -473,24 +569,29 @@ async function resolveSources(
         >`jsonb_path_query_array(${document.contentJson}, 'strict $.** ? (@.attrs.id == $ids[*])', jsonb_build_object('ids', ${ids}::jsonb))`,
       })
       .from(document)
-      .where(inArray(document.id, blockDocs));
-    // Candidate order decides which document a (duplicated) block id resolves to.
-    rows.sort((a, b) => blockDocs.indexOf(a.id) - blockDocs.indexOf(b.id));
+      .where(inArray(document.id, readableBlockDocs));
+    const found = new Map<string, Map<string, string>>();
     for (const row of rows) {
-      const doc = readable.get(row.id)!;
       for (const block of row.blocks ?? []) {
         const blockId = (block as { attrs?: { id?: unknown } }).attrs?.id;
-        if (typeof blockId !== 'string' || !blockIds.has(blockId)) continue;
-        const key = `block:${blockId}`;
-        if (citations[key]) continue;
-        citations[key] = {
-          kind: 'block',
-          id: blockId,
-          documentId: doc.id,
-          title: title(doc),
-          text: blockTexts(block).get(blockId) ?? '',
-        };
+        if (typeof blockId !== 'string' || !candidates.get(blockId)?.has(row.id)) continue;
+        const byDocument = found.get(blockId) ?? new Map<string, string>();
+        if (!byDocument.has(row.id)) byDocument.set(row.id, blockTexts(block).get(blockId) ?? '');
+        found.set(blockId, byDocument);
       }
+    }
+    for (const [id, docs] of candidates) {
+      const byDocument = found.get(id);
+      if (!byDocument) continue;
+      const documentId = [...docs].find((doc) => byDocument.has(doc));
+      if (!documentId) continue;
+      citations[`block:${id}`] = {
+        kind: 'block',
+        id,
+        documentId,
+        title: title(readable.get(documentId)!),
+        text: byDocument.get(documentId)!,
+      };
     }
   }
 
@@ -572,7 +673,7 @@ export async function chat(
   await db.update(chatThread).set({ updatedAt: new Date() }).where(eq(chatThread.id, thread.id));
 
   const history = trimHistory(
-    (await threadMessages(db, thread.id)).map((row) => {
+    (await threadMessages(db, thread.id, CHAT_LIMITS.historyMessages)).reverse().map((row) => {
       const { metadata: _metadata, ...message } = toUiMessage(row, thread.id);
       return message as UIMessage;
     }),
@@ -765,6 +866,9 @@ const ListQuery = z.object({
   documentId: Id.optional(),
   cursor: z.string().max(1024).optional(),
 });
+const DetailQuery = z
+  .object({ before: z.string().max(1024).optional(), messageId: Id.optional() })
+  .refine(({ before, messageId }) => before === undefined || messageId === undefined);
 
 export function createChatApi(deps: ApiDeps, chatDeps: ChatDeps) {
   return {
@@ -786,9 +890,11 @@ export function createChatApi(deps: ApiDeps, chatDeps: ChatDeps) {
     },
     /** `/api/chat/threads/[id]` */
     thread: {
-      GET: apiRoute<ThreadParams>(deps, async ({ db, actor, params }) =>
-        getThread(db, actor, params.id),
-      ),
+      GET: apiRoute<ThreadParams>(deps, async ({ db, actor, params, url }) => {
+        const parsed = DetailQuery.safeParse(Object.fromEntries(url.searchParams));
+        if (!parsed.success) throw badRequest('Invalid chat message query.');
+        return getThread(db, actor, params.id, parsed.data);
+      }),
     },
     /** `/api/chat/threads/[id]/proposals/[proposalId]` */
     proposal: {

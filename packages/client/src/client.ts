@@ -60,6 +60,7 @@ import type {
   ChatThreadsQuery,
   ChatThreadList,
   ChatThreadDetail,
+  ChatThreadQuery,
   ProposalDecisionInput,
   ProposalDecisionResult,
 } from '@oat/services/dto/chat';
@@ -361,7 +362,16 @@ export function createOatClient(transport: OatTransport) {
     chat: {
       send: endpoint<Response>('response')('POST', '/api/chat', bodyInput<ChatSendInput>),
       threads: endpoint<ChatThreadList>()('GET', '/api/chat/threads', queryInput<ChatThreadsQuery>),
-      thread: endpoint<ChatThreadDetail>()('GET', '/api/chat/threads/[id]', byId),
+      thread: endpoint<ChatThreadDetail>()(
+        'GET',
+        '/api/chat/threads/[id]',
+        (id: string, options: RequestOptions & ChatThreadQuery = {}) => {
+          const { before, messageId, ...request } = options;
+          const query =
+            before !== undefined ? { before } : messageId !== undefined ? { messageId } : undefined;
+          return { params: { id }, ...(query && { query }), ...request };
+        },
+      ),
       decideProposal: endpoint<ProposalDecisionResult>()(
         'POST',
         '/api/chat/threads/[id]/proposals/[proposalId]',

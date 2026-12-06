@@ -153,12 +153,120 @@ const workspaceScope = () => ({ kind: 'workspace', workspaceId: team });
 const citations = (text: string) =>
   [...text.matchAll(/\[\[(seg|block):([^\]]+)\]\]/g)].map((m) => m[2]!);
 
-async function thread(as: TestUser, id: string) {
-  return call<ChatThreadDetail>(api.thread.GET, 'GET', `/api/chat/threads/${id}`, {
-    as,
-    params: { id },
-  });
+async function thread(as: TestUser, id: string, query: Record<string, string> = {}) {
+  return call<ChatThreadDetail>(
+    api.thread.GET,
+    'GET',
+    `/api/chat/threads/${id}?${new URLSearchParams(query)}`,
+    {
+      as,
+      params: { id },
+    },
+  );
 }
+
+describe('GET /api/chat/threads/:id message pages', () => {
+  it('resolves a boundary citation even when later tool results name many other notes', async () => {
+    const id = newId();
+    await h.db
+      .insert(chatThread)
+      .values({ id, workspaceId: team, userId: alice.id, scope: 'workspace' });
+    const ids = Array.from({ length: 51 }, (_, i) => `page-${id}-${String(i).padStart(2, '0')}`);
+    await h.db.insert(chatMessage).values(
+      ids.map((messageId, index) => ({
+        id: messageId,
+        threadId: id,
+        role: index > 1 && index % 2 === 0 ? ('user' as const) : ('assistant' as const),
+        partsJson:
+          index === 0
+            ? [
+                {
+                  type: 'tool-getDocument',
+                  state: 'output-available',
+                  output: { documentId: standup.id, blockIds: ['b-price'] },
+                },
+              ]
+            : index > 1 && index < 12 && index % 2 === 1
+              ? [
+                  {
+                    type: 'tool-searchMeetings',
+                    state: 'output-available',
+                    output: {
+                      results: Array.from({ length: 10 }, (_, hit) => ({
+                        documentId: `other-note-${index}-${hit}`,
+                        excerpts: [{ cite: `[[block:other-block-${index}-${hit}]]` }],
+                      })),
+                    },
+                  },
+                ]
+              : [{ type: 'text', text: index === 1 ? 'Price [[block:b-price]]' : 'Message' }],
+        contextJson: index === 1 ? { citations: [{ kind: 'block', id: 'b-price' }] } : {},
+        createdAt: new Date(Date.UTC(2025, 11, 5, 0, 0, index)),
+      })),
+    );
+    const latest = await thread(alice, id);
+    expect(latest.status).toBe(200);
+    expect(latest.body.messages.map((message) => message.id)).toEqual(ids.slice(1));
+    expect(latest.body.sources.citations['block:b-price']).toMatchObject({
+      documentId: standup.id,
+    });
+  });
+
+  it('pages at timestamp ties without gaps, even when a newer message is appended', async () => {
+    const id = newId();
+    await h.db
+      .insert(chatThread)
+      .values({ id, workspaceId: team, userId: alice.id, scope: 'workspace' });
+    const ids = Array.from({ length: 51 }, (_, i) => `page-${id}-${String(i).padStart(2, '0')}`);
+    await h.db.insert(chatMessage).values(
+      ids.map((messageId, index) => ({
+        id: messageId,
+        threadId: id,
+        role: 'assistant' as const,
+        partsJson:
+          index === 0
+            ? [
+                {
+                  type: 'tool-getDocument',
+                  state: 'output-available',
+                  output: { documentId: standup.id, blockIds: ['b-price'] },
+                },
+              ]
+            : [{ type: 'text', text: 'Answer' }],
+        contextJson: {
+          citations: [
+            { kind: 'seg', id: segIds.standup[0]! },
+            ...(index === 1 ? [{ kind: 'block', id: 'b-price' }] : []),
+          ],
+        },
+        createdAt: sql`'2025-12-05T12:00:00.123456Z'::timestamptz`,
+      })),
+    );
+    const latest = await thread(alice, id);
+    expect(latest.status).toBe(200);
+    expect(latest.body.messages.map((m) => m.id)).toEqual(ids.slice(1));
+    expect(latest.body.olderCursor).toEqual(expect.any(String));
+    expect(latest.body.sources.citations['block:b-price']).toMatchObject({
+      documentId: standup.id,
+    });
+    await h.db.insert(chatMessage).values({
+      threadId: id,
+      role: 'user',
+      partsJson: [{ type: 'text', text: 'A new question' }],
+    });
+    const before = latest.body.olderCursor!;
+    const older = await thread(alice, id, { before });
+    expect(older.status).toBe(200);
+    expect(older.body.messages.map((m) => m.id)).toEqual(ids.slice(0, 1));
+    expect(older.body.sources.citations[`seg:${segIds.standup[0]}`]).toMatchObject({ kind: 'seg' });
+    expect(older.body.olderCursor).toBeNull();
+    expect((await thread(bob, id, { before })).status).toBe(404);
+    expect((await thread(alice, id, { before: 'invalid' })).status).toBe(400);
+    const single = await thread(alice, id, { messageId: ids[0]! });
+    expect(single.body.messages).toEqual(older.body.messages);
+    expect(single.body.olderCursor).toBeNull();
+  });
+});
 
 /** The answer is saved when the stream ends; wait for it. */
 async function savedThread(as: TestUser, id: string, messages: number) {

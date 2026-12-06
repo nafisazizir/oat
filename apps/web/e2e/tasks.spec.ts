@@ -75,6 +75,33 @@ async function evidence(page: Page, name: string, fullPage = false) {
 const taskRow = (page: Page, text: string) =>
   editor(page).locator('li[data-type="taskItem"]').filter({ hasText: text });
 
+test('native due date follows the app theme rather than the OS', async ({ page }) => {
+  const doc = await apiCreateDocument(page, { title: 'Pilot kickoff' });
+  const path = `/d/${doc.id}`;
+  const task = 'Send the pilot proposal';
+  await page.goto(path);
+  await editor(page).click();
+  await page.keyboard.type(`[] ${task}`);
+  await saved(page);
+
+  for (const [theme, os] of [
+    ['Dark', 'light'],
+    ['Light', 'dark'],
+  ] as const) {
+    await page.emulateMedia({ colorScheme: os });
+    await page.goto('/settings');
+    await page.getByRole('button', { name: /^Theme:/ }).click();
+    await page.getByRole('menuitemradio', { name: theme, exact: true }).click();
+    await expect(page.getByRole('button', { name: `Theme: ${theme}` })).toBeVisible();
+
+    await page.goto(path);
+    await taskRow(page, task).hover();
+    await taskRow(page, task).getByRole('button', { name: 'Set due date' }).click();
+    const input = page.getByTestId('task-due-picker').getByLabel('Due date');
+    await expect(input).toHaveCSS('color-scheme', theme.toLowerCase());
+  }
+});
+
 test('assign + date a task, enhance, find it in My tasks, tick it there → the note is updated', async ({
   page,
 }) => {

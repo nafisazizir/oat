@@ -72,9 +72,13 @@ export type ChatSources = {
 
 export type ChatThreadDetail = {
   thread: ChatThreadSummary;
+  /** One page in chronological order, newest page by default. */
   messages: (ChatUIMessage & { createdAt: string })[];
   sources: ChatSources;
+  olderCursor: string | null;
 };
+
+export type ChatThreadQuery = { before?: string; messageId?: string };
 
 export type ProposalDecisionInput = { decision: 'approve' | 'reject' };
 
