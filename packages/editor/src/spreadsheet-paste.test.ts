@@ -56,6 +56,29 @@ describe('clipboard paste', () => {
     expect(rows()).toEqual(['Keep this.']);
   });
 
+  it.each([
+    ['TSV', ''],
+    ['HTML', table],
+  ])('keeps %s rows separate from text at the cursor', (_format, html) => {
+    editor.commands.insertContent('BeforeAfter');
+    editor.commands.setTextSelection(7);
+    paste(tsv, html);
+
+    expect(rows()).toEqual([
+      'Before',
+      '| Owner | Status |',
+      '| Alex | Done |',
+      '| Sam | Blocked |',
+      'After',
+    ]);
+  });
+
+  it('replaces an empty paragraph with a single spreadsheet row without adding a blank line', () => {
+    paste('Owner\tStatus');
+
+    expect(rows()).toEqual(['| Owner | Status |']);
+  });
+
   it('keeps empty cells and literal delimiters distinguishable', () => {
     paste('\tStatus\t\nSam | Lee\tBlocked\t');
 

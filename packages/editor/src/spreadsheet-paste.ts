@@ -1,5 +1,6 @@
 import { Extension } from '@tiptap/core';
 import { closeHistory } from '@tiptap/pm/history';
+import { Slice } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 
 function formatRow(cells: string[]): string {
@@ -72,14 +73,16 @@ export const SpreadsheetPaste = Extension.create({
     let spreadsheet = false;
     return [
       new Plugin({
-        filterTransaction(tr) {
-          if (tr.getMeta('paste') && spreadsheet) {
-            spreadsheet = false;
-            closeHistory(tr);
-          }
-          return true;
-        },
         props: {
+          handlePaste(view, _event, slice) {
+            if (!spreadsheet) return false;
+            spreadsheet = false;
+            const tr = view.state.tr.replaceSelection(new Slice(slice.content, 0, 0));
+            view.dispatch(
+              closeHistory(tr).setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView(),
+            );
+            return true;
+          },
           transformPastedHTML(html, view) {
             const converted = convertHtmlTables(html, view.dom.ownerDocument);
             spreadsheet = converted !== html;
