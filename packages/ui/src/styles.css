@@ -11,9 +11,14 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  color-scheme: light;
   --font-sans: 'Inter Variable', sans-serif;
   --font-mono: 'Geist Mono Variable', monospace;
   --font-family-serif: 'Newsreader Variable', serif;
+}
+
+.dark {
+  color-scheme: dark;
 }
 
 :root,
