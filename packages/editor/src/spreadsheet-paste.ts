@@ -4,10 +4,16 @@ import {
   isExtensionRulesEnabled,
   type Editor,
   type MarkConfig,
+  type PasteRuleFinder,
 } from '@tiptap/core';
 import { closeHistory } from '@tiptap/pm/history';
 import { Fragment, Slice, type Node } from '@tiptap/pm/model';
-import { Plugin, Selection } from '@tiptap/pm/state';
+import { Plugin, PluginKey, Selection } from '@tiptap/pm/state';
+
+import { generateBlockId } from './blocks.ts';
+
+type FindLinks = Exclude<PasteRuleFinder, RegExp>;
+const spreadsheetRows = new PluginKey('spreadsheetRows');
 
 function escapeCell(text: string): string {
   return text
@@ -75,28 +81,49 @@ function tableRows(table: HTMLTableElement): (HTMLTableCellElement | undefined)[
   });
 }
 
-function appendCell(paragraph: HTMLParagraphElement, cell: HTMLTableCellElement) {
+function appendCell(
+  paragraph: HTMLParagraphElement,
+  cell: HTMLTableCellElement,
+  find: FindLinks | undefined,
+) {
   const document = paragraph.ownerDocument;
-  if (!cell.querySelector('a[href]')) {
-    paragraph.append(escapeCell(cell.textContent ?? ''));
-    return;
-  }
+  const text = cell.textContent ?? '';
+  const links: { from: number; to: number; href: string }[] = [];
+  let offset = 0;
   const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const text = escapeCell(node.textContent ?? '');
+    const size = node.textContent?.length ?? 0;
     const link = node.parentElement?.closest('a[href]');
-    if (link && cell.contains(link)) {
-      const anchor = document.createElement('a');
-      anchor.setAttribute('href', link.getAttribute('href')!);
-      anchor.textContent = text;
-      paragraph.append(anchor);
-    } else {
-      paragraph.append(text);
+    const href = link && cell.contains(link) ? link.getAttribute('href') : null;
+    if (href !== null && size) links.push({ from: offset, to: offset + size, href });
+    offset += size;
+  }
+  for (const match of find?.(text) ?? []) {
+    const from = match.index;
+    const to = from + match.text.length;
+    const href: unknown = match.data?.href;
+    if (typeof href === 'string' && !links.some((link) => from < link.to && to > link.from)) {
+      links.push({ from, to, href });
     }
   }
+  offset = 0;
+  for (const { from, to, href } of links.sort((a, b) => a.from - b.from)) {
+    paragraph.append(escapeCell(text.slice(offset, from)));
+    const anchor = document.createElement('a');
+    anchor.setAttribute('href', href);
+    anchor.textContent = escapeCell(text.slice(from, to));
+    paragraph.append(anchor);
+    offset = to;
+  }
+  paragraph.append(escapeCell(text.slice(offset)));
 }
 
-function convertHtmlTables(html: string, document: Document): string {
+function convertHtmlTables(
+  html: string,
+  document: Document,
+  find: FindLinks | undefined,
+  marker: string,
+): string {
   if (!/<table[\s>]/i.test(html)) return html;
   const template = document.createElement('template');
   template.innerHTML = html;
@@ -113,10 +140,10 @@ function convertHtmlTables(html: string, document: Document): string {
       if (!cells.length) continue;
       const paragraph = document.createElement('p');
       paragraph.style.whiteSpace = 'pre-wrap';
-      paragraph.append('| ');
+      paragraph.append(marker, '| ');
       for (const [column, cell] of cells.entries()) {
         if (column > 0) paragraph.append(' | ');
-        if (cell) appendCell(paragraph, cell);
+        if (cell) appendCell(paragraph, cell, find);
       }
       paragraph.append(' |');
       replacement.append(paragraph);
@@ -127,11 +154,11 @@ function convertHtmlTables(html: string, document: Document): string {
   return template.innerHTML;
 }
 
-function linkifyCells(content: Fragment, editor: Editor): Fragment {
+function getLinkFinder(editor: Editor): FindLinks | undefined {
   const type = editor.schema.marks.link;
   const extension = editor.extensionManager.extensions.find(({ name }) => name === 'link');
   if (!type || !extension || !isExtensionRulesEnabled(extension, editor.options.enablePasteRules)) {
-    return content;
+    return undefined;
   }
   const rules = getExtensionField<MarkConfig['addPasteRules']>(extension, 'addPasteRules', {
     name: extension.name,
@@ -141,44 +168,106 @@ function linkifyCells(content: Fragment, editor: Editor): Fragment {
     type,
   });
   const find = rules?.()?.[0]?.find;
-  if (typeof find !== 'function') return content;
+  return typeof find === 'function' ? find : undefined;
+}
 
-  const map = (fragment: Fragment): Fragment => {
-    const nodes: Node[] = [];
-    fragment.forEach((node) => {
-      if (!node.isText || !node.text || type.isInSet(node.marks)) {
-        nodes.push(node.content.size && !node.type.spec.code ? node.copy(map(node.content)) : node);
-        return;
-      }
-      let offset = 0;
-      for (const match of find(node.text) ?? []) {
+function mapBlocks(fragment: Fragment, visit: (node: Node) => Node): Fragment {
+  const nodes: Node[] = [];
+  fragment.forEach((node) =>
+    nodes.push(
+      node.isTextblock || node.isLeaf ? visit(node) : node.copy(mapBlocks(node.content, visit)),
+    ),
+  );
+  return Fragment.fromArray(nodes);
+}
+
+function linkifyTsv(content: Fragment, rows: string[][], editor: Editor): Fragment {
+  const find = getLinkFinder(editor);
+  const type = editor.schema.marks.link;
+  if (!find || !type) return content;
+  let row = 0;
+  return mapBlocks(content, (node) => {
+    const cells = rows[row++];
+    if (!cells || !node.isTextblock || !node.type.allowsMarkType(type)) return node;
+    let position = 2;
+    let copiedThrough = 0;
+    let linked = Fragment.empty;
+    for (const cell of cells) {
+      const text = escapeCell(cell);
+      for (const match of find(text) ?? []) {
         const href: unknown = match.data?.href;
-        if (typeof href !== 'string' || match.index < offset || !match.text.length) continue;
-        if (match.index > offset) nodes.push(node.cut(offset, match.index));
-        offset = match.index + match.text.length;
-        nodes.push(node.cut(match.index, offset).mark(type.create({ href }).addToSet(node.marks)));
+        if (typeof href !== 'string') continue;
+        const from = position + match.index;
+        const to = from + match.text.length;
+        linked = linked.append(node.content.cut(copiedThrough, from));
+        linked = linked.append(
+          Fragment.from(
+            editor.schema.text(
+              match.text,
+              type.create({ href }).addToSet(node.firstChild?.marks ?? []),
+            ),
+          ),
+        );
+        copiedThrough = to;
       }
-      if (offset < node.text.length) nodes.push(node.cut(offset));
-    });
-    return Fragment.fromArray(nodes);
-  };
-
-  return map(content);
+      position += text.length + 3;
+    }
+    return copiedThrough ? node.copy(linked.append(node.content.cut(copiedThrough))) : node;
+  });
 }
 
 export const SpreadsheetPaste = Extension.create({
   name: 'spreadsheetPaste',
+  priority: 1,
   addProseMirrorPlugins() {
     const { editor } = this;
-    let spreadsheet = false;
+    let marker: string | undefined;
+    let tsv: string[][] | undefined;
+    const generated = new WeakSet<Node>();
     return [
       new Plugin({
+        key: spreadsheetRows,
+        appendTransaction(transactions, _oldState, state) {
+          const rows = transactions[0]?.getMeta(spreadsheetRows) as
+            Map<string, Fragment> | undefined;
+          if (!rows) return;
+          const replacements: { pos: number; size: number; content: Fragment }[] = [];
+          state.doc.descendants((node, pos) => {
+            if (!node.isTextblock) return;
+            const content = rows.get(node.textContent);
+            if (content) replacements.push({ pos: pos + 1, size: node.content.size, content });
+            return false;
+          });
+          const tr = state.tr;
+          for (const { pos, size, content } of replacements.reverse()) {
+            tr.replaceWith(pos, pos + size, content);
+          }
+          return tr.docChanged ? tr : undefined;
+        },
         props: {
           handlePaste(view, _event, slice) {
-            if (!spreadsheet) return false;
-            spreadsheet = false;
             if (!slice.content.size) return false;
-            const content = linkifyCells(slice.content, editor);
+            const rows = new Map<string, Fragment>();
+            let content = slice.content;
+            if (tsv) {
+              content = linkifyTsv(content, tsv, editor);
+              tsv = undefined;
+            } else {
+              let allRows = true;
+              content.forEach((node) => {
+                if (!generated.has(node)) allRows = false;
+              });
+              if (!allRows) {
+                // Let native paste rules see the surrounding prose, but not the converted rows.
+                content = mapBlocks(content, (node) => {
+                  if (!generated.has(node)) return node;
+                  const token = `oatrow${generateBlockId()}`;
+                  rows.set(token, node.content);
+                  return node.copy(Fragment.from(editor.schema.text(token)));
+                });
+                if (!rows.size) return false;
+              }
+            }
             const tr = view.state.tr;
             const { empty, $from } = tr.selection;
             const size = $from.parent.content.size;
@@ -195,20 +284,38 @@ export const SpreadsheetPaste = Extension.create({
               }
             }
             if (!tr.docChanged) tr.replaceSelection(new Slice(content, 0, 0));
+            if (rows.size) tr.setMeta('uiEvent', 'paste').setMeta(spreadsheetRows, rows);
             view.dispatch(closeHistory(tr).setMeta('paste', true).scrollIntoView());
             return true;
           },
           transformPastedHTML(html, view) {
-            const converted = convertHtmlTables(html, view.dom.ownerDocument);
-            spreadsheet = converted !== html;
+            tsv = undefined;
+            if (!/<table[\s>]/i.test(html)) return html;
+            const token = `oattable${generateBlockId()}`;
+            const converted = convertHtmlTables(
+              html,
+              view.dom.ownerDocument,
+              getLinkFinder(editor),
+              token,
+            );
+            marker = converted !== html ? token : undefined;
             return converted;
           },
           transformPastedText(text, _plain, view) {
-            const rows = view.state.selection.$from.parent.type.spec.code
-              ? undefined
-              : parseTsv(text);
-            spreadsheet = rows !== undefined;
-            return rows?.map(formatRow).join('\n') ?? text;
+            tsv = view.state.selection.$from.parent.type.spec.code ? undefined : parseTsv(text);
+            return tsv?.map(formatRow).join('\n') ?? text;
+          },
+          transformPasted(slice) {
+            const token = marker;
+            marker = undefined;
+            if (!token) return slice;
+            const content = mapBlocks(slice.content, (node) => {
+              if (!node.firstChild?.text?.startsWith(token)) return node;
+              const row = node.copy(node.content.cut(token.length));
+              generated.add(row);
+              return row;
+            });
+            return new Slice(content, slice.openStart, slice.openEnd);
           },
         },
       }),

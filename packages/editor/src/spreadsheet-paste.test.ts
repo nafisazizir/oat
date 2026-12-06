@@ -201,4 +201,31 @@ describe('clipboard paste', () => {
 
     expect(editor.getHTML()).toContain('<strong>Bold</strong> and <em>italic</em>');
   });
+
+  it('links the full cell URL without changing how surrounding rich text is pasted', () => {
+    const prose = '<p>See https://example.org<strong>/guide</strong>.</p>';
+    paste('', prose);
+    const ordinary = editor.view.dom.querySelector('p')?.innerHTML;
+    editor.commands.clearContent();
+
+    paste(
+      '',
+      prose +
+        '<table><tr><td><a href="https://example.org/spec">Read</a> or ' +
+        'https://example.org<b>/details</b></td></tr></table>',
+    );
+
+    const paragraphs = editor.view.dom.querySelectorAll('p');
+    expect(paragraphs[0]?.innerHTML).toBe(ordinary);
+    const links = Array.from(paragraphs[1]?.querySelectorAll('a') ?? [], (link) => [
+      link.textContent,
+      link.getAttribute('href'),
+    ]);
+    expect(links).toEqual([
+      ['Read', 'https://example.org/spec'],
+      ['https://example.org/details', 'https://example.org/details'],
+    ]);
+    expect(editor.commands.undo()).toBe(true);
+    expect(editor.state.doc.textContent).toBe('');
+  });
 });
