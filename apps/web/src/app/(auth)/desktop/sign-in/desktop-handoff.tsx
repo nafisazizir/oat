@@ -22,7 +22,7 @@ import { signInPath } from '@/lib/redirect';
 import { useHydrated } from '@/lib/use-hydrated';
 
 type State =
-  | { step: 'ready'; pending: boolean; error: string | null }
+  | { step: 'ready'; pending: 'continue' | 'switch' | null; error: string | null }
   | { step: 'opened'; url: string; copied: boolean };
 
 /** Shown in every build: the page can be reached from a link someone else crafted (1.8 review). */
@@ -51,12 +51,12 @@ export function DesktopHandoff({
   devFallback: boolean;
 }) {
   const router = useRouter();
-  const [ui, setUi] = useState<State>({ step: 'ready', pending: false, error: null });
+  const [ui, setUi] = useState<State>({ step: 'ready', pending: null, error: null });
   // Until hydrated, a click would do nothing (see useHydrated).
   const hydrated = useHydrated();
 
   async function continueToApp() {
-    setUi({ step: 'ready', pending: true, error: null });
+    setUi({ step: 'ready', pending: 'continue', error: null });
     const result = await authClient
       .$fetch<{ redirectUrl: string }>(DESKTOP_CODE_ENDPOINT, {
         method: 'POST',
@@ -66,7 +66,7 @@ export function DesktopHandoff({
     if (!result) {
       setUi({
         step: 'ready',
-        pending: false,
+        pending: null,
         error: 'Couldn’t reach Oat. Check your connection and try again.',
       });
       return;
@@ -75,7 +75,7 @@ export function DesktopHandoff({
     if (error || !data) {
       setUi({
         step: 'ready',
-        pending: false,
+        pending: null,
         error:
           error?.status === 401
             ? 'Your session ended. Reload this page to sign in again.'
@@ -87,8 +87,15 @@ export function DesktopHandoff({
     window.location.href = data.redirectUrl;
   }
 
+  /** Signs out, then signs in again coming back here. Still signed in, the sign-in page would bounce back. */
   async function switchAccount() {
-    await authClient.signOut();
+    setUi({ step: 'ready', pending: 'switch', error: null });
+    const result = await authClient.signOut().catch(() => null);
+    if (!result || result.error) {
+      setUi({ step: 'ready', pending: null, error: 'Couldn’t sign out. Try again.' });
+      return;
+    }
+    // Stays pending until the sign-in page replaces this one.
     router.replace(signInPath(returnTo) as Route);
   }
 
@@ -159,10 +166,10 @@ export function DesktopHandoff({
           size="lg"
           className="w-full"
           type="button"
-          disabled={!hydrated || ui.pending}
+          disabled={!hydrated || ui.pending !== null}
           onClick={continueToApp}
         >
-          {ui.pending ? (
+          {ui.pending === 'continue' ? (
             <Spinner data-icon="inline-start" />
           ) : (
             <IconDeviceDesktop data-icon="inline-start" />
@@ -174,9 +181,10 @@ export function DesktopHandoff({
           size="lg"
           className="w-full"
           type="button"
-          disabled={!hydrated || ui.pending}
+          disabled={!hydrated || ui.pending !== null}
           onClick={switchAccount}
         >
+          {ui.pending === 'switch' && <Spinner data-icon="inline-start" />}
           Use a different account
         </Button>
       </div>

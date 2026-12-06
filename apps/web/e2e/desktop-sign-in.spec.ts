@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
-import { SIGNED_OUT } from './auth-helpers';
+import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
 import { expect, test } from './fixtures';
 
 /** What the desktop app puts in the URL: 43-char base64url `state` and PKCE `challenge`. */
@@ -80,5 +80,37 @@ test.describe('desktop sign-in page (1.8)', () => {
     expect(bad.status()).toBe(400);
     expect(bad.headers()['set-auth-token']).toBeUndefined();
     await anon.dispose();
+  });
+
+  test('"Use a different account" stays on this account’s page when sign-out fails', async ({
+    browser,
+    baseURL,
+  }) => {
+    // Its own user: signing out must not end the shared signed-in session other specs use.
+    const context = await browser.newContext({ storageState: SIGNED_OUT });
+    const page = await context.newPage();
+    const email = uniqueAddress('desktop-switch');
+    const path = desktopPath();
+    await page.goto(path);
+    await signInWithMagicLink(page, email, baseURL!);
+    await expect(page.getByTestId('desktop-email')).toHaveText(email);
+
+    const openApp = page.getByRole('button', { name: 'Continue to the app' });
+    const switchAccount = page.getByRole('button', { name: 'Use a different account' });
+    await page.route('**/api/auth/sign-out', (route) => route.fulfill({ status: 503 }));
+    const failed = page.waitForResponse((r) => r.url().endsWith('/api/auth/sign-out'));
+    await switchAccount.click();
+    expect((await failed).status()).toBe(503);
+    await expect(page.getByRole('status')).toHaveText('Couldn’t sign out. Try again.');
+    await expect(page).toHaveURL(path);
+    await expect(page.getByTestId('desktop-email')).toHaveText(email);
+    await expect(openApp).toBeEnabled();
+    await expect(switchAccount).toBeEnabled();
+
+    await page.unroute('**/api/auth/sign-out');
+    await switchAccount.click();
+    await expect(page).toHaveURL(`/sign-in?next=${encodeURIComponent(path)}`);
+    await expect(page.getByRole('textbox', { name: 'Work email' })).toBeVisible();
+    await context.close();
   });
 });
