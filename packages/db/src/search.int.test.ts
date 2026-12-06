@@ -381,15 +381,63 @@ describe('ranking and matching', () => {
     expect(await titles(as(ids.alice), 'ua')).toEqual([]);
   });
 
-  it('pages with limit/offset and reports hasMore', async () => {
+  it('pages after the last hit and reports the next page', async () => {
     const first = await searchDocuments(db, as(ids.alice), 'okapi', { limit: 2 });
     expect(first.items).toHaveLength(2);
-    expect(first.hasMore).toBe(true);
-    const rest = await searchDocuments(db, as(ids.alice), 'okapi', { limit: 2, offset: 2 });
+    expect(first.next).not.toBeNull();
+    const rest = await searchDocuments(db, as(ids.alice), 'okapi', {
+      limit: 2,
+      after: first.next!,
+    });
     expect(rest.items).toHaveLength(2);
-    expect(rest.hasMore).toBe(false);
+    expect(rest.next).toBeNull();
     const seen = [...first.items, ...rest.items].map((h) => h.id);
     expect(new Set(seen).size).toBe(4);
+  });
+
+  it('the next page skips nothing when an earlier hit is trashed, even among exact ties', async () => {
+    const at = new Date('2026-11-02T10:00:00.123456Z'); // same rank and time: ordered by id alone
+    for (let i = 0; i < 5; i++) {
+      await addDoc(`Ibis tie ${i}`, {
+        workspaceId: ids.aliceOwn,
+        ownerId: ids.alice,
+        updatedAt: at,
+      });
+    }
+    const all = (await searchDocuments(db, as(ids.alice), 'ibis', { limit: 10 })).items;
+    expect(all).toHaveLength(5);
+    expect(new Set(all.map((h) => h.rank)).size).toBe(1);
+
+    const first = await searchDocuments(db, as(ids.alice), 'ibis', { limit: 2 });
+    expect(first.items.map((h) => h.id)).toEqual(all.slice(0, 2).map((h) => h.id));
+    await db.update(s.document).set({ deletedAt: new Date() }).where(eq(s.document.id, all[0]!.id));
+    const next = await searchDocuments(db, as(ids.alice), 'ibis', { limit: 2, after: first.next! });
+    expect(next.items.map((h) => h.id)).toEqual(all.slice(2, 4).map((h) => h.id));
+  });
+
+  it('segment pages skip nothing when an earlier meeting is trashed', async () => {
+    const own = { workspaceId: ids.aliceOwn, ownerId: ids.alice };
+    const newer = await addMeeting('Egret sync', { ...own, updatedAt: new Date('2026-11-03') }, [
+      'egret call',
+    ]);
+    await addMeeting('Egret review', { ...own, updatedAt: new Date('2026-11-01') }, [
+      'egret call',
+      'egret call',
+      'egret call',
+    ]);
+    const all = (await searchSegments(db, as(ids.alice), 'egret', { limit: 10 })).items;
+    expect(all.map((h) => [h.document.title, h.startMs])).toEqual([
+      ['Egret sync', 0],
+      ['Egret review', 0],
+      ['Egret review', 5000],
+      ['Egret review', 10000],
+    ]);
+
+    const first = await searchSegments(db, as(ids.alice), 'egret', { limit: 2 });
+    await db.update(s.document).set({ deletedAt: new Date() }).where(eq(s.document.id, newer));
+    const next = await searchSegments(db, as(ids.alice), 'egret', { limit: 2, after: first.next! });
+    expect(next.items.map((h) => h.id)).toEqual(all.slice(2, 4).map((h) => h.id));
+    expect(next.next).toBeNull();
   });
 
   it('returns nothing (and never errors) for empty, punctuation-only or stopword queries', async () => {

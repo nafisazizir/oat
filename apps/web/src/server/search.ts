@@ -3,6 +3,7 @@ import 'server-only';
 import { canReadDocument } from '@oat/core';
 import {
   type Db,
+  type DocumentSearchAfter,
   MAX_SEARCH_LIMIT,
   searchDocuments,
   type SearchScope,
@@ -16,6 +17,7 @@ import {
   MAX_SEARCH_OFFSET,
   MAX_SEARCH_QUERY_LENGTH,
   type NoteHit,
+  type SearchCursor,
   SEARCH_TYPES,
   SEARCH_QUERY_TOO_LONG_MESSAGE,
   type SearchResponse,
@@ -35,7 +37,8 @@ import { requireMember } from './folders';
  * before it leaves the server. Snippets are safe HTML (only `<mark>`).
  *
  *   GET /api/search?q=…[&type=all|notes|transcripts][&workspaceId=…][&limit=1..50][&cursor=…]
- *     → SearchResponse. `type=all` (default) returns both sections (no cursor); `cursor` pages one type.
+ *     → SearchResponse. `type=all` (default) returns both sections (no cursor); `cursor` pages one type,
+ *     continuing after the previous page's last hit (so hits trashed or shared away meanwhile shift nothing).
  *     Without `workspaceId` it searches every workspace the user belongs to; with one, only that one
  *     (404 if the user isn't a member). An empty `q` returns empty sections.
  */
@@ -45,19 +48,31 @@ export type SearchInput = {
   type: SearchType;
   workspaceId?: string;
   limit: number;
-  offset: number;
+  cursor?: SearchCursor;
 };
 
-function section<T>(items: T[], hasMore: boolean, input: SearchInput): SearchSection<T> {
+function section<T>(
+  items: T[],
+  next: (DocumentSearchAfter & { startMs?: number }) | null,
+  input: SearchInput,
+): SearchSection<T> {
+  const served = (input.cursor?.served ?? 0) + input.limit;
   return {
     items,
     // No cursor past the offset cap (it would only be refused with a 400).
     nextCursor:
-      hasMore && input.offset + input.limit <= MAX_SEARCH_OFFSET
-        ? encodeSearchCursor(input.offset + input.limit)
+      next && served <= MAX_SEARCH_OFFSET
+        ? encodeSearchCursor({ ...next, served, asOf: next.asOf.getTime() })
         : null,
   };
 }
+
+const afterOf = ({ asOf, rank, updatedAt, id }: SearchCursor): DocumentSearchAfter => ({
+  asOf: new Date(asOf),
+  rank,
+  updatedAt,
+  id,
+});
 
 const scopeOf = (actor: Actor, input: SearchInput): SearchScope =>
   input.workspaceId
@@ -65,9 +80,10 @@ const scopeOf = (actor: Actor, input: SearchInput): SearchScope =>
     : { userId: actor.userId };
 
 async function noteSection(db: Db, actor: Actor, input: SearchInput) {
-  const { items, hasMore } = await searchDocuments(db, scopeOf(actor, input), input.q, {
+  const { cursor } = input;
+  const { items, next } = await searchDocuments(db, scopeOf(actor, input), input.q, {
     limit: input.limit,
-    offset: input.offset,
+    ...(cursor && { after: afterOf(cursor) }),
   });
   const hits: NoteHit[] = items
     .filter((hit) => canReadDocument(actor.ctx, hit))
@@ -81,13 +97,16 @@ async function noteSection(db: Db, actor: Actor, input: SearchInput) {
       titleHtml: hit.titleHtml,
       snippetHtml: hit.snippetHtml,
     }));
-  return section(hits, hasMore, input);
+  return section(hits, next, input);
 }
 
 async function transcriptSection(db: Db, actor: Actor, input: SearchInput) {
-  const { items, hasMore } = await searchSegments(db, scopeOf(actor, input), input.q, {
+  const { cursor } = input;
+  const { items, next } = await searchSegments(db, scopeOf(actor, input), input.q, {
     limit: input.limit,
-    offset: input.offset,
+    ...(cursor?.startMs !== undefined && {
+      after: { ...afterOf(cursor), startMs: cursor.startMs },
+    }),
   });
   const hits: TranscriptHit[] = items
     .filter((hit) => canReadDocument(actor.ctx, hit.document))
@@ -102,7 +121,7 @@ async function transcriptSection(db: Db, actor: Actor, input: SearchInput) {
       updatedAt: hit.document.updatedAt.toISOString(),
       snippetHtml: hit.snippetHtml,
     }));
-  return section(hits, hasMore, input);
+  return section(hits, next, input);
 }
 
 /** Notes and/or transcript hits the actor can read, best first. */
@@ -120,7 +139,7 @@ const Query = z.object({
   type: z.enum(SEARCH_TYPES).default('all'),
   workspaceId: z.string().min(1).max(100).optional(),
   limit: z.coerce.number().int().min(1).max(MAX_SEARCH_LIMIT).default(10),
-  cursor: z.string().max(20).optional(),
+  cursor: z.string().max(1000).optional(),
 });
 
 /** Parses `/api/search` query parameters (400 on bad input). */
@@ -136,14 +155,21 @@ export function parseSearchParams(url: URL): SearchInput {
     throw badRequest(`${issue.path.join('.') || 'query'}: ${issue.message}`);
   }
   const { q, type, workspaceId, limit, cursor } = parsed.data;
-  let offset = 0;
+  let decoded: SearchCursor | undefined;
   if (cursor !== undefined) {
     if (type === 'all') throw badRequest('cursor: page one type at a time (notes or transcripts).');
-    const decoded = decodeSearchCursor(cursor);
-    if (decoded === null) throw badRequest('cursor: invalid.');
-    offset = decoded;
+    decoded = decodeSearchCursor(cursor) ?? undefined;
+    if (!decoded || (type === 'transcripts') !== (decoded.startMs !== undefined)) {
+      throw badRequest('cursor: invalid.');
+    }
   }
-  return { q: q.trim(), type, limit, offset, ...(workspaceId ? { workspaceId } : {}) };
+  return {
+    q: q.trim(),
+    type,
+    limit,
+    ...(decoded && { cursor: decoded }),
+    ...(workspaceId ? { workspaceId } : {}),
+  };
 }
 
 /** Route handlers for `/api/search` (session auth, cookie or bearer). */

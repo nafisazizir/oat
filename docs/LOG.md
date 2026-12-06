@@ -547,3 +547,7 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-06 · [Shift+Tab dismissal](tasks/3.1-editor.md#follow-up-shifttab-dismissal) · Keyboard-only
   Chromium tests reproduced block and mention insertion; the shared popup now dismisses without
   accepting the option or changing the note.
+- 2026-12-07 · [Stable search pages](tasks/3.6-search.md#follow-up-stable-load-more-pages) · Load more
+  continues after the previous page's last hit instead of an offset, so trashing a result on screen
+  no longer skips the next matching note or transcript line.
+
