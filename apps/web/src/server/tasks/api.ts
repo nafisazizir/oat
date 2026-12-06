@@ -3,7 +3,7 @@
  * CSRF check, session → actor, JSON errors). Built from injected deps so the int tests run these exact handlers.
  *
  *   GET   /api/tasks?view=assigned|created|all&status=open|done|all&due=any|overdue|soon&today=YYYY-MM-DD
- *         [&workspaceId=…]                          → TaskListResponse (items the user can read)
+ *         [&workspaceId=…][&cursor=…]               → TaskListResponse (items the user can read)
  *   PATCH /api/tasks/:id { done, baseVersion }      → tick/untick in the note (409 stale_version, 403, 404)
  *   GET   /api/tasks/assignees?documentId=…[&q=…]   → people a task in that note can be assigned to
  */
@@ -24,6 +24,7 @@ const ListQuery = z.object({
   due: z.enum(TASK_DUE_FILTERS).default('any'),
   today: Day.optional(),
   workspaceId: Id.optional(),
+  cursor: z.string().min(1).max(1024).optional(),
 });
 
 const AssigneesQuery = z.object({
@@ -53,7 +54,14 @@ export function createTasksApi(deps: ApiDeps) {
     /** `/api/tasks` */
     tasks: {
       GET: apiRoute(deps, async ({ db, actor, url }) => {
-        const query = parseQuery(ListQuery, url, ['view', 'status', 'due', 'today', 'workspaceId']);
+        const query = parseQuery(ListQuery, url, [
+          'view',
+          'status',
+          'due',
+          'today',
+          'workspaceId',
+          'cursor',
+        ]);
         return listTasks(db, actor, { ...query, today: query.today ?? utcToday() });
       }),
     },

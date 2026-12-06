@@ -134,6 +134,83 @@ test('note task metadata wraps without squeezing the task text', async ({ page }
   }
 });
 
+test('My tasks can load the tail of a 505-task checklist', async ({ page }) => {
+  const note = await apiCreateDocument(page, { title: 'Launch checklist' });
+  const labels = Array.from({ length: 505 }, (_, i) => `Launch work item ${i + 1}`);
+  const updated = await apiUpdateDocument(page, note.id, {
+    baseVersion: note.version,
+    contentJson: {
+      type: 'doc',
+      content: [
+        {
+          type: 'taskList',
+          content: labels.map((text) => ({
+            type: 'taskItem',
+            attrs: { checked: false, due: '2026-01-05' },
+            content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+          })),
+        },
+      ],
+    },
+  });
+  expect(updated.status(), await updated.text()).toBe(200);
+  const port = new URL(page.url()).port || '80';
+  const db = createDb(readFileSync(databaseUrlFile(port), 'utf8').trim(), { max: 1 });
+  try {
+    await syncActionItems(db, note.id);
+  } finally {
+    await db.$client.end();
+  }
+
+  await page.goto('/tasks?view=created');
+  const rows = page.getByTestId('task-row');
+  const tail = page.getByRole('link', { name: labels.at(-1)!, exact: true });
+  const more = page.getByRole('button', { name: 'Load more tasks' });
+  await expect(rows).toHaveCount(500);
+  await expect(tail).toHaveCount(0);
+
+  const screenshotPrefix = process.env.E2E_TASKS_PAGING_SCREENSHOT_PREFIX;
+  async function capture(phase: string) {
+    if (!screenshotPrefix) return;
+    await page.evaluate(() => document.fonts.ready);
+    await rows.last().evaluate((row) => {
+      row.scrollIntoView({ block: 'end' });
+      for (let node = row.parentElement; node; node = node.parentElement) {
+        if (/auto|scroll/.test(getComputedStyle(node).overflowY))
+          node.scrollTop = node.scrollHeight;
+      }
+      window.scrollTo(0, document.documentElement.scrollHeight);
+    });
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      if (colorScheme === 'dark') await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+      else await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+      await page.screenshot({
+        path: `${screenshotPrefix}-${phase}-${colorScheme}.png`,
+        animations: 'disabled',
+        style: 'nextjs-portal { display: none !important; }',
+      });
+    }
+  }
+  await capture('first-page');
+  await expect(more).toBeVisible();
+  const [continuation] = await Promise.all([
+    page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/tasks' && url.searchParams.has('cursor');
+    }),
+    more.click(),
+  ]);
+  expect(continuation.status()).toBe(200);
+  await expect(rows).toHaveCount(505);
+  await expect(page.getByTestId('task-group')).toHaveCount(1);
+  await expect(tail).toBeVisible();
+  await expect(more).toHaveCount(0);
+  await capture('last-page');
+  await tail.click();
+  await expect(page).toHaveURL(new RegExp(`/d/${note.id}\\?block=`));
+});
+
 test('native due date follows the app theme rather than the OS', async ({ page }) => {
   const doc = await apiCreateDocument(page, { title: 'Pilot kickoff' });
   const path = `/d/${doc.id}`;
