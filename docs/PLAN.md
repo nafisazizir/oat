@@ -3,6 +3,9 @@
 - [ ] Ninth scout finding 2: preserve rows and cells when pasting spreadsheet data.
   [task](tasks/spreadsheet-paste.md)
 
+- [ ] Eighth scout finding 8: show when post-meeting status is unavailable.
+  [task](tasks/pipeline-status-unavailable.md)
+
 - [ ] Eighth scout finding 2: copy the full transcript. [task](tasks/full-transcript-copy.md)
 
 - [ ] Seventh scout finding 9: skip the desktop sidebar dataset reload after an empty sync.
@@ -20,6 +23,8 @@
 
 - [ ] Third scout finding 6: retry opening a saved chat in place after a load failure.
   [task](tasks/saved-chat-retry.md)
+
+- [ ] Recover web recording after losing its tab. [task](tasks/stale-live-recording.md)
 
 - [ ] Second scout finding 10: show the result of copying a transcript.
   [task](tasks/copy-transcript-feedback.md)
@@ -141,6 +146,7 @@ Exit: start recording in the desktop app → live two-source transcript appears 
 ## M3 — Notes & editor
 Exit: create/edit pages and meeting notes on desktop and web; content syncs; Markdown export works.
 - [x] 3.1 `packages/editor`: TipTap setup, block set from SPEC §4, slash menu, Markdown shortcuts · deps: 1.3
+  - Follow-up: [dismiss suggestions with Shift+Tab without inserting](tasks/3.1-editor.md#follow-up-shifttab-dismissal).
 - [x] 3.2 JSON ↔ Markdown conversion with round-trip tests · deps: 3.1
 - [x] 3.3 Documents CRUD API + folders + sidebar tree · deps: 1.7, 3.1
   - Follow-up: [failed-save draft recovery across tabs, conflict review, and web navigation](tasks/3.3-documents.md#follow-up-failed-save-drafts).

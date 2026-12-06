@@ -1,10 +1,12 @@
 'use client';
 
+import type { PluginKey } from '@tiptap/pm/state';
 import { ReactRenderer } from '@tiptap/react';
-import type {
-  SuggestionKeyDownProps,
-  SuggestionOptions,
-  SuggestionProps,
+import {
+  exitSuggestion,
+  type SuggestionKeyDownProps,
+  type SuggestionOptions,
+  type SuggestionProps,
 } from '@tiptap/suggestion';
 import {
   type ComponentType,
@@ -33,6 +35,7 @@ export type SuggestionMenuProps<I> = SuggestionProps<I, I> & { ref?: Ref<Suggest
  */
 export function createSuggestionPopup<I>(
   Component: ComponentType<SuggestionMenuProps<I>>,
+  pluginKey: PluginKey,
 ): NonNullable<SuggestionOptions<I, I>['render']> {
   return () => {
     let renderer: ReactRenderer<SuggestionMenuHandle, SuggestionMenuProps<I>> | undefined;
@@ -47,8 +50,12 @@ export function createSuggestionPopup<I>(
         unmount = props.mount(renderer.element);
       },
       onUpdate: (props) => renderer?.updateProps(props),
-      onKeyDown: ({ event }: SuggestionKeyDownProps) => {
+      onKeyDown: ({ event, view }: SuggestionKeyDownProps) => {
         if (event.key === 'Escape') return true;
+        if (event.key === 'Tab' && event.shiftKey) {
+          exitSuggestion(view, pluginKey);
+          return true;
+        }
         return renderer?.ref?.onKeyDown(event) ?? false;
       },
       onExit: () => {
