@@ -104,21 +104,23 @@ function TaskItemView({ node, editor, getPos }: ReactNodeViewProps) {
           }}
         />
       </label>
-      <NodeViewContent className="oat-task-content" />
-      {(hasMeta || editable) && (
-        <span contentEditable={false} className="oat-task-meta" data-testid="task-meta">
-          {editable ? (
-            <OwnerPicker editor={editor} owner={owner} onChange={setOwner} />
-          ) : (
-            owner && <OwnerChip owner={owner} />
-          )}
-          {editable ? (
-            <DuePicker due={due} state={state} today={today} onChange={setDue} />
-          ) : (
-            due && <DueChip due={due} state={state} today={today} />
-          )}
-        </span>
-      )}
+      <div className="oat-task-body">
+        <NodeViewContent className="oat-task-content" />
+        {(hasMeta || editable) && (
+          <span contentEditable={false} className="oat-task-meta" data-testid="task-meta">
+            {editable ? (
+              <OwnerPicker editor={editor} owner={owner} onChange={setOwner} />
+            ) : (
+              owner && <OwnerChip owner={owner} />
+            )}
+            {editable ? (
+              <DuePicker due={due} state={state} today={today} onChange={setDue} />
+            ) : (
+              due && <DueChip due={due} state={state} today={today} />
+            )}
+          </span>
+        )}
+      </div>
     </NodeViewWrapper>
   );
 }

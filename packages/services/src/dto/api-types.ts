@@ -215,6 +215,11 @@ export type NotionTargetOption = {
   url: string | null;
 };
 
+export type NotionTargetsPage = {
+  options: NotionTargetOption[];
+  nextCursor: string | null;
+};
+
 /** The signed-in user's Notion connection for one Oat workspace. Tokens never leave the server. */
 export type NotionConnectionInfo = {
   workspaceId: string;

@@ -4,7 +4,7 @@ import { localDay } from '@oat/editor/task-dates';
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FeatureUiProvider, type FeatureUiAdapter, type LinkComponent } from './provider';
 import type { TaskItemDto } from './task-helpers';
 import { useTaskAssignees, useTasks } from './tasks-client';
@@ -276,6 +276,61 @@ describe('TasksView', () => {
     expect(task.className).toBe(rowContent);
     expect(task.closest('section')?.className).toBe(section);
     expect(screen.getByRole('tablist').parentElement?.className).toBe(toolbar);
+  });
+});
+
+describe('TasksView across local midnight', () => {
+  afterEach(() => vi.useRealTimers());
+
+  // A task due Dec 5, served the way `/api/tasks` filters it: `overdue` means due before the query's day.
+  const dueDec5 = { ...item(), due: '2026-12-05' };
+  const tasksApi = async (request: OatRequest) =>
+    json({
+      items:
+        request.query?.due === 'overdue' && !(dueDec5.due < String(request.query.today))
+          ? []
+          : [dueDec5],
+      truncated: false,
+    });
+  const lastToday = (env: ReturnType<typeof setup>) =>
+    env.transport.mock.lastCall?.[0].query?.today;
+
+  it('moves to the new day at local midnight: due label, query and Overdue filter', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(2026, 11, 5, 23, 59));
+    const env = setup(tasksApi);
+    const { rerender } = render(<TasksView value={filters} onChange={vi.fn()} />, env);
+    expect((await screen.findByTestId('task-due')).textContent).toContain('Today');
+    expect(lastToday(env)).toBe('2026-12-05');
+
+    await act(async () => vi.advanceTimersByTime(2 * 60_000));
+    await waitFor(() => expect(lastToday(env)).toBe('2026-12-06'));
+    expect((await screen.findByTestId('task-due')).textContent).toContain('Yesterday');
+
+    rerender(<TasksView value={{ ...filters, due: 'overdue' }} onChange={vi.fn()} />);
+    await waitFor(() =>
+      expect(env.transport).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          query: expect.objectContaining({ due: 'overdue', today: '2026-12-06' }),
+        }),
+      ),
+    );
+    expect(await screen.findByText('Do t1')).toBeTruthy();
+  });
+
+  it('catches up when the tab becomes visible after sleeping through midnight', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(2026, 11, 5, 22, 0));
+    const env = setup(tasksApi);
+    render(<TasksView value={filters} onChange={vi.fn()} />, env);
+    expect((await screen.findByTestId('task-due')).textContent).toContain('Today');
+
+    // A suspended laptop: the clock jumps without the midnight timer firing.
+    vi.setSystemTime(new Date(2026, 11, 6, 8, 30));
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(lastToday(env)).toBe('2026-12-06'));
+    expect((await screen.findByTestId('task-due')).textContent).toContain('Yesterday');
   });
 });
 
