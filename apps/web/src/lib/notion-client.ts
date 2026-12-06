@@ -8,7 +8,7 @@ import type {
   NotionConnectionInfo,
   NotionDocumentStatus,
   NotionPushResult,
-  NotionTargetOption,
+  NotionTargetsPage,
 } from './api-types';
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -47,10 +47,10 @@ export const notionApi = {
     request<NotionPushResult>('POST', `/api/documents/${encodeURIComponent(documentId)}/notion`, {
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     }),
-  search: (workspaceId: string, query: string) =>
-    request<NotionTargetOption[]>(
+  search: (workspaceId: string, query: string, cursor?: string) =>
+    request<NotionTargetsPage>(
       'GET',
-      `/api/integrations/notion/targets?${ws(workspaceId)}&q=${encodeURIComponent(query)}`,
+      `/api/integrations/notion/targets?${ws(workspaceId)}&q=${encodeURIComponent(query)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
     ),
   setTarget: (workspaceId: string, target: { type: 'page' | 'database'; id: string }) =>
     request<NotionConnectionInfo>('PUT', '/api/integrations/notion/target', {

@@ -3,6 +3,7 @@ import { createOatClient, type OatRequest } from '@oat/client';
 import type {
   NotionConnectionInfo,
   NotionTargetOption,
+  NotionTargetsPage,
   SetNotionTargetInput,
 } from '@oat/services/dto/api-types';
 import { PROFILE_LIMITS, type ProfileDto } from '@oat/services/dto/profile';
@@ -69,7 +70,7 @@ function show(
     notion?: {
       connection: NotionConnectionInfo;
       targets: NotionTargetOption[];
-      search: (query: string) => Promise<NotionTargetOption[]>;
+      search: (query: string, cursor?: string) => Promise<NotionTargetsPage>;
       autoSend?: boolean;
     };
   } = {},
@@ -140,7 +141,10 @@ function show(
         result = notion;
         break;
       case '/api/integrations/notion/targets':
-        result = await options.notion?.search(String(query?.q ?? ''));
+        result = await options.notion?.search(
+          String(query?.q ?? ''),
+          typeof query?.cursor === 'string' ? query.cursor : undefined,
+        );
         break;
       case '/api/integrations/notion/target': {
         const { id } = body as SetNotionTargetInput;
@@ -346,7 +350,7 @@ for (const [provider, badge, connect] of [
                 target: null,
               },
               targets: [],
-              search: async () => [],
+              search: async () => ({ options: [], nextCursor: null }),
               autoSend: true,
             }
           : undefined,
@@ -404,9 +408,10 @@ it.each(['pointer', 'keyboard'])(
     const response = new Promise<NotionTargetOption[]>((resolve) => {
       resolveSearch = resolve;
     });
-    const search = vi.fn(async (query: string) =>
-      query === 'meet' ? response : [scratchpad, saved],
-    );
+    const search = vi.fn(async (query: string) => ({
+      options: query === 'meet' ? await response : [scratchpad, saved],
+      nextCursor: null,
+    }));
     const { transport } = show('integrations', {
       notion: {
         connection: {
@@ -425,7 +430,7 @@ it.each(['pointer', 'keyboard'])(
     await user.click(await screen.findByRole('button', { name: 'Change' }));
     await screen.findByRole('option', { name: /Scratchpad/ });
     await user.type(screen.getByPlaceholderText('Search Notion…'), 'meet');
-    await waitFor(() => expect(search).toHaveBeenCalledWith('meet'));
+    await waitFor(() => expect(search).toHaveBeenCalledWith('meet', undefined));
 
     const stale = screen.queryByRole('option', { name: /Scratchpad/ });
     if (input === 'keyboard') await user.keyboard('{Enter}');
@@ -454,6 +459,94 @@ it.each(['pointer', 'keyboard'])(
   },
 );
 
+it('loads more Notion destinations even when the first page was filtered out', async () => {
+  const page = (id: string, title: string): NotionTargetOption => ({
+    id,
+    title,
+    type: 'page',
+    icon: null,
+    url: null,
+  });
+  const earlier = page('earlier', 'Earlier page');
+  const later = page('later', 'Later page');
+  const search = vi.fn(async (_query: string, cursor?: string): Promise<NotionTargetsPage> => {
+    if (cursor === 'page-2') return { options: [earlier], nextCursor: 'page-3' };
+    if (cursor === 'page-3') return { options: [earlier, later], nextCursor: null };
+    return { options: [], nextCursor: 'page-2' };
+  });
+  show('integrations', {
+    notion: {
+      connection: {
+        workspaceId: 'team',
+        notionWorkspaceName: 'Mock Notion',
+        notionWorkspaceIcon: null,
+        connectedAt: '2026-01-01T00:00:00Z',
+        needsReconnect: false,
+        target: null,
+      },
+      targets: [earlier, later],
+      search,
+    },
+  });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Choose page or database' }));
+  const more = await screen.findByRole('button', { name: 'Load more' });
+  expect(screen.queryByText(/Nothing found/)).toBeNull();
+  await user.click(more);
+  await screen.findByRole('option', { name: /Earlier page/ });
+  expect(search).toHaveBeenCalledWith('', 'page-2');
+  await user.click(more);
+  const last = await screen.findByRole('option', { name: /Later page/ });
+  expect(screen.getAllByRole('option', { name: /Earlier page/ })).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  await user.click(last);
+  await waitFor(() =>
+    expect(screen.getByTestId('notion-target').textContent).toContain('Later page'),
+  );
+});
+
+it('does not append a Notion continuation after the query changes', async () => {
+  const old: NotionTargetOption = {
+    id: 'old',
+    title: 'Old continuation',
+    type: 'page',
+    icon: null,
+    url: null,
+  };
+  const match = { ...old, id: 'match', title: 'New match' };
+  let finish!: (page: NotionTargetsPage) => void;
+  const continuation = new Promise<NotionTargetsPage>((resolve) => {
+    finish = resolve;
+  });
+  show('integrations', {
+    notion: {
+      connection: {
+        workspaceId: 'team',
+        notionWorkspaceName: 'Mock Notion',
+        notionWorkspaceIcon: null,
+        connectedAt: '2026-01-01T00:00:00Z',
+        needsReconnect: false,
+        target: null,
+      },
+      targets: [match],
+      search: async (query, cursor) => {
+        if (cursor) return continuation;
+        if (query) return { options: [match], nextCursor: null };
+        return { options: [], nextCursor: 'old-cursor' };
+      },
+    },
+  });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Choose page or database' }));
+  await user.click(await screen.findByRole('button', { name: 'Load more' }));
+  await user.type(screen.getByPlaceholderText('Search Notion…'), 'new');
+  await screen.findByRole('option', { name: /New match/ });
+  await act(async () => finish({ options: [old], nextCursor: 'another-old-cursor' }));
+  expect(screen.queryByRole('option', { name: /Old continuation/ })).toBeNull();
+  expect(screen.getByRole('option', { name: /New match/ })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+});
+
 it.each([false, true])(
   'disables Notion auto-send without a target (saved: %s)',
   async (autoSend) => {
@@ -468,7 +561,7 @@ it.each([false, true])(
           target: null,
         },
         targets: [],
-        search: async () => [],
+        search: async () => ({ options: [], nextCursor: null }),
         autoSend,
       },
     });

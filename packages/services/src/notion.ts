@@ -26,6 +26,7 @@ import type {
   NotionDocumentStatus,
   NotionPushResult,
   NotionTargetOption,
+  NotionTargetsPage,
 } from './dto/api-types.ts';
 
 import type { Actor } from './actor.ts';
@@ -389,7 +390,8 @@ export async function searchNotionTargets(
   actor: Actor,
   workspaceId: string,
   query: string,
-): Promise<NotionTargetOption[]> {
+  cursor?: string,
+): Promise<NotionTargetsPage> {
   requireMember(actor, workspaceId);
   const row = await findIntegration(deps.db, actor.userId, workspaceId);
   if (!row) throw notConnected();
@@ -399,15 +401,17 @@ export async function searchNotionTargets(
     const page = await client.search({
       query: query.trim() || undefined,
       page_size: 25,
+      start_cursor: cursor,
       sort: { direction: 'descending', timestamp: 'last_edited_time' },
     });
-    return (
-      page.results
+    return {
+      options: page.results
         .filter((r) => !r.archived && !r.in_trash)
         // Database rows are pages too; as a destination they would only confuse.
         .filter((r) => r.object === 'database' || r.parent.type !== 'database_id')
-        .map(toOption)
-    );
+        .map(toOption),
+      nextCursor: page.has_more ? page.next_cursor : null,
+    };
   } catch (error) {
     return notionFailure(deps, row, error);
   }

@@ -23,7 +23,8 @@ import { toast } from 'sonner';
  * sets the signed state cookie in the same response (works without JS too).
  */
 type NotionConnectionInfo = NonNullable<Awaited<ReturnType<OatClient['notion']['status']>>>;
-type NotionTargetOption = Awaited<ReturnType<OatClient['notion']['targets']>>[number];
+type NotionTargetsPage = Awaited<ReturnType<OatClient['notion']['targets']>>;
+type NotionTargetOption = NotionTargetsPage['options'][number];
 
 function TargetIcon({ option }: { option: Pick<NotionTargetOption, 'type' | 'icon'> }) {
   if (option.icon) {
@@ -57,7 +58,7 @@ export function NotionTargetPicker({
   );
   const [response, setResponse] = useState<
     | ({ search: NonNullable<typeof search> } & (
-        { options: NotionTargetOption[] } | { error: string }
+        (NotionTargetsPage & { loadingMore?: boolean; loadMoreError?: string }) | { error: string }
       ))
     | null
   >(null);
@@ -71,9 +72,9 @@ export function NotionTargetPicker({
       () => {
         search.client.notion
           .targets(search.workspaceId, search.query)
-          .then((options) => {
+          .then((page) => {
             if (cancelled) return;
-            setResponse({ search, options });
+            setResponse({ search, ...page });
           })
           .catch((err: unknown) => {
             if (cancelled) return;
@@ -90,6 +91,38 @@ export function NotionTargetPicker({
       clearTimeout(timer);
     };
   }, [search]);
+
+  async function loadMore() {
+    if (!current || 'error' in current || !current.nextCursor || current.loadingMore) return;
+    const pending = { ...current, loadingMore: true, loadMoreError: undefined };
+    setResponse(pending);
+    const { client, workspaceId, query } = current.search;
+    try {
+      const page = await client.notion.targets(workspaceId, query, current.nextCursor);
+      const seen = new Set(current.options.map((option) => option.id));
+      setResponse((latest) =>
+        latest === pending
+          ? {
+              search: current.search,
+              options: [
+                ...current.options,
+                ...page.options.filter((option) => !seen.has(option.id)),
+              ],
+              nextCursor: page.nextCursor,
+            }
+          : latest,
+      );
+    } catch (err) {
+      setResponse((latest) =>
+        latest === pending
+          ? {
+              ...current,
+              loadMoreError: errorMessage(err, 'Couldn’t load more Notion destinations.'),
+            }
+          : latest,
+      );
+    }
+  }
 
   function choose(option: NotionTargetOption) {
     if (!current || 'error' in current) return;
@@ -164,9 +197,11 @@ export function NotionTargetPicker({
                 </p>
               ) : (
                 <>
-                  <CommandEmpty>
-                    Nothing found. Share the page with Oat in Notion first.
-                  </CommandEmpty>
+                  {!current.nextCursor && (
+                    <CommandEmpty>
+                      Nothing found. Share the page with Oat in Notion first.
+                    </CommandEmpty>
+                  )}
                   <CommandGroup>
                     {current.options.map((option) => (
                       <CommandItem
@@ -188,6 +223,23 @@ export function NotionTargetPicker({
               )}
             </CommandList>
           </Command>
+          {current && !('error' in current) && current.nextCursor && (
+            <div className="grid gap-1 border-t border-gray-alpha-400 p-1">
+              {current.loadMoreError && (
+                <p role="alert" className="px-2 text-copy-13 text-red-900">
+                  {current.loadMoreError}
+                </p>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={current.loadingMore || saving}
+                onClick={loadMore}
+              >
+                {current.loadingMore ? 'Loading more…' : 'Load more'}
+              </Button>
+            </div>
+          )}
         </PopoverContent>
       </Popover>
     </div>

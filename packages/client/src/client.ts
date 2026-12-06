@@ -18,7 +18,7 @@ import type {
   SidebarPage,
   SidebarPageQuery,
   NotionConnectionInfo,
-  NotionTargetOption,
+  NotionTargetsPage,
   SetNotionTargetInput,
   NotionDocumentStatus,
   NotionPushInput,
@@ -409,12 +409,12 @@ export function createOatClient(transport: OatTransport) {
         '/api/integrations/notion',
         workspaceQuery,
       ),
-      targets: endpoint<NotionTargetOption[]>()(
+      targets: endpoint<NotionTargetsPage>()(
         'GET',
         '/api/integrations/notion/targets',
-        (workspaceId: string, q?: string, options: RequestOptions = {}) => ({
+        (workspaceId: string, q?: string, cursor?: string, options: RequestOptions = {}) => ({
           ...workspaceQuery(workspaceId, options),
-          query: { workspaceId, q },
+          query: { workspaceId, q, cursor },
         }),
       ),
       target: endpoint<NotionConnectionInfo>()(
