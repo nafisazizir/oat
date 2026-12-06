@@ -113,19 +113,21 @@ export function DocumentEditorSurface({
   const assignees = useTaskAssignees(doc.id);
   const enhanceAction = editable && meeting ? capabilities.enhance(doc.workspaceId) : null;
   return (
-    <>
-      {meeting && renderPipeline?.(capabilities.enhancement.follow)}
-      <PageEditorSurface
-        meta={renderMeta ? renderMeta(enhanceAction) : enhanceAction}
-        headerActions={headerActions}
-        Actions={Actions}
-        renderSecondaryActions={(lifecycle) =>
-          secondary(editable && meeting ? capabilities.historyAction : null, lifecycle)
-        }
-        beforeEditor={capabilities.beforeEditor}
-        streaming={capabilities.streaming}
-        taskAssignees={assignees}
-      />
-    </>
+    <PageEditorSurface
+      meta={
+        <>
+          {renderMeta ? renderMeta(enhanceAction) : enhanceAction}
+          {meeting && renderPipeline?.(capabilities.enhancement.follow)}
+        </>
+      }
+      headerActions={headerActions}
+      Actions={Actions}
+      renderSecondaryActions={(lifecycle) =>
+        secondary(editable && meeting ? capabilities.historyAction : null, lifecycle)
+      }
+      beforeEditor={capabilities.beforeEditor}
+      streaming={capabilities.streaming}
+      taskAssignees={assignees}
+    />
   );
 }

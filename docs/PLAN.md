@@ -1,5 +1,8 @@
 # Oat — Plan & Task Board
 
+- [ ] Eighth scout finding 8: show when post-meeting status is unavailable.
+  [task](tasks/pipeline-status-unavailable.md)
+
 - [ ] Eighth scout finding 2: copy the full transcript. [task](tasks/full-transcript-copy.md)
 
 - [ ] Seventh scout finding 9: skip the desktop sidebar dataset reload after an empty sync.
