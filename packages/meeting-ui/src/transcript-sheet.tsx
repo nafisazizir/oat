@@ -10,37 +10,56 @@ import { formatClock, speakerOf, type TranscriptItem } from './format';
 
 const COPY_ERROR_TOAST_ID = 'transcript-copy-error';
 
+function transcriptText(items: readonly TranscriptItem[]): string {
+  return items
+    .map((item) => `${formatClock(item.startMs)} · ${speakerOf(item)}: ${item.text}`)
+    .join('\n');
+}
+
 export function TranscriptSheet({
   items,
+  loadCopyItems,
   onClose,
   footer,
   children,
 }: {
   items: readonly TranscriptItem[];
+  loadCopyItems?: () => Promise<readonly TranscriptItem[]>;
   onClose: () => void;
   footer?: ReactNode;
   children: ReactNode;
 }) {
   const [copied, setCopied] = useState(false);
+  const [copying, setCopying] = useState(false);
   const copyTimer = useRef<number>(undefined);
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
 
   const copy = async () => {
+    window.clearTimeout(copyTimer.current);
+    setCopied(false);
+    setCopying(true);
     try {
-      await navigator.clipboard.writeText(
-        items
-          .map((item) => `${formatClock(item.startMs)} · ${speakerOf(item)}: ${item.text}`)
-          .join('\n'),
-      );
+      if (loadCopyItems && typeof ClipboardItem === 'function' && navigator.clipboard.write) {
+        // Start the write during the click, before the fetch can consume transient activation.
+        const data = loadCopyItems().then(
+          (full) => new Blob([transcriptText(full)], { type: 'text/plain' }),
+        );
+        await Promise.all([
+          data,
+          navigator.clipboard.write([new ClipboardItem({ 'text/plain': data })]),
+        ]);
+      } else {
+        const full = loadCopyItems ? await loadCopyItems() : items;
+        await navigator.clipboard.writeText(transcriptText(full));
+      }
     } catch {
-      window.clearTimeout(copyTimer.current);
-      setCopied(false);
       toast.error('Couldn’t copy transcript', { id: COPY_ERROR_TOAST_ID });
       return;
+    } finally {
+      setCopying(false);
     }
 
     toast.dismiss(COPY_ERROR_TOAST_ID);
-    window.clearTimeout(copyTimer.current);
     setCopied(true);
     copyTimer.current = window.setTimeout(() => setCopied(false), 1500);
   };
@@ -54,7 +73,7 @@ export function TranscriptSheet({
     >
       <header className="flex shrink-0 items-center justify-end gap-1 border-b border-gray-alpha-400 p-2">
         <p role="status" className="me-1 text-label-12 text-gray-900">
-          {copied ? 'Transcript copied' : ''}
+          {copying ? 'Copying transcript…' : copied ? 'Transcript copied' : ''}
         </p>
         <Tooltip>
           <TooltipTrigger
@@ -63,7 +82,7 @@ export function TranscriptSheet({
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Copy transcript"
-                disabled={!items.length}
+                disabled={!items.length || copying}
                 onClick={() => void copy()}
               />
             }
