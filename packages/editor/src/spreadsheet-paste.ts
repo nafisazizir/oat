@@ -1,6 +1,12 @@
-import { Extension } from '@tiptap/core';
+import {
+  Extension,
+  getExtensionField,
+  isExtensionRulesEnabled,
+  type Editor,
+  type MarkConfig,
+} from '@tiptap/core';
 import { closeHistory } from '@tiptap/pm/history';
-import { Slice } from '@tiptap/pm/model';
+import { Fragment, Slice, type Node } from '@tiptap/pm/model';
 import { Plugin, Selection } from '@tiptap/pm/state';
 
 function escapeCell(text: string): string {
@@ -121,9 +127,49 @@ function convertHtmlTables(html: string, document: Document): string {
   return template.innerHTML;
 }
 
+function linkifyCells(content: Fragment, editor: Editor): Fragment {
+  const type = editor.schema.marks.link;
+  const extension = editor.extensionManager.extensions.find(({ name }) => name === 'link');
+  if (!type || !extension || !isExtensionRulesEnabled(extension, editor.options.enablePasteRules)) {
+    return content;
+  }
+  const rules = getExtensionField<MarkConfig['addPasteRules']>(extension, 'addPasteRules', {
+    name: extension.name,
+    options: extension.options,
+    storage: editor.extensionStorage[extension.name as keyof Editor['extensionStorage']],
+    editor,
+    type,
+  });
+  const find = rules?.()?.[0]?.find;
+  if (typeof find !== 'function') return content;
+
+  const map = (fragment: Fragment): Fragment => {
+    const nodes: Node[] = [];
+    fragment.forEach((node) => {
+      if (!node.isText || !node.text || type.isInSet(node.marks)) {
+        nodes.push(node.content.size && !node.type.spec.code ? node.copy(map(node.content)) : node);
+        return;
+      }
+      let offset = 0;
+      for (const match of find(node.text) ?? []) {
+        const href: unknown = match.data?.href;
+        if (typeof href !== 'string' || match.index < offset || !match.text.length) continue;
+        if (match.index > offset) nodes.push(node.cut(offset, match.index));
+        offset = match.index + match.text.length;
+        nodes.push(node.cut(match.index, offset).mark(type.create({ href }).addToSet(node.marks)));
+      }
+      if (offset < node.text.length) nodes.push(node.cut(offset));
+    });
+    return Fragment.fromArray(nodes);
+  };
+
+  return map(content);
+}
+
 export const SpreadsheetPaste = Extension.create({
   name: 'spreadsheetPaste',
   addProseMirrorPlugins() {
+    const { editor } = this;
     let spreadsheet = false;
     return [
       new Plugin({
@@ -132,6 +178,7 @@ export const SpreadsheetPaste = Extension.create({
             if (!spreadsheet) return false;
             spreadsheet = false;
             if (!slice.content.size) return false;
+            const content = linkifyCells(slice.content, editor);
             const tr = view.state.tr;
             const { empty, $from } = tr.selection;
             const size = $from.parent.content.size;
@@ -142,12 +189,12 @@ export const SpreadsheetPaste = Extension.create({
               const pos = offset === 0 ? $from.before() : $from.after();
               const boundary = tr.doc.resolve(pos);
               const index = boundary.index();
-              if (boundary.parent.canReplace(index, index, slice.content)) {
-                tr.insert(pos, slice.content);
-                tr.setSelection(Selection.near(tr.doc.resolve(pos + slice.content.size), -1));
+              if (boundary.parent.canReplace(index, index, content)) {
+                tr.insert(pos, content);
+                tr.setSelection(Selection.near(tr.doc.resolve(pos + content.size), -1));
               }
             }
-            if (!tr.docChanged) tr.replaceSelection(new Slice(slice.content, 0, 0));
+            if (!tr.docChanged) tr.replaceSelection(new Slice(content, 0, 0));
             view.dispatch(closeHistory(tr).setMeta('paste', true).scrollIntoView());
             return true;
           },

@@ -174,6 +174,22 @@ describe('clipboard paste', () => {
     expect(link?.getAttribute('href')).toBe('https://example.org/spec');
   });
 
+  it.each([
+    ['TSV', 'Source\twww.example.org', ''],
+    ['HTML', '', '<table><tr><td>Source</td><td>www.example.org</td></tr></table>'],
+  ])(
+    'autolinks a bare URL in a %s cell using the configured HTTPS default',
+    (_kind, text, html) => {
+      paste(text, html);
+
+      expect(rows()).toEqual(['| Source | www.example.org |']);
+      const link = editor.view.dom.querySelector('a');
+      expect(link?.textContent).toBe('www.example.org');
+      expect(link?.getAttribute('href')).toBe('https://www.example.org');
+      expect(validateDoc(editor.getJSON())).toEqual({ ok: true });
+    },
+  );
+
   it('keeps ordinary text paste on the default path', () => {
     paste('First line\nSecond line');
 
