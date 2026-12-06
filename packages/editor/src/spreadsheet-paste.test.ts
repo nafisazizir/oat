@@ -85,6 +85,25 @@ describe('clipboard paste', () => {
     expect(rows()).toEqual(['|  | Status |  |', '| Sam \\| Lee | Blocked |  |']);
   });
 
+  it('pads columns covered by merged cells, including a rowspan to the end of a row group', () => {
+    paste(
+      '',
+      '<table><thead><tr><th colspan="2">Owner</th><th>Status</th></tr></thead>' +
+        '<tbody><tr><td colspan="2" rowspan="0">Alex</td><td>Done</td></tr>' +
+        '<tr><td>Blocked</td></tr></tbody>' +
+        '<tbody><tr><td rowspan="2">Sam</td><td>Lee</td><td>Open</td></tr>' +
+        '<tr><td>Pat</td><td>Closed</td></tr></tbody></table>',
+    );
+
+    expect(rows()).toEqual([
+      '| Owner |  | Status |',
+      '| Alex |  | Done |',
+      '|  |  | Blocked |',
+      '| Sam | Lee | Open |',
+      '|  | Pat | Closed |',
+    ]);
+  });
+
   it('keeps quoted TSV cells with line breaks and tabs together', () => {
     paste('Name\tNotes\nSam\t"line one\nline two\t""quoted"""');
 

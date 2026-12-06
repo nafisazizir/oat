@@ -41,6 +41,33 @@ function parseTsv(text: string): string[][] | undefined {
   return width > 1 && rows.every((cells) => cells.length === width) ? rows : undefined;
 }
 
+function tableRows(table: HTMLTableElement): (HTMLTableCellElement | undefined)[][] {
+  const rows = Array.from(table.rows);
+  const groupEnd = new Map(rows.map((row, index) => [row.parentElement, index + 1]));
+  const active = new Map<number, number>();
+
+  return rows.map((row, index) => {
+    const cells: (HTMLTableCellElement | undefined)[] = [];
+    for (const [column, end] of active) {
+      if (end <= index) active.delete(column);
+      else cells[column] = undefined;
+    }
+
+    let column = 0;
+    for (const cell of Array.from(row.cells)) {
+      while (active.has(column)) column++;
+      cells[column] = cell;
+      const limit = groupEnd.get(row.parentElement)!;
+      const end = cell.rowSpan === 0 ? limit : Math.min(index + cell.rowSpan, limit);
+      for (let span = 0; span < cell.colSpan; span++, column++) {
+        if (span > 0) cells[column] = undefined;
+        if (end > index + 1) active.set(column, Math.max(end, active.get(column) ?? 0));
+      }
+    }
+    return cells;
+  });
+}
+
 function convertHtmlTables(html: string, document: Document): string {
   if (!/<table[\s>]/i.test(html)) return html;
   const template = document.createElement('template');
@@ -54,11 +81,11 @@ function convertHtmlTables(html: string, document: Document): string {
     table.querySelectorAll('script, style, template').forEach((node) => node.remove());
     table.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
 
-    for (const row of Array.from(table.rows)) {
-      if (!row.cells.length) continue;
+    for (const cells of tableRows(table)) {
+      if (!cells.length) continue;
       const paragraph = document.createElement('p');
       paragraph.style.whiteSpace = 'pre-wrap';
-      paragraph.textContent = formatRow(Array.from(row.cells, (cell) => cell.textContent ?? ''));
+      paragraph.textContent = formatRow(Array.from(cells, (cell) => cell?.textContent ?? ''));
       replacement.append(paragraph);
     }
     table.replaceWith(replacement);
