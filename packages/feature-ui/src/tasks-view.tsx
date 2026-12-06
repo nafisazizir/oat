@@ -1,6 +1,6 @@
 'use client';
 
-import { dueState, formatDue, localDay } from '@oat/editor/task-dates';
+import { dueState, formatDue } from '@oat/editor/task-dates';
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@oat/ui/components/alert';
 import { Avatar, AvatarFallback } from '@oat/ui/components/avatar';
 import { Badge } from '@oat/ui/components/badge';
@@ -46,6 +46,7 @@ import {
 import { useTasks } from './tasks-client';
 import { setDoneRetryingOnce, toggleFailure } from './task-toggle';
 import { TargetLink, useFeatureUi } from './provider';
+import { useLocalDay } from './use-local-day';
 
 const STATUS_LABELS: Record<TaskStatus, string> = { open: 'Open', done: 'Done', all: 'All' };
 const COMPACT_VIEW_LABELS: Record<TaskView, string> = {
@@ -100,7 +101,7 @@ export function TasksView({
 }) {
   const { view, status, due } = value;
   const { workspaceId, client, notify } = useFeatureUi();
-  const [today] = useState(() => localDay());
+  const today = useLocalDay();
   const [attempt, setAttempt] = useState(0);
   const state = useTasks({ view, status, due, today, workspaceId }, attempt);
 

@@ -174,6 +174,60 @@ test('assign + date a task, enhance, find it in My tasks, tick it there → the 
   ).toBeVisible();
 });
 
+test('an open My tasks page moves to the new day at local midnight', async ({ page }) => {
+  const doc = await apiCreateDocument(page, { title: unique('Midnight') });
+  const updated = await apiUpdateDocument(page, doc.id, {
+    baseVersion: doc.version,
+    contentJson: {
+      type: 'doc',
+      content: [
+        {
+          type: 'taskList',
+          content: [
+            {
+              type: 'taskItem',
+              attrs: { checked: false, due: '2026-12-05' },
+              content: [
+                { type: 'paragraph', content: [{ type: 'text', text: 'File the report' }] },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  });
+  expect(updated.status(), await updated.text()).toBe(200);
+  const port = new URL(page.url()).port || '80';
+  const db = createDb(readFileSync(databaseUrlFile(port), 'utf8').trim(), { max: 1 });
+  try {
+    await syncActionItems(db, doc.id);
+  } finally {
+    await db.$client.end();
+  }
+
+  // One minute before local midnight (in the browser's own zone).
+  await page.clock.install({ time: new Date(2026, 11, 5, 23, 59) });
+  await page.goto('/tasks?view=created');
+  const row = page.getByTestId('task-row').filter({ hasText: 'File the report' });
+  await expect(row.getByTestId('task-due')).toHaveText(/Today/);
+
+  const nextDay = page.waitForRequest(
+    (request) => new URL(request.url()).searchParams.get('today') === '2026-12-06',
+  );
+  await page.clock.runFor('02:00');
+  await nextDay;
+  await expect(row.getByTestId('task-due')).toHaveText(/Yesterday/);
+
+  const overdue = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/tasks' && url.searchParams.get('due') === 'overdue';
+  });
+  await page.getByRole('combobox', { name: 'Due date' }).click();
+  await page.getByRole('option', { name: 'Overdue' }).click();
+  expect(new URL((await overdue).url()).searchParams.get('today')).toBe('2026-12-06');
+  await expect(row).toBeVisible();
+});
+
 test('⌘K opens My tasks; empty state when nothing is assigned', async ({ page }) => {
   await page.goto('/home');
   await page.keyboard.press('ControlOrMeta+k');
