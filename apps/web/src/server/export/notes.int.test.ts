@@ -7,6 +7,7 @@
 import { findFirstWorkspaceId, leaveWorkspace } from '@oat/auth';
 import { document } from '@oat/db';
 import { eq } from 'drizzle-orm';
+import MarkdownIt from 'markdown-it';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { DocumentDetail, DocumentSharing } from '@/lib/api-types';
@@ -163,6 +164,28 @@ describe('GET /api/workspaces/:id/export', () => {
     expect(byName.get('Team handbook.md')).toBe('# Team handbook\n\nEveryone can read this.\n');
     expect(byName.get('Untitled.md')).toBe('# Untitled meeting\n\nMeeting notes.\n');
     expect(files.some((f) => f.name === INCOMPLETE_NOTE)).toBe(false);
+  });
+
+  it('exports note titles as literal heading text, not Markdown formatting', async () => {
+    const ws = await h.teamWorkspace(owner, [[member, 'member']]);
+    const titles = [
+      '**Quarterly** setup ###',
+      '1. _Outline_ # [link](https://example.test) and `code`',
+      '- # Notes with \\ and &amp;',
+      'Plain title',
+    ];
+    for (const title of titles) {
+      await createDoc(member, { workspaceId: ws, title, contentJson: text('Plain body control') });
+    }
+    const files = await filesOf(await exportAs(member, ws));
+    const markdown = new MarkdownIt();
+    expect(files).toHaveLength(titles.length);
+    expect(files.map((file) => markdown.render(file.text))).toEqual(
+      titles.map(
+        (title) => `<h1>${markdown.utils.escapeHtml(title)}</h1>\n<p>Plain body control</p>\n`,
+      ),
+    );
+    expect(files[0]!.name).toBe('Quarterly setup ###.md');
   });
 
   it('holds nobody else’s notes, nothing from the trash, nothing from another workspace', async () => {
