@@ -79,6 +79,30 @@ describe('clipboard paste', () => {
     expect(rows()).toEqual(['| Owner | Status |']);
   });
 
+  it.each([
+    ['start', 1],
+    ['end', 8],
+  ] as const)('does not split a heading at its %s', (edge, position) => {
+    editor.commands.setContent('<h2>Heading</h2><p>Tail</p>');
+    editor.commands.setTextSelection(position);
+    paste('Owner\tStatus\nAlex\tDone');
+
+    const children = Array.from(editor.view.dom.children, (child) => [
+      child.tagName,
+      child.textContent,
+    ]);
+    const heading = ['H2', 'Heading'];
+    const pasted = [
+      ['P', '| Owner | Status |'],
+      ['P', '| Alex | Done |'],
+    ];
+    const tail = ['P', 'Tail'];
+    expect(children).toEqual(
+      edge === 'start' ? [...pasted, heading, tail] : [heading, ...pasted, tail],
+    );
+    expect(editor.state.selection.$from.parent.textContent).toBe('| Alex | Done |');
+  });
+
   it('keeps empty cells and literal delimiters distinguishable', () => {
     paste('\tStatus\t\nSam | Lee\tBlocked\t');
 

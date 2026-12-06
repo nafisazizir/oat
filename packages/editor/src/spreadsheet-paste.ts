@@ -1,7 +1,7 @@
 import { Extension } from '@tiptap/core';
 import { closeHistory } from '@tiptap/pm/history';
 import { Slice } from '@tiptap/pm/model';
-import { Plugin } from '@tiptap/pm/state';
+import { Plugin, Selection } from '@tiptap/pm/state';
 
 function escapeCell(text: string): string {
   return text
@@ -132,7 +132,22 @@ export const SpreadsheetPaste = Extension.create({
             if (!spreadsheet) return false;
             spreadsheet = false;
             if (!slice.content.size) return false;
-            const tr = view.state.tr.replaceSelection(new Slice(slice.content, 0, 0));
+            const tr = view.state.tr;
+            const { empty, $from } = tr.selection;
+            const size = $from.parent.content.size;
+            const offset = $from.parentOffset;
+            const atBlockEdge =
+              empty && $from.parent.isTextblock && size > 0 && (offset === 0 || offset === size);
+            if (atBlockEdge) {
+              const pos = offset === 0 ? $from.before() : $from.after();
+              const boundary = tr.doc.resolve(pos);
+              const index = boundary.index();
+              if (boundary.parent.canReplace(index, index, slice.content)) {
+                tr.insert(pos, slice.content);
+                tr.setSelection(Selection.near(tr.doc.resolve(pos + slice.content.size), -1));
+              }
+            }
+            if (!tr.docChanged) tr.replaceSelection(new Slice(slice.content, 0, 0));
             view.dispatch(closeHistory(tr).setMeta('paste', true).scrollIntoView());
             return true;
           },
