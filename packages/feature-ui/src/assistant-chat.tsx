@@ -53,6 +53,7 @@ type Active =
       threadId: string | null;
       messages: ChatUIMessage[];
       sources?: ChatSources;
+      olderCursor?: string | null;
     }
   | { state: 'loading'; key: string }
   | { state: 'error'; key: string; unavailable: boolean };
@@ -241,6 +242,7 @@ export function AssistantChat({
           threadId: id,
           messages: detail.messages,
           sources: detail.sources,
+          olderCursor: detail.olderCursor,
         });
       },
       (error) => {
@@ -353,6 +355,7 @@ export function AssistantChat({
           scope={active.scope}
           threadId={active.threadId}
           initialMessages={active.messages}
+          initialOlderCursor={active.olderCursor}
           {...(active.sources ? { initialSources: active.sources } : {})}
           onThreadSaved={onThreadSaved}
           onBusyChange={layout === 'dock' ? setBusy : undefined}

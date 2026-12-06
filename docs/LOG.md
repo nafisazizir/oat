@@ -539,3 +539,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   same-browser recovery without changing the guard for another device.
   Review follow-up: keep recognizing the first start if a restarted tab closes before syncing;
   verified in Chromium with the restart push forced to return HTTP 503.
+- 2026-12-05 · [Assistant message paging](tasks/chat-message-paging.md) · Saved conversations
+  open with the newest 50 messages and offer older pages without moving the reading position.
+  The 500-message fixture dropped from 814,448 to 81,842 decoded bytes on open.

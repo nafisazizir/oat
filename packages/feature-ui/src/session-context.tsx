@@ -12,8 +12,8 @@ export type ChatSessionApi = {
   sources: ChatSources;
   /** Whether a message is the server's saved copy (its sources are resolved). */
   isSaved(messageId: string): boolean;
-  /** Re-reads the thread (statuses, sources) from the server. */
-  refresh(): Promise<void>;
+  /** Re-reads a saved message (proposal statuses, sources) from the server. */
+  refresh(messageId: string): Promise<void>;
   /** Asks a question again (a stale proposal's "Re-run"). */
   ask(text: string): void;
   busy: boolean;
