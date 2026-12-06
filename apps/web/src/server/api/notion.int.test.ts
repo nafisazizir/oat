@@ -6,7 +6,14 @@
  */
 import { createMemoryRateLimiter, findFirstWorkspaceId, type RateLimiter } from '@oat/auth';
 import { documentExport, integration, meeting, membership, participant } from '@oat/db';
-import { NOTION_MOCK_IDS, notionProvider, type RunningMocks, startMocks } from '@oat/mocks';
+import {
+  NOTION_API_VERSION,
+  NOTION_MOCK_IDS,
+  NOTION_MOCK_TOKEN_PREFIX,
+  notionProvider,
+  type RunningMocks,
+  startMocks,
+} from '@oat/mocks';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -15,7 +22,7 @@ import type {
   NotionConnectionInfo,
   NotionDocumentStatus,
   NotionPushResult,
-  NotionTargetOption,
+  NotionTargetsPage,
 } from '@/lib/api-types';
 
 import type { NotionDeps } from '../notion';
@@ -140,11 +147,11 @@ const connection = (as: TestUser, workspaceId: string) =>
     `/api/integrations/notion?workspaceId=${workspaceId}`,
     { as },
   );
-const targets = (as: TestUser | null, workspaceId: string, q = '') =>
-  call<NotionTargetOption[]>(
+const targets = (as: TestUser | null, workspaceId: string, q = '', cursor?: string) =>
+  call<NotionTargetsPage>(
     api.targets.GET,
     'GET',
-    `/api/integrations/notion/targets?workspaceId=${workspaceId}&q=${encodeURIComponent(q)}`,
+    `/api/integrations/notion/targets?workspaceId=${workspaceId}&q=${encodeURIComponent(q)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
     { as },
   );
 const setTarget = (as: TestUser, body: unknown, opts: Partial<CallOptions> = {}) =>
@@ -307,10 +314,60 @@ describe('connect (OAuth)', () => {
 });
 
 describe('target', () => {
+  it('continues through filtered Notion results to destinations past the first 25', async () => {
+    const user = await h.signUp('n-pagination');
+    const ws = (await findFirstWorkspaceId(h.db, user.id))!;
+    expect((await connect(user, ws)).location.searchParams.get('connected')).toBe('notion');
+    const title = 'Pagination fixture';
+    const ids: string[] = [];
+    const headers = {
+      authorization: `Bearer ${NOTION_MOCK_TOKEN_PREFIX}pagination-fixture`,
+      'notion-version': NOTION_API_VERSION,
+      'content-type': 'application/json',
+    };
+    const pages = `${mocks.url}/notion/v1/pages`;
+    try {
+      for (let i = 0; i < 52; i++) {
+        const response = await fetch(pages, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            parent:
+              i < 27
+                ? { page_id: NOTION_MOCK_IDS.teamHome }
+                : { database_id: NOTION_MOCK_IDS.meetingsDb },
+            properties: {
+              [i < 27 ? 'title' : 'Name']: { title: [{ type: 'text', text: { content: title } }] },
+            },
+          }),
+        });
+        expect(response.status, await response.clone().text()).toBe(200);
+        ids.push((await response.json()).id);
+      }
+
+      const first = await targets(user, ws, title);
+      expect(first.status).toBe(200);
+      expect(first.body).toEqual({ options: [], nextCursor: ids[26] });
+
+      const second = await targets(user, ws, title, first.body.nextCursor!);
+      expect(second.body.options.map((option) => option.id)).toEqual(ids.slice(2, 27).reverse());
+
+      const last = await targets(user, ws, title, second.body.nextCursor!);
+      expect(last.body.options.map((option) => option.id)).toEqual(ids.slice(0, 2).reverse());
+      expect(last.body.nextCursor).toBeNull();
+    } finally {
+      await Promise.all(
+        ids.map((id) =>
+          fetch(`${pages}/${id}`, { method: 'PATCH', headers, body: '{"archived":true}' }),
+        ),
+      );
+    }
+  });
+
   it('searches pages and databases (no database rows) and stores the chosen target', async () => {
     const all = await targets(owner, ownerOwnWs);
     expect(all.status).toBe(200);
-    expect(all.body.map((t) => [t.type, t.title])).toEqual(
+    expect(all.body.options.map((t) => [t.type, t.title])).toEqual(
       expect.arrayContaining([
         ['page', 'Team Home'],
         ['page', 'Meeting notes'],
@@ -319,7 +376,7 @@ describe('target', () => {
       ]),
     );
     const meet = await targets(owner, ownerOwnWs, 'meet');
-    expect(meet.body.map((t) => t.title).sort()).toEqual(['Meeting notes', 'Meetings']);
+    expect(meet.body.options.map((t) => t.title).sort()).toEqual(['Meeting notes', 'Meetings']);
 
     const set = await setTarget(owner, {
       workspaceId: ownerOwnWs,

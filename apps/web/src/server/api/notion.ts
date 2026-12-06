@@ -24,7 +24,7 @@ import { type ApiDeps, apiRoute, readJson, type RouteHandler } from './route';
  *   GET    /api/integrations/notion/callback         ?code&state | ?error → 303 /settings/integrations?…
  *   GET    /api/integrations/notion?workspaceId=     NotionConnectionInfo | null
  *   DELETE /api/integrations/notion?workspaceId=     disconnect (revoke + delete) → 204
- *   GET    /api/integrations/notion/targets?workspaceId=&q=   NotionTargetOption[] (rate limited)
+ *   GET    /api/integrations/notion/targets?workspaceId=&q=&cursor=   NotionTargetsPage (rate limited)
  *   PUT    /api/integrations/notion/target           { workspaceId, type, id } → NotionConnectionInfo
  *   GET    /api/documents/:id/notion                 NotionDocumentStatus (needs read access)
  *   POST   /api/documents/:id/notion                 { timeZone? } → NotionPushResult (read access; rate limited)
@@ -168,6 +168,7 @@ export function createNotionApi(deps: ApiDeps, notion: () => NotionDeps) {
           actor,
           workspaceParam(url),
           (url.searchParams.get('q') ?? '').slice(0, 200),
+          url.searchParams.get('cursor') || undefined,
         ),
       ),
     },
