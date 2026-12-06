@@ -10,7 +10,7 @@ import { useAppShortcut, useShortcutModifier } from '@oat/ui/hooks/use-app-short
 
 import { useTheme } from '../theme-provider';
 import { useShellData } from '@oat/workspace-ui/shell-data';
-import { useWorkspaceFolders } from '@oat/workspace-ui/tree-actions';
+import { useTreePagination } from '@oat/workspace-ui/tree-pagination';
 import { useNewNote } from './use-new-note';
 
 type CommandMenuContextValue = { open: boolean; setOpen: (open: boolean) => void };
@@ -42,13 +42,10 @@ export function CommandMenu() {
   const newNote = useNewNote();
   const { documents, workspaces, workspace } = useShellData();
   const shortcutModifier = useShortcutModifier();
-  const folders = useWorkspaceFolders(open)?.folders;
-  const paletteDocuments = folders?.length
-    ? [...new Map([...folders, ...documents].map((node) => [node.id, node])).values()]
-    : documents;
+  const paginated = useTreePagination() !== null;
   const local = buildHostCommands({
     navigate: host.navigate,
-    documents: paletteDocuments,
+    documents,
     workspaces,
     activeWorkspaceId: workspace.id,
     toggleSidebar,
@@ -66,5 +63,12 @@ export function CommandMenu() {
       );
     },
   });
-  return <SearchDialog open={open} onOpenChange={setOpen} commandGroups={local} />;
+  return (
+    <SearchDialog
+      open={open}
+      onOpenChange={setOpen}
+      commandGroups={local}
+      searchWorkspaceFolders={paginated}
+    />
+  );
 }

@@ -61,6 +61,13 @@ const listFolders = (as: TestUser | null, workspaceId: string) =>
   call<FolderSummary[]>(h.api.folders.GET, 'GET', `/api/folders?workspaceId=${workspaceId}`, {
     as,
   });
+const searchFolders = (as: TestUser | null, workspaceId: string, q: string) =>
+  call<Pick<FolderSummary, 'id' | 'name'>[]>(
+    h.api.folders.GET,
+    'GET',
+    `/api/folders?${new URLSearchParams({ workspaceId, q })}`,
+    { as },
+  );
 const rename = (as: TestUser | null, id: string, name: string) =>
   call<FolderSummary>(h.api.folder.PATCH, 'PATCH', `/api/folders/${id}`, {
     as,
@@ -347,6 +354,55 @@ describe('folders', () => {
     expect((await rename(null, 'x', 'y')).status).toBe(401);
     expect((await remove(null, 'x')).status).toBe(401);
     expect((await moveFolder(null, 'x', { parentId: null })).status).toBe(401);
+  });
+
+  it('searches readable folder titles beyond the first page and returns bounded, ranked matches', async () => {
+    const prefix = 'Palette %_';
+    const root = await folderOf(owner, {
+      workspaceId: team,
+      name: 'Palette parent',
+      visibility: 'workspace',
+    });
+    const names = Array.from({ length: 25 }, (_, i) => `${prefix} Archive ${i}`);
+    await h.db.insert(folder).values(
+      names.map((name, i) => ({
+        id: `search-folder-${i}`,
+        workspaceId: team,
+        ownerId: owner.id,
+        parentId: root.id,
+        visibility: 'workspace' as const,
+        name,
+      })),
+    );
+    const exact = await folderOf(owner, {
+      workspaceId: team,
+      name: prefix,
+      visibility: 'workspace',
+    });
+    const secret = await folderOf(owner, { workspaceId: team, name: `${prefix} Secret` });
+    await folderOf(owner, { workspaceId: ownerOwnWs, name: `${prefix} Different workspace` });
+    await folderOf(owner, {
+      workspaceId: team,
+      name: 'Palette xy Not a match',
+      visibility: 'workspace',
+    });
+
+    const matches = await searchFolders(member, team, prefix.toLowerCase());
+    expect(matches.status).toBe(200);
+    expect(matches.body).toHaveLength(20);
+    expect(matches.body[0]).toEqual({ id: exact.id, name: exact.name });
+    expect(matches.body.slice(1).every(({ name }) => names.includes(name))).toBe(true);
+    expect((await searchFolders(member, team, 'pal%_arc24')).body).toEqual([
+      { id: 'search-folder-24', name: names[24] },
+    ]);
+    expect((await searchFolders(member, team, secret.name)).body).toEqual([]);
+    expect((await searchFolders(owner, team, secret.name)).body).toEqual([
+      { id: secret.id, name: secret.name },
+    ]);
+    expect((await searchFolders(owner, team, `${prefix} Different workspace`)).body).toEqual([]);
+    expect((await searchFolders(outsider, team, prefix)).status).toBe(404);
+    expect((await searchFolders(null, team, prefix)).status).toBe(401);
+    expect((await searchFolders(member, team, ' ')).status).toBe(400);
   });
 
   it('create: private by default, inherits a shared parent, always private inside a private one', async () => {

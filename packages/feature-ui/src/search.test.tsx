@@ -387,6 +387,46 @@ describe('SearchDialog', () => {
     expect(openSettings).toHaveBeenCalledOnce();
     expect(value.navigate).not.toHaveBeenCalled();
   });
+
+  it('ignores a late folder response when the palette query changes', async () => {
+    const value = adapter([]);
+    let finishOld!: (rows: Array<{ id: string; name: string }>) => void;
+    const searchFolders = vi.spyOn(value.client.folders, 'search').mockImplementation((_, q) =>
+      q === 'Old'
+        ? new Promise((resolve) => {
+            finishOld = resolve;
+          })
+        : Promise.resolve([{ id: 'new', name: 'New archive' }]),
+    );
+    const items = Array.from({ length: 50 }, (_, index) => ({
+      value: `page:${index}`,
+      text: `Loaded page ${index}`,
+      icon: null,
+      onSelect: vi.fn(),
+    }));
+    render(
+      <SearchDialog
+        open
+        onOpenChange={vi.fn()}
+        commandGroups={[{ heading: 'Pages', kind: 'documents', items }]}
+        searchWorkspaceFolders
+      />,
+      { wrapper: wrap(value) },
+    );
+    const input = screen.getByRole('combobox');
+    expect(screen.getAllByRole('option')).toHaveLength(48);
+    expect(searchFolders).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: 'Old' } });
+    await waitFor(() => expect(finishOld).toBeDefined());
+    const oldSignal = searchFolders.mock.calls[0]?.[2]?.signal;
+    fireEvent.change(input, { target: { value: 'New' } });
+    expect(oldSignal?.aborted).toBe(true);
+    await screen.findByRole('option', { name: 'New archive', selected: true });
+    await act(async () => finishOld([{ id: 'old', name: 'Old New archive' }]));
+    expect(screen.queryByRole('option', { name: 'Old New archive' })).toBeNull();
+    await userEvent.keyboard('{Enter}');
+    expect(value.navigate).toHaveBeenCalledExactlyOnceWith({ kind: 'document', id: 'new' });
+  });
 });
 
 describe('SearchView', () => {

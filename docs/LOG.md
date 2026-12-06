@@ -550,3 +550,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-06 · [Shift+Tab dismissal](tasks/3.1-editor.md#follow-up-shifttab-dismissal) · Keyboard-only
   Chromium tests reproduced block and mention insertion; the shared popup now dismisses without
   accepting the option or changing the note.
+- 2026-12-06 · [Command palette folder search](tasks/palette-folder-search.md) · Blank opens no
+  longer enumerate folders; Chromium verified typing, keyboard selection, Enter, and reopening
+  during the exit animation.

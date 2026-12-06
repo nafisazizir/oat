@@ -157,7 +157,7 @@ test('pages Trash and restores and deletes notes from both pages', async ({ page
   await expect(row(0)).toBeVisible();
 });
 
-test('finds an unloaded folder in the command palette without fetching it before open', async ({
+test('searches unloaded folders without fetching the workspace folder tree on open', async ({
   page,
 }) => {
   const first = await apiCreateFolder(page, { name: 'First folder' });
@@ -169,7 +169,12 @@ test('finds an unloaded folder in the command palette without fetching it before
         id: i === 24 ? hiddenId : `palette-folder-${i}`,
         workspaceId: first.workspaceId,
         ownerId: first.ownerId,
-        name: i === 24 ? 'Quarterly project archive' : `Project folder ${i}`,
+        name:
+          i === 24
+            ? 'Quarterly project archive'
+            : i === 23
+              ? 'Quarterly project'
+              : `Project folder ${i}`,
         visibility: 'private' as const,
         createdAt: new Date(2026, 0, i + 1),
       })),
@@ -188,9 +193,36 @@ test('finds an unloaded folder in the command palette without fetching it before
   await expect(tree.getByRole('button', { name: 'Load more' })).toBeVisible();
   await expect(tree.getByRole('link', { name: 'Quarterly project archive' })).toHaveCount(0);
   expect(folderReads).toHaveLength(0);
-  await runCommand(page, 'Quarterly project archive');
+
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  const input = palette.getByRole('combobox');
+  for (let i = 0; i < 2; i++) {
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(input).toBeFocused();
+    await expect(palette.getByRole('option', { name: 'Quarterly project archive' })).toHaveCount(0);
+    expect(folderReads).toHaveLength(0);
+    if (i === 0) {
+      await input.press('Escape');
+      await expect(palette).toBeHidden();
+    }
+  }
+
+  await input.fill('Quarterly project');
+  await expect(
+    palette.getByRole('option', { name: 'Quarterly project', exact: true, selected: true }),
+  ).toBeVisible();
+  await expect(palette.getByRole('status')).toHaveCount(0);
+  await input.press('ArrowDown');
+  await expect(
+    palette.getByRole('option', { name: 'Quarterly project archive', exact: true, selected: true }),
+  ).toBeVisible();
+  await evidence33(page, 'palette-folder-keyboard');
+  await input.press('Enter');
+  await expect(palette).toBeHidden();
   await expect(page).toHaveURL(`/d/${hiddenId}`);
+  await evidence33(page, 'palette-folder-opened');
   expect(folderReads).toHaveLength(1);
+  expect(new URL(folderReads[0]!).searchParams.get('q')).toBe('Quarterly project');
 });
 
 test('pages folder contents, keeps nested folders and hides private folders from other users', async ({

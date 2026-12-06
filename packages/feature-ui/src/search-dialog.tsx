@@ -16,6 +16,7 @@ import { matchesAppShortcut } from '@oat/ui/hooks/use-app-shortcut';
 import {
   IconCheck,
   IconFileText,
+  IconFolder,
   IconNotes,
   IconRefresh,
   IconSearch,
@@ -25,6 +26,7 @@ import { useCallback, useState, type ComponentProps } from 'react';
 
 import { formatTimestamp } from './helpers';
 import { Highlight } from './highlight';
+import { useFolderSearch } from './use-folder-search';
 import { useSearch } from './use-search';
 import { type AppTarget, useFeatureUi } from './provider';
 
@@ -70,7 +72,7 @@ type LocalItem = {
   shortcut?: string;
   checked?: boolean;
 };
-export type SearchCommandGroup = { heading: string; items: LocalItem[] };
+export type SearchCommandGroup = { heading: string; kind?: 'documents'; items: LocalItem[] };
 
 /**
  * Local matches scoring above this (cmdk's fuzzy score, 0..1) are listed *before* the server results, so
@@ -78,6 +80,7 @@ export type SearchCommandGroup = { heading: string; items: LocalItem[] };
  */
 const STRONG_MATCH = 0.5;
 const PALETTE_LIMIT = 5;
+const IDLE_DOCUMENT_LIMIT = 48;
 
 /** Filters and orders local groups for `q` (cmdk's own filtering is off: server results come ranked). */
 function rankLocal(groups: SearchCommandGroup[], q: string) {
@@ -120,10 +123,12 @@ export function SearchDialog({
   open,
   onOpenChange: setOpen,
   commandGroups = [],
+  searchWorkspaceFolders = false,
 }: {
   open: boolean;
   onOpenChange(open: boolean): void;
   commandGroups?: SearchCommandGroup[];
+  searchWorkspaceFolders?: boolean;
 }) {
   const { workspaceId, navigate } = useFeatureUi();
   const [query, setQuery] = useState('');
@@ -136,7 +141,8 @@ export function SearchDialog({
     attempt,
   });
   const q = search.status === 'idle' || search.status === 'validation' ? '' : search.query;
-  const failed = search.status === 'error';
+  const folders = useFolderSearch(open && searchWorkspaceFolders ? q : '', attempt);
+  const failed = search.status === 'error' || folders.failed;
   const data = search.status === 'done' ? search.data : undefined;
   const notes = q ? (data?.notes?.items ?? []) : [];
   const transcripts = q ? (data?.transcripts?.items ?? []) : [];
@@ -158,12 +164,29 @@ export function SearchDialog({
   );
 
   const resultIds = new Set(notes.map((hit) => hit.id));
-  const local = commandGroups.map((group) => ({
-    ...group,
-    items: group.items
+  const local = commandGroups.map((group) => {
+    const suggestions =
+      !q && searchWorkspaceFolders && group.kind === 'documents'
+        ? group.items.slice(0, IDLE_DOCUMENT_LIMIT)
+        : group.items;
+    const items = suggestions
       .filter((item) => !item.documentId || !resultIds.has(item.documentId))
-      .map((item) => ({ ...item, onSelect: run(item.onSelect) })),
-  }));
+      .map((item) => ({ ...item, onSelect: run(item.onSelect) }));
+    if (group.kind === 'documents' && folders.data?.length) {
+      const localIds = new Set(group.items.map((item) => item.documentId));
+      for (const folder of folders.data) {
+        if (localIds.has(folder.id)) continue;
+        items.push({
+          value: `page:${folder.id}`,
+          documentId: folder.id,
+          text: folder.name.trim() || 'Untitled folder',
+          icon: <IconFolder />,
+          onSelect: run(() => navigate({ kind: 'document', id: folder.id })),
+        });
+      }
+    }
+    return { ...group, items };
+  });
   const { strong, weak } = rankLocal(local, q);
 
   // The item Enter would open: the first one in render order.
@@ -175,17 +198,24 @@ export function SearchDialog({
     : (strong[0]?.items[0]?.value ?? '');
   // Put the cursor on the top item whenever the query, the (fresh) results or a failure change. Adjusted
   // while rendering, not in an effect, so the first paint already shows it.
-  const [selectionFor, setSelectionFor] = useState<{ q: string; data: unknown; failed: boolean }>({
-    q: '',
-    data: undefined,
-    failed: false,
-  });
-  if (selectionFor.q !== q || selectionFor.data !== data || selectionFor.failed !== failed) {
-    setSelectionFor({ q, data, failed });
+  const folderMatches = folders.data?.length ? folders.data : undefined;
+  const [selectionFor, setSelectionFor] = useState<{
+    q: string;
+    data: unknown;
+    failed: boolean;
+    folders?: typeof folderMatches;
+  }>({ q: '', data: undefined, failed: false });
+  if (
+    selectionFor.q !== q ||
+    selectionFor.data !== data ||
+    selectionFor.failed !== failed ||
+    selectionFor.folders !== folderMatches
+  ) {
+    setSelectionFor({ q, data, failed, folders: folderMatches });
     setSelected(firstValue);
   }
 
-  const searching = search.status === 'loading';
+  const searching = search.status === 'loading' || folders.searching;
   const noMatches = search.status === 'done' && notes.length === 0 && transcripts.length === 0;
 
   return (
@@ -315,7 +345,9 @@ export function SearchDialog({
                 {failed && (
                   <>
                     <p role="alert" className="px-2 py-1.5 text-copy-14 text-red-900">
-                      Search isn’t available right now.
+                      {search.status === 'error'
+                        ? 'Search isn’t available right now.'
+                        : 'Folder search isn’t available right now.'}
                     </p>
                     <CommandItem
                       value="result:retry"
