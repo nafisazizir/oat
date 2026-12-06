@@ -185,15 +185,27 @@ export async function searchFolders(
   const q = query.replaceAll('-', ' ');
   const escapeLike = (text: string) => text.replace(/[\\%_]/g, '\\$&');
   const literal = escapeLike(q);
-  const fuzzy = Array.from(q, escapeLike).join('%');
+  const letters = Array.from(q, escapeLike);
   const name = sql`replace(${folder.name}, '-', ' ')`;
+  const inOrder = ilike(name, `%${letters.join('%')}%`);
+  const transpositions = letters.flatMap((letter, i) => {
+    const next = letters[i + 1];
+    if (next === undefined || next === letter) return [];
+    return [`%${[...letters.slice(0, i), next + letter, ...letters.slice(i + 2)].join('%')}%`];
+  });
+  const transposed = transpositions.length
+    ? sql`length(${name}) >= ${letters.length} and ${name} ilike any(array[${sql.join(
+        transpositions.map((pattern) => sql`${pattern}`),
+        sql`, `,
+      )}])`
+    : undefined;
   return db
     .select({ id: folder.id, name: folder.name })
     .from(folder)
     .where(
       and(
         visibleFolders(actor, workspaceId),
-        ilike(name, `%${fuzzy}%`),
+        or(inOrder, transposed),
         excludeIds.length
           ? sql`${folder.id} not in (select jsonb_array_elements_text(${JSON.stringify(excludeIds)}::jsonb))`
           : undefined,
@@ -201,9 +213,10 @@ export async function searchFolders(
     )
     .orderBy(
       sql`case when ${ilike(name, literal)} then 0
-               when ${ilike(name, `${literal}%`)} then 1
-               when ${ilike(name, `%${literal}%`)} then 2
-               else 3 end`,
+                   when ${ilike(name, `${literal}%`)} then 1
+                   when ${ilike(name, `%${literal}%`)} then 2
+                   when ${inOrder} then 3
+                   else 4 end`,
       sql`length(${folder.name})`,
       asc(folder.createdAt),
       asc(folder.id),

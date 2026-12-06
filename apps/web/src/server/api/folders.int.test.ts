@@ -435,6 +435,19 @@ describe('folders', () => {
     expect((await createFolder(owner, { workspaceId: team, name: '   ' })).status).toBe(400);
   });
 
+  it('finds unloaded folders with adjacent letters transposed in the palette query', async () => {
+    const correct = await folderOf(owner, { workspaceId: team, name: 'Project archive' });
+    const exact = await folderOf(owner, { workspaceId: team, name: 'Proejct archive' });
+    await folderOf(owner, { workspaceId: team, name: 'Projaect archive' });
+    expect((await searchFolders(owner, team, 'Proejct archive')).body).toEqual([
+      { id: exact.id, name: exact.name },
+      { id: correct.id, name: correct.name },
+    ]);
+    expect((await searchFolders(owner, team, 'Proejct archive', [exact.id])).body).toEqual([
+      { id: correct.id, name: correct.name },
+    ]);
+  });
+
   it('deny: non-members 404, viewers 403, other people’s private folders 404', async () => {
     denies(
       'GET /api/folders',
