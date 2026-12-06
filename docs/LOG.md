@@ -534,6 +534,11 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Page large web folders](tasks/folder-pagination.md) · The 1,000-note folder
   now mounts 24 rows initially and sends 117,808 rather than 1,882,854 decoded HTML bytes in
   the local Chromium benchmark. Continuation checks the folder and each child's visibility.
+- 2026-12-05 · [Recover a web recording after losing its tab](tasks/stale-live-recording.md) ·
+  Reproduced the Live badge and start failure after Chromium released the recording lock; added
+  same-browser recovery without changing the guard for another device.
+  Review follow-up: keep recognizing the first start if a restarted tab closes before syncing;
+  verified in Chromium with the restart push forced to return HTTP 503.
 - 2026-12-05 · [Assistant message paging](tasks/chat-message-paging.md) · Saved conversations
   open with the newest 50 messages and offer older pages without moving the reading position.
   The 500-message fixture dropped from 814,448 to 81,842 decoded bytes on open.

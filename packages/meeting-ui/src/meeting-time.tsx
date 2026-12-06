@@ -16,6 +16,7 @@ export function MeetingTime({
   startedAt,
   endedAt,
   live = false,
+  inferLive = true,
   timeZone,
   className,
   events,
@@ -24,6 +25,7 @@ export function MeetingTime({
   endedAt: string | null;
   /** Being recorded right now (the desktop knows; the web infers it from a missing end). */
   live?: boolean;
+  inferLive?: boolean;
   /** `undefined` = the viewer's zone. */
   timeZone?: string;
   className?: string;
@@ -32,7 +34,7 @@ export function MeetingTime({
 }) {
   const [now, setNow] = useState(() => Date.now());
   const when = meetingWhen(startedAt, live ? null : endedAt, now, timeZone);
-  const ticking = live || when.inProgress;
+  const ticking = live || (inferLive && when.inProgress);
   useEffect(() => {
     // Keeps "Today" and the in-progress cap current.
     const timer = setInterval(() => setNow(Date.now()), ticking ? 30_000 : 300_000);
