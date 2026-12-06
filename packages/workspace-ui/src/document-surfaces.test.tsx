@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
+import { announceDocumentChange } from './document-events';
 import { FolderView, ShellFolderView } from './folder-view';
 import { WorkspaceHost } from './host';
 import { PageEditor, PageEditorSurface, usePageEditor } from './page-editor';
@@ -441,6 +442,37 @@ describe('PageEditor', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Compare versions' }));
     expect(within(screen.getByTestId('compare-local')).getByText(/Queued body/)).toBeTruthy();
     expect(within(screen.getByTestId('compare-remote')).getByText('Remote body')).toBeTruthy();
+  });
+
+  it('keeps a queued title in conflict review after a sidebar rename and reopen', async () => {
+    const { Wrapper, update } = fake();
+    let rejectSave!: (error: unknown) => void;
+    update.mockImplementationOnce(() => new Promise((_resolve, reject) => (rejectSave = reject)));
+    const page = <PageEditor document={doc} workspace={workspace} />;
+    const { unmount } = render(page, { wrapper: Wrapper });
+    const title = screen.getByRole('textbox', { name: 'Title' });
+    fireEvent.change(title, { target: { value: 'First edit' } });
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledExactlyOnceWith('doc', {
+        baseVersion: 1,
+        title: 'First edit',
+      }),
+    );
+
+    const renamed = { ...doc, version: 2, title: 'Sidebar title' };
+    act(() => {
+      fireEvent.change(title, { target: { value: 'Queued title' } });
+      announceDocumentChange(renamed);
+    });
+    await act(async () => rejectSave(stale(renamed)));
+    expect(screen.getByRole('button', { name: 'Compare versions' })).toBeTruthy();
+    unmount();
+
+    const reopened = fake();
+    render(<PageEditor document={renamed} workspace={workspace} />, { wrapper: reopened.Wrapper });
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Queued title');
+    expect(screen.getByRole('button', { name: 'Compare versions' })).toBeTruthy();
+    expect(reopened.update).not.toHaveBeenCalled();
   });
 
   it('locks a conflicting note, compares and copies its edits, and keeps them against the reviewed version', async () => {

@@ -466,6 +466,7 @@ export function useAutosave({
     const listener = (event: Event) => {
       const detail = (event as CustomEvent<DocumentChangedDetail>).detail;
       if (stopped.current || detail.id !== id || detail.version <= versionRef.current) return;
+      flushDraft();
       versionRef.current = detail.version;
       base.current = { ...base.current, title: detail.title };
       if (pending.current?.title === undefined && inFlight.current?.patch.title === undefined) {
@@ -474,7 +475,7 @@ export function useAutosave({
     };
     window.addEventListener(DOCUMENT_CHANGED_EVENT, listener);
     return () => window.removeEventListener(DOCUMENT_CHANGED_EVENT, listener);
-  }, [id]);
+  }, [id, flushDraft]);
 
   // Leaving: warn while something is unsaved; flush when the tab is hidden or the editor unmounts.
   useEffect(() => {
