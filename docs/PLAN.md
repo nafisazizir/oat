@@ -1,6 +1,6 @@
 # Oat — Plan & Task Board
 
-- [ ] Recover web recording after losing its tab. [task](tasks/stale-live-recording.md)
+- [ ] Eighth scout finding 2: copy the full transcript. [task](tasks/full-transcript-copy.md)
 
 - [ ] Seventh scout finding 9: skip the desktop sidebar dataset reload after an empty sync.
   [task](tasks/idle-sync-sidebar-reload.md)
@@ -17,6 +17,8 @@
 
 - [ ] Third scout finding 6: retry opening a saved chat in place after a load failure.
   [task](tasks/saved-chat-retry.md)
+
+- [ ] Recover web recording after losing its tab. [task](tasks/stale-live-recording.md)
 
 - [ ] Second scout finding 10: show the result of copying a transcript.
   [task](tasks/copy-transcript-feedback.md)

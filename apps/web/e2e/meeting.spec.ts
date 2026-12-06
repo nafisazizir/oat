@@ -39,7 +39,7 @@ const TALK = [
 /** A recorded meeting note: 40 lines over ~13 minutes, one attendee from the calendar. */
 async function seedMeeting(
   page: Page,
-  { live = false, title = unique('Lakeside pilot sync') } = {},
+  { live = false, title = unique('Lakeside pilot sync'), transcriptLength = 40 } = {},
 ): Promise<{ doc: DocumentDetail; lines: string[] }> {
   const doc = await apiCreateDocument(page, {
     title,
@@ -47,7 +47,10 @@ async function seedMeeting(
   });
   const port = new URL(page.url()).port || '80';
   const db = createDb(readFileSync(databaseUrlFile(port), 'utf8').trim(), { max: 1 });
-  const lines = Array.from({ length: 40 }, (_, i) => `${doc.id}-l${String(i).padStart(2, '0')}`);
+  const lines = Array.from(
+    { length: transcriptLength },
+    (_, i) => `${doc.id}-l${String(i).padStart(2, '0')}`,
+  );
   try {
     const [m] = await db
       .insert(meeting)
@@ -65,13 +68,15 @@ async function seedMeeting(
     });
     await db.insert(transcriptSegment).values(
       lines.map((id, i) => {
-        const [source, text] = TALK[i % TALK.length]!;
+        const long = transcriptLength > 40;
+        const [source, text] = long ? ['mic' as const, `Line ${i + 1}`] : TALK[i % TALK.length]!;
+        const startMs = i * (long ? 1_000 : 20_000);
         return {
           id,
           meetingId: m!.id,
           source,
-          startMs: i * 20_000,
-          endMs: i * 20_000 + 6_000,
+          startMs,
+          endMs: startMs + (long ? 500 : 6_000),
           text,
         };
       }),
@@ -171,8 +176,73 @@ for (const outcome of ['success', 'failure'] as const) {
   });
 }
 
+for (const { window, transcriptLength, lastLine } of [
+  { window: 'initial', transcriptLength: 5_001, lastLine: '1:23:20 · Me: Line 5001' },
+  { window: 'centered', transcriptLength: 5_002, lastLine: '1:23:21 · Me: Line 5002' },
+]) {
+  test(`copy complete transcript from the ${window} window`, async ({
+    page,
+    context,
+    baseURL,
+  }, testInfo) => {
+    const { doc, lines } = await seedMeeting(page, { transcriptLength });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL });
+    const focused = window === 'centered';
+    await page.goto(`/d/${doc.id}${focused ? `?seg=${lines[2_500]}` : ''}`);
+    if (!focused) await page.getByTestId('transcript-toggle').click();
+
+    const transcript = panel(page);
+    const later = transcript.getByRole('button', { name: 'Load later' });
+    const earlier = transcript.getByRole('button', { name: 'Load earlier' });
+    await expect(later).toBeVisible();
+    if (focused) await expect(earlier).toBeVisible();
+
+    await transcript.getByRole('button', { name: 'Copy transcript' }).click();
+    await expect(transcript.locator('header').getByRole('status')).toHaveText('Transcript copied');
+    const copied = (await page.evaluate(() => navigator.clipboard.readText())).split('\n');
+    expect.soft(copied, 'copied line count').toHaveLength(transcriptLength);
+    expect.soft(copied[0], 'first copied line').toBe('0:00 · Me: Line 1');
+    expect.soft(copied.at(-1), 'last copied line').toBe(lastLine);
+    await expect(later).toBeVisible();
+    if (focused) await expect(earlier).toBeVisible();
+
+    if (process.env.E2E_SCREENSHOTS) {
+      await testInfo.attach('clipboard-summary', {
+        body: JSON.stringify({ count: copied.length, first: copied[0], last: copied.at(-1) }),
+        contentType: 'application/json',
+      });
+      await page.screenshot({ path: testInfo.outputPath('copy-transcript.png') });
+    }
+  });
+}
+
 test.describe('transcript request failures', () => {
   test.use({ allowConsoleErrors: true });
+
+  test('copy complete transcript leaves the clipboard unchanged when a page fails', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const { doc } = await seedMeeting(page, { transcriptLength: 5_001 });
+    await page.route(`**/api/documents/${doc.id}/meeting?transcript=1&afterMs=*`, (route) =>
+      route.fulfill({ status: 503 }),
+    );
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL });
+    await page.goto(`/d/${doc.id}`);
+    await page.evaluate(() => navigator.clipboard.writeText('Keep this text'));
+    await page.getByTestId('transcript-toggle').click();
+    const transcript = panel(page);
+    await expect(transcript.getByRole('button', { name: 'Load later' })).toBeVisible();
+    const copy = transcript.getByRole('button', { name: 'Copy transcript' });
+    await copy.click();
+    await expect(
+      page.getByRole('region', { name: /^Notifications/ }).getByText('Couldn’t copy transcript'),
+    ).toBeVisible();
+    await expect(transcript.locator('header').getByRole('status')).toBeEmpty();
+    await expect(copy).toBeEnabled();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Keep this text');
+  });
 
   test('closed transcript omits lines from the document and fetches them on demand', async ({
     page,

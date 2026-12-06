@@ -88,6 +88,24 @@ export const meetingApi = {
     request<void>('DELETE', `/api/documents/${enc(documentId)}/calendar-event`),
 };
 
+export async function getCompleteTranscript(documentId: string): Promise<TranscriptLine[]> {
+  const lines: TranscriptLine[] = [];
+  let page = await meetingApi.get(documentId, { transcript: true });
+  while (page.transcript && page.transcriptWindow) {
+    lines.push(...page.transcript);
+    if (!page.transcriptWindow.hasAfter) return lines;
+    const last = page.transcript.at(-1);
+    if (!last) break;
+    page = await meetingApi.get(documentId, {
+      transcript: true,
+      afterMs: last.startMs,
+      afterId: last.id,
+    });
+    if (!page.transcriptWindow?.hasBefore) break;
+  }
+  throw new Error('Could not read the complete transcript.');
+}
+
 /**
  * Live polling (3.4): the lines before `fromMs` as we have them, then what the server sent from `fromMs` on
  * (it re-sends the lines starting exactly there, so nothing is duplicated or lost at the seam).
