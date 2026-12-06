@@ -271,7 +271,6 @@ test.describe('template menu and errors', () => {
     await expect(items.filter({ hasText: renamed })).toBeVisible();
     await expect(items.filter({ hasText: added.name })).toBeVisible();
     await expect(items.filter({ hasText: original.name })).toHaveCount(0);
-    await evidence(page, 'enhance-template-menu-refreshed');
     await page.keyboard.press('Escape');
 
     const deleted = await page.request.delete(`/api/templates/${added.id}`, { headers });
