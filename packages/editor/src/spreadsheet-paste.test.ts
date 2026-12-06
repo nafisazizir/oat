@@ -139,6 +139,17 @@ describe('clipboard paste', () => {
     expect(validateDoc(editor.getJSON())).toEqual({ ok: true });
   });
 
+  it('keeps the explicit href when a spreadsheet link label looks like a different URL', () => {
+    paste(
+      '',
+      '<table><tr><td><a href="https://example.org/spec">https://example.com</a></td></tr></table>',
+    );
+
+    const link = editor.view.dom.querySelector('a');
+    expect(link?.textContent).toBe('https://example.com');
+    expect(link?.getAttribute('href')).toBe('https://example.org/spec');
+  });
+
   it('keeps ordinary text paste on the default path', () => {
     paste('First line\nSecond line');
 

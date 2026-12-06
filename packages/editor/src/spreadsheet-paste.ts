@@ -133,9 +133,7 @@ export const SpreadsheetPaste = Extension.create({
             spreadsheet = false;
             if (!slice.content.size) return false;
             const tr = view.state.tr.replaceSelection(new Slice(slice.content, 0, 0));
-            view.dispatch(
-              closeHistory(tr).setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView(),
-            );
+            view.dispatch(closeHistory(tr).setMeta('paste', true).scrollIntoView());
             return true;
           },
           transformPastedHTML(html, view) {
