@@ -318,6 +318,98 @@ describe('PageEditor', () => {
     expect(JSON.stringify(update.mock.calls[1]![1].contentJson)).toContain('Edited body');
     expect(host.refresh).toHaveBeenCalledTimes(1);
   });
+  it('checkpoints the latest edits at a bounded interval while typing', async () => {
+    const { Wrapper, update } = fake('unavailable');
+    const { unmount } = render(<PageEditor document={doc} workspace={workspace} />, {
+      wrapper: Wrapper,
+    });
+    const title = screen.getByRole('textbox', { name: 'Title' });
+    const write = vi.spyOn(Storage.prototype, 'setItem');
+    vi.useFakeTimers();
+    try {
+      fireEvent.change(title, { target: { value: 'Fi' } });
+      await act(() => vi.advanceTimersByTimeAsync(200));
+      fireEvent.change(title, { target: { value: 'First' } });
+      expect(write).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(50));
+      expect(write).toHaveBeenCalledOnce();
+      expect(JSON.parse(write.mock.calls[0]![1]).patch).toEqual({ title: 'First' });
+      expect(update).not.toHaveBeenCalled();
+
+      fireEvent.change(title, { target: { value: 'First and second' } });
+      await act(() => vi.advanceTimersByTimeAsync(650));
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(write.mock.calls[1]![1]).patch).toEqual({ title: 'First and second' });
+      expect(update).toHaveBeenCalledExactlyOnceWith('doc', {
+        baseVersion: 1,
+        title: 'First and second',
+      });
+    } finally {
+      unmount();
+      vi.useRealTimers();
+      write.mockRestore();
+    }
+  });
+  it.each(['pagehide', 'visibilitychange', 'unmount'])(
+    'recovers the latest edits after %s while a save is in flight',
+    async (boundary) => {
+      const failed = fake('unavailable');
+      let rejectSave!: (error: unknown) => void;
+      failed.update.mockImplementationOnce(
+        () => new Promise((_resolve, reject) => (rejectSave = reject)),
+      );
+      let state: ReturnType<typeof usePageEditor> | undefined;
+      const mounted = render(
+        <PageEditor document={doc} workspace={workspace}>
+          <PageEditorSurface />
+          <Capture
+            onChange={(next) => {
+              state = next;
+            }}
+          />
+        </PageEditor>,
+        { wrapper: failed.Wrapper },
+      );
+      await waitFor(() => expect(state?.editorRef.current).toBeTruthy());
+      const title = screen.getByRole('textbox', { name: 'Title' });
+      fireEvent.change(title, { target: { value: 'First edit' } });
+      act(() => state!.autosave.retry());
+      expect(failed.update).toHaveBeenCalledOnce();
+
+      fireEvent.change(title, { target: { value: 'First edit plus another' } });
+      act(() => {
+        state!.editorRef.current!.commands.insertContent('First body edit');
+        state!.editorRef.current!.commands.insertContent(' plus another');
+      });
+      const stored = () => JSON.parse(window.localStorage.getItem(window.localStorage.key(0)!)!);
+      expect(stored().patch).toEqual({ title: 'First edit' });
+
+      if (boundary === 'unmount') mounted.unmount();
+      else if (boundary === 'visibilitychange') {
+        const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+        try {
+          fireEvent(document, new Event(boundary));
+        } finally {
+          hidden.mockRestore();
+        }
+      } else fireEvent(window, new Event(boundary));
+      const { patch } = stored();
+      expect(patch.title).toBe('First edit plus another');
+      expect(JSON.stringify(patch.contentJson)).toContain('First body edit plus another');
+      await act(async () => rejectSave(new OatApiError(503, 'unavailable', 'Couldn’t save')));
+      mounted.unmount();
+
+      const reopened = fake();
+      render(<PageEditor document={remote} workspace={workspace} />, { wrapper: reopened.Wrapper });
+      expect(screen.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', patch.title);
+      expect(await screen.findByRole('textbox', { name: 'Note' })).toHaveProperty(
+        'textContent',
+        expect.stringContaining('First body edit plus another'),
+      );
+      expect(screen.getByRole('button', { name: 'Compare versions' })).toBeTruthy();
+      expect(reopened.update).not.toHaveBeenCalled();
+    },
+  );
   it('rebases a non-overlapping stale-version save', async () => {
     const { Wrapper, update } = fake('rebase');
     render(<PageEditor document={doc} workspace={workspace} />, { wrapper: Wrapper });
