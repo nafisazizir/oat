@@ -65,6 +65,7 @@ import type { DocumentDetail } from '@/lib/api-types';
 import {
   appendLines,
   eventLinkError,
+  getCompleteTranscript,
   maybeLive,
   type MeetingNoteInfo,
   meetingApi,
@@ -75,6 +76,7 @@ import {
   type DeepLinkFocus,
   focusedLine,
   segmentHref,
+  type TranscriptLine,
   wantsTranscript,
 } from '@/lib/transcript';
 import { useHydrated } from '@/lib/use-hydrated';
@@ -83,6 +85,26 @@ import type { WorkspaceAudience } from '@/lib/workspace';
 
 const OPEN_KEY = 'oat.transcript.open';
 const POLL_MS = 5_000;
+
+function transcriptItems(
+  lines: readonly TranscriptLine[],
+  localSegments: readonly TranscriptItem[],
+): TranscriptItem[] {
+  const merged = new Map<string, TranscriptItem>(
+    lines.map((l) => [
+      l.id,
+      {
+        id: l.id,
+        source: l.source,
+        startMs: l.startMs,
+        text: l.text,
+        ...(l.source === 'system' && l.speaker !== 'Them' ? { speaker: l.speaker } : {}),
+      },
+    ]),
+  );
+  for (const segment of localSegments) merged.set(segment.id, segment);
+  return [...merged.values()].sort((a, b) => a.startMs - b.startMs);
+}
 
 export function MeetingNote({
   document: doc,
@@ -342,22 +364,10 @@ export function MeetingNote({
     };
   }, [bounds, polling, doc.id, lastStart, lines, now]);
 
-  const items = useMemo<TranscriptItem[]>(() => {
-    const merged = new Map<string, TranscriptItem>(
-      lines.map((l) => [
-        l.id,
-        {
-          id: l.id,
-          source: l.source,
-          startMs: l.startMs,
-          text: l.text,
-          ...(l.source === 'system' && l.speaker !== 'Them' ? { speaker: l.speaker } : {}),
-        },
-      ]),
-    );
-    if (recordingHere) for (const segment of recording.segments) merged.set(segment.id, segment);
-    return [...merged.values()].sort((a, b) => a.startMs - b.startMs);
-  }, [lines, recordingHere, recording.segments]);
+  const items = useMemo(
+    () => transcriptItems(lines, recordingHere ? recording.segments : []),
+    [lines, recordingHere, recording.segments],
+  );
   const recordedLineCount = loadedTranscript?.length ?? initial.transcriptCount ?? 0;
 
   const eventPicker = {
@@ -530,6 +540,15 @@ export function MeetingNote({
             open ? (
               <TranscriptSheet
                 items={items}
+                {...(bounds?.hasBefore || bounds?.hasAfter
+                  ? {
+                      loadCopyItems: async () =>
+                        transcriptItems(
+                          await getCompleteTranscript(doc.id),
+                          recordingHere ? recording.segments : [],
+                        ),
+                    }
+                  : {})}
                 onClose={closePanel}
                 footer={
                   <>

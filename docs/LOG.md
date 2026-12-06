@@ -537,6 +537,8 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Assistant message paging](tasks/chat-message-paging.md) · Saved conversations
   open with the newest 50 messages and offer older pages without moving the reading position.
   The 500-message fixture dropped from 814,448 to 81,842 decoded bytes on open.
+- 2026-12-05 · [Copy the full transcript](tasks/full-transcript-copy.md) · Chromium copied all
+  5,001 initial-window and 5,002 centered-window segments without changing the reader window.
 - 2026-12-06 · [Coalesced draft writes](tasks/3.3-documents.md#follow-up-coalesced-draft-writes) ·
   Note edits no longer write a full draft per keystroke. Editor tests cover the checkpoint cadence
   and restoring newer edits across page hide, visibility change, and unmount after a failed save.
