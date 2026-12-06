@@ -58,7 +58,7 @@ import { type ApiDeps, apiRoute, readJson } from './route';
  *   PATCH  /api/documents/:id/share                  { visibility?, shareTranscript?, rotateLink? }
  *                                                    (409 `private_folder` inside a private folder)
  *   GET    /api/folders?workspaceId=…                folders the actor can see
- *          with q, only bounded folder title matches for the command palette
+ *   POST   /api/folders/search                       bounded folder title matches for the palette
  *   POST   /api/folders                              create → 201 FolderSummary
  *   PATCH  /api/folders/:id                          { name }
  *   DELETE /api/folders/:id                          delete folder + subfolders, trash their documents
@@ -107,7 +107,11 @@ const CreateFolder = z.strictObject({
 });
 
 const RenameFolder = z.strictObject({ name: z.string().max(1000) });
-const FolderSearchQuery = z.string().trim().min(1).max(MAX_NAME_LENGTH);
+const FolderSearch = z.strictObject({
+  workspaceId: Id,
+  q: z.string().trim().min(1).max(MAX_NAME_LENGTH),
+  excludeIds: z.array(Id),
+});
 
 const MoveFolder = z.strictObject({ parentId: Id.nullable(), makePrivate: z.boolean().optional() });
 
@@ -259,20 +263,22 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
     },
     /** `/api/folders` */
     folders: {
-      GET: apiRoute(deps, async ({ db, actor, url }) => {
-        const workspaceId = workspaceParam(url);
-        const q = url.searchParams.get('q');
-        if (q === null) return listFolders(db, actor, workspaceId);
-        const parsed = FolderSearchQuery.safeParse(q);
-        if (!parsed.success) throw badRequest('Enter a valid folder search query.');
-        return searchFolders(db, actor, workspaceId, parsed.data);
-      }),
+      GET: apiRoute(deps, async ({ db, actor, url }) =>
+        listFolders(db, actor, workspaceParam(url)),
+      ),
       POST: apiRoute(
         deps,
         async ({ db, actor, request }) =>
           createFolder(db, actor, await readJson(request, CreateFolder)),
         { status: 201 },
       ),
+    },
+    /** `/api/folders/search` */
+    folderSearch: {
+      POST: apiRoute(deps, async ({ db, actor, request }) => {
+        const { workspaceId, q, excludeIds } = await readJson(request, FolderSearch);
+        return searchFolders(db, actor, workspaceId, q, excludeIds);
+      }),
     },
     /** `/api/folders/[id]` */
     folder: {

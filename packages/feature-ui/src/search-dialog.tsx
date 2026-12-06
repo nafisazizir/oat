@@ -123,12 +123,12 @@ export function SearchDialog({
   open,
   onOpenChange: setOpen,
   commandGroups = [],
-  searchWorkspaceFolders = false,
+  loadedFolderIds,
 }: {
   open: boolean;
   onOpenChange(open: boolean): void;
   commandGroups?: SearchCommandGroup[];
-  searchWorkspaceFolders?: boolean;
+  loadedFolderIds?: readonly string[];
 }) {
   const { workspaceId, navigate } = useFeatureUi();
   const [query, setQuery] = useState('');
@@ -141,7 +141,7 @@ export function SearchDialog({
     attempt,
   });
   const q = search.status === 'idle' || search.status === 'validation' ? '' : search.query;
-  const folders = useFolderSearch(open && searchWorkspaceFolders ? q : '', attempt);
+  const folders = useFolderSearch(open ? q : '', attempt, loadedFolderIds);
   const failed = search.status === 'error' || folders.failed;
   const data = search.status === 'done' ? search.data : undefined;
   const notes = q ? (data?.notes?.items ?? []) : [];
@@ -166,7 +166,7 @@ export function SearchDialog({
   const resultIds = new Set(notes.map((hit) => hit.id));
   const local = commandGroups.map((group) => {
     const suggestions =
-      !q && searchWorkspaceFolders && group.kind === 'documents'
+      !q && loadedFolderIds && group.kind === 'documents'
         ? group.items.slice(0, IDLE_DOCUMENT_LIMIT)
         : group.items;
     const items = suggestions

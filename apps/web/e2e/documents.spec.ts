@@ -182,11 +182,13 @@ test('searches unloaded folders without fetching the workspace folder tree on op
   } finally {
     await db.$client.end();
   }
-  const folderReads: string[] = [];
+  const folderReads: Array<{ path: string; body: { q: string; excludeIds: string[] } | null }> = [];
   page.on('request', (request) => {
-    if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/folders') {
-      folderReads.push(request.url());
-    }
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'GET' && path === '/api/folders')
+      folderReads.push({ path, body: null });
+    if (request.method() === 'POST' && path === '/api/folders/search')
+      folderReads.push({ path, body: request.postDataJSON() });
   });
   await page.goto('/home');
   const tree = page.getByTestId('page-tree');
@@ -222,7 +224,11 @@ test('searches unloaded folders without fetching the workspace folder tree on op
   await expect(page).toHaveURL(`/d/${hiddenId}`);
   await evidence33(page, 'palette-folder-opened');
   expect(folderReads).toHaveLength(1);
-  expect(new URL(folderReads[0]!).searchParams.get('q')).toBe('Quarterly project');
+  expect(folderReads[0]).toMatchObject({
+    path: '/api/folders/search',
+    body: { q: 'Quarterly project', excludeIds: expect.arrayContaining(['palette-folder-23']) },
+  });
+  expect(folderReads[0]!.body?.excludeIds).not.toContain(hiddenId);
 });
 
 test('pages folder contents, keeps nested folders and hides private folders from other users', async ({

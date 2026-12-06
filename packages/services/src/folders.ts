@@ -179,6 +179,7 @@ export async function searchFolders(
   actor: Actor,
   workspaceId: string,
   query: string,
+  excludeIds: readonly string[],
 ): Promise<Pick<FolderSummary, 'id' | 'name'>[]> {
   requireMember(actor, workspaceId);
   const q = query.replaceAll('-', ' ');
@@ -189,7 +190,15 @@ export async function searchFolders(
   return db
     .select({ id: folder.id, name: folder.name })
     .from(folder)
-    .where(and(visibleFolders(actor, workspaceId), ilike(name, `%${fuzzy}%`)))
+    .where(
+      and(
+        visibleFolders(actor, workspaceId),
+        ilike(name, `%${fuzzy}%`),
+        excludeIds.length
+          ? sql`${folder.id} not in (select jsonb_array_elements_text(${JSON.stringify(excludeIds)}::jsonb))`
+          : undefined,
+      ),
+    )
     .orderBy(
       sql`case when ${ilike(name, literal)} then 0
                when ${ilike(name, `${literal}%`)} then 1

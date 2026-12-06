@@ -43,6 +43,13 @@ export function CommandMenu() {
   const { documents, workspaces, workspace } = useShellData();
   const shortcutModifier = useShortcutModifier();
   const paginated = useTreePagination() !== null;
+  const loadedFolderIds = useMemo(
+    () =>
+      paginated
+        ? documents.filter((node) => node.kind === 'folder').map((node) => node.id)
+        : undefined,
+    [documents, paginated],
+  );
   const local = buildHostCommands({
     navigate: host.navigate,
     documents,
@@ -68,7 +75,7 @@ export function CommandMenu() {
       open={open}
       onOpenChange={setOpen}
       commandGroups={local}
-      searchWorkspaceFolders={paginated}
+      loadedFolderIds={loadedFolderIds}
     />
   );
 }

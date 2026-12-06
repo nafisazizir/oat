@@ -391,7 +391,7 @@ describe('SearchDialog', () => {
   it('ignores a late folder response when the palette query changes', async () => {
     const value = adapter([]);
     let finishOld!: (rows: Array<{ id: string; name: string }>) => void;
-    const searchFolders = vi.spyOn(value.client.folders, 'search').mockImplementation((_, q) =>
+    const searchFolders = vi.spyOn(value.client.folders, 'search').mockImplementation(({ q }) =>
       q === 'Old'
         ? new Promise((resolve) => {
             finishOld = resolve;
@@ -409,7 +409,7 @@ describe('SearchDialog', () => {
         open
         onOpenChange={vi.fn()}
         commandGroups={[{ heading: 'Pages', kind: 'documents', items }]}
-        searchWorkspaceFolders
+        loadedFolderIds={['loaded-folder']}
       />,
       { wrapper: wrap(value) },
     );
@@ -418,7 +418,8 @@ describe('SearchDialog', () => {
     expect(searchFolders).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: 'Old' } });
     await waitFor(() => expect(finishOld).toBeDefined());
-    const oldSignal = searchFolders.mock.calls[0]?.[2]?.signal;
+    expect(searchFolders.mock.calls[0]?.[0]).toMatchObject({ excludeIds: ['loaded-folder'] });
+    const oldSignal = searchFolders.mock.calls[0]?.[1]?.signal;
     fireEvent.change(input, { target: { value: 'New' } });
     expect(oldSignal?.aborted).toBe(true);
     await screen.findByRole('option', { name: 'New archive', selected: true });

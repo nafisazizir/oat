@@ -61,12 +61,17 @@ const listFolders = (as: TestUser | null, workspaceId: string) =>
   call<FolderSummary[]>(h.api.folders.GET, 'GET', `/api/folders?workspaceId=${workspaceId}`, {
     as,
   });
-const searchFolders = (as: TestUser | null, workspaceId: string, q: string) =>
+const searchFolders = (
+  as: TestUser | null,
+  workspaceId: string,
+  q: string,
+  excludeIds: string[] = [],
+) =>
   call<Pick<FolderSummary, 'id' | 'name'>[]>(
-    h.api.folders.GET,
-    'GET',
-    `/api/folders?${new URLSearchParams({ workspaceId, q })}`,
-    { as },
+    h.api.folderSearch.POST,
+    'POST',
+    '/api/folders/search',
+    { as, body: { workspaceId, q, excludeIds } },
   );
 const rename = (as: TestUser | null, id: string, name: string) =>
   call<FolderSummary>(h.api.folder.PATCH, 'PATCH', `/api/folders/${id}`, {
@@ -392,6 +397,11 @@ describe('folders', () => {
     expect(matches.body).toHaveLength(20);
     expect(matches.body[0]).toEqual({ id: exact.id, name: exact.name });
     expect(matches.body.slice(1).every(({ name }) => names.includes(name))).toBe(true);
+    const loadedIds = matches.body.map(({ id }) => id);
+    const remaining = await searchFolders(member, team, prefix, loadedIds);
+    expect(remaining.status).toBe(200);
+    expect(remaining.body).toHaveLength(6);
+    expect(remaining.body.every(({ id }) => !loadedIds.includes(id))).toBe(true);
     expect((await searchFolders(member, team, 'pal%_arc24')).body).toEqual([
       { id: 'search-folder-24', name: names[24] },
     ]);
@@ -428,6 +438,7 @@ describe('folders', () => {
   it('deny: non-members 404, viewers 403, other people’s private folders 404', async () => {
     denies(
       'GET /api/folders',
+      'POST /api/folders/search',
       'POST /api/folders',
       'PATCH /api/folders/[id]',
       'DELETE /api/folders/[id]',

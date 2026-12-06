@@ -7,35 +7,42 @@ import { useFeatureUi } from './provider';
 
 type Matches = Awaited<ReturnType<OatClient['folders']['search']>>;
 
-export function useFolderSearch(q: string, attempt: number) {
+export function useFolderSearch(q: string, attempt: number, loadedFolderIds?: readonly string[]) {
   const { client, workspaceId, user } = useFeatureUi();
   const key = JSON.stringify([workspaceId, user.id, q, attempt]);
-  const [result, setResult] = useState<{ key: string; data: Matches | null }>();
-  if (result && result.key !== key) setResult(undefined);
+  const [result, setResult] = useState<{
+    key: string;
+    loadedFolderIds: readonly string[];
+    data: Matches | null;
+  }>();
+  const current =
+    result?.key === key && result.loadedFolderIds === loadedFolderIds ? result : undefined;
+  if (result && !current) setResult(undefined);
 
   useEffect(() => {
-    if (!q) return;
+    if (!q || !loadedFolderIds) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      void client.folders.search(workspaceId, q, { signal: controller.signal }).then(
-        (data) => {
-          if (!controller.signal.aborted) setResult({ key, data });
-        },
-        () => {
-          if (!controller.signal.aborted) setResult({ key, data: null });
-        },
-      );
+      void client.folders
+        .search({ workspaceId, q, excludeIds: loadedFolderIds }, { signal: controller.signal })
+        .then(
+          (data) => {
+            if (!controller.signal.aborted) setResult({ key, loadedFolderIds, data });
+          },
+          () => {
+            if (!controller.signal.aborted) setResult({ key, loadedFolderIds, data: null });
+          },
+        );
     }, 150);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [client, key, q, workspaceId]);
+  }, [client, key, loadedFolderIds, q, workspaceId]);
 
-  const current = result?.key === key ? result : undefined;
   return {
     data: current?.data ?? undefined,
     failed: current?.data === null,
-    searching: !!q && !current,
+    searching: !!q && !!loadedFolderIds && !current,
   };
 }
