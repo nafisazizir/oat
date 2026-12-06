@@ -327,6 +327,16 @@ test('creates a page, writes with the slash menu, and it persists across a reloa
   const menu = page.getByRole('listbox', { name: 'Insert block' });
   await expect(menu).toBeVisible();
   await evidence33(page, 'editor-slash-menu');
+  await page.keyboard.press('Shift+Tab');
+  await expect(menu).toBeHidden();
+  await expect(editor(page)).toBeFocused();
+  await expect(editor(page).locator('p').first()).toHaveText('/head');
+  await expect(editor(page).locator('h1')).toHaveCount(0);
+
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('/head');
+  await expect(menu).toBeVisible();
   await page.keyboard.press('Enter');
   await page.keyboard.type('Goals');
   await page.keyboard.press('Enter');

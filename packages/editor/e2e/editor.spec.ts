@@ -155,6 +155,40 @@ for (const item of SLASH_CASES) {
   });
 }
 
+for (const { query, label } of [
+  { query: '/heading', label: 'Insert block' },
+  { query: '@pri', label: 'Mention a person' },
+]) {
+  test(`Shift+Tab dismisses ${label} without accepting the selected option`, async ({ page }) => {
+    const editor = await openPlayground(page);
+    const menu = page.getByRole('listbox', { name: label });
+    await page.keyboard.type(query);
+    await expect(menu.getByRole('option', { selected: true })).toBeVisible();
+    const before = await getJSON(page);
+
+    await page.keyboard.press('Shift+Tab');
+
+    await expect(menu).toBeHidden();
+    expect(await getJSON(page)).toEqual(before);
+    await expect(editor).toHaveText(query);
+    await expect(page.getByRole('textbox', { name: 'Note' })).toBeFocused();
+  });
+}
+
+test('Tab accepts the selected slash command', async ({ page }) => {
+  const editor = await openPlayground(page);
+  const menu = page.getByRole('listbox', { name: 'Insert block' });
+  await page.keyboard.type('/heading');
+  await expect(menu.getByRole('option', { name: /Heading 1/, selected: true })).toBeVisible();
+
+  await page.keyboard.press('Tab');
+
+  await expect(menu).toBeHidden();
+  await expect(page.getByRole('textbox', { name: 'Note' })).toBeFocused();
+  await page.keyboard.type('Heading accepted with Tab');
+  await expect(editor.locator('h1')).toHaveText('Heading accepted with Tab');
+});
+
 test('slash menu inserts a divider and filters with keyboard navigation', async ({ page }) => {
   const editor = await openPlayground(page);
   await page.keyboard.type('/head');
