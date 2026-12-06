@@ -1,0 +1,96 @@
+// @vitest-environment jsdom
+import { Editor } from '@tiptap/core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { createExtensions } from './extensions.ts';
+import { validateDoc } from './schema.ts';
+
+const tsv = 'Owner\tStatus\r\nAlex\tDone\r\nSam\tBlocked\r\n';
+const table =
+  '<google-sheets-html-origin><table><tbody><tr><th>Owner</th><th>Status</th></tr>' +
+  '<tr><td>Alex</td><td>Done</td></tr><tr><td>Sam</td><td>Blocked</td></tr>' +
+  '</tbody></table></google-sheets-html-origin>';
+
+let editor: Editor;
+
+beforeEach(() => {
+  editor = new Editor({ element: document.createElement('div'), extensions: createExtensions() });
+});
+
+afterEach(() => editor.destroy());
+
+function paste(text: string, html = '') {
+  const event = new Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', {
+    value: {
+      getData: (type: string) => (type === 'text/plain' ? text : type === 'text/html' ? html : ''),
+    },
+  });
+  editor.view.dom.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+}
+
+function rows() {
+  return Array.from(editor.view.dom.querySelectorAll('p'), (row) => row.textContent);
+}
+
+describe('clipboard paste', () => {
+  it.each([
+    ['spreadsheet HTML and TSV', tsv, table],
+    ['spreadsheet HTML alone', '', table],
+    ['plain TSV', tsv, ''],
+  ])('keeps rows and cells for %s, in one undo step', (_label, text, html) => {
+    paste(text, html);
+
+    expect(rows()).toEqual(['| Owner | Status |', '| Alex | Done |', '| Sam | Blocked |']);
+    expect(validateDoc(editor.getJSON())).toEqual({ ok: true });
+    expect(editor.commands.undo()).toBe(true);
+    expect(editor.state.doc.textContent).toBe('');
+  });
+
+  it('undoes a spreadsheet paste without undoing the text typed immediately before it', () => {
+    editor.commands.insertContent('Keep this.');
+    paste(tsv);
+
+    expect(editor.commands.undo()).toBe(true);
+    expect(rows()).toEqual(['Keep this.']);
+  });
+
+  it('keeps empty cells and literal delimiters distinguishable', () => {
+    paste('\tStatus\t\nSam | Lee\tBlocked\t');
+
+    expect(rows()).toEqual(['|  | Status |  |', '| Sam \\| Lee | Blocked |  |']);
+  });
+
+  it('keeps quoted TSV cells with line breaks and tabs together', () => {
+    paste('Name\tNotes\nSam\t"line one\nline two\t""quoted"""');
+
+    expect(rows()).toEqual(['| Name | Notes |', '| Sam | line one\\nline two\\t"quoted" |']);
+  });
+
+  it('keeps surrounding rich text and only rewrites the HTML table', () => {
+    paste('', '<p><em>Before</em></p>' + table + '<p><strong>After</strong></p>');
+
+    expect(rows()).toEqual([
+      'Before',
+      '| Owner | Status |',
+      '| Alex | Done |',
+      '| Sam | Blocked |',
+      'After',
+    ]);
+    expect(editor.getHTML()).toContain('<em>Before</em>');
+    expect(editor.getHTML()).toContain('<strong>After</strong>');
+  });
+
+  it('keeps ordinary text paste on the default path', () => {
+    paste('First line\nSecond line');
+
+    expect(editor.getHTML()).toMatch(/>First line<\/p><p[^>]*>Second line<\/p>/);
+  });
+
+  it('keeps non-table HTML paste on the default path', () => {
+    paste('Plain fallback', '<p><strong>Bold</strong> and <em>italic</em></p>');
+
+    expect(editor.getHTML()).toContain('<strong>Bold</strong> and <em>italic</em>');
+  });
+});

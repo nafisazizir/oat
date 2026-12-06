@@ -1,5 +1,8 @@
 # Oat — Plan & Task Board
 
+- [ ] Ninth scout finding 2: preserve rows and cells when pasting spreadsheet data.
+  [task](tasks/spreadsheet-paste.md)
+
 - [ ] Eighth scout finding 2: copy the full transcript. [task](tasks/full-transcript-copy.md)
 
 - [ ] Seventh scout finding 9: skip the desktop sidebar dataset reload after an empty sync.
