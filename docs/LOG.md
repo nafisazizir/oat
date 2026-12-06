@@ -544,3 +544,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   The 500-message fixture dropped from 814,448 to 81,842 decoded bytes on open.
 - 2026-12-05 · [Copy the full transcript](tasks/full-transcript-copy.md) · Chromium copied all
   5,001 initial-window and 5,002 centered-window segments without changing the reader window.
+- 2026-12-06 · [Settings Profile single read](tasks/settings-profile-single-read.md) · Ready for
+  review: cold production Chromium loads completed one Profile GET instead of two on all six
+  trials; save, vocabulary validation and Try again still worked.

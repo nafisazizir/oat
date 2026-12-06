@@ -1,5 +1,8 @@
 # Oat — Plan & Task Board
 
+- [ ] Ninth scout finding 11: load Profile once on cold Settings entry.
+  [task](tasks/settings-profile-single-read.md)
+
 - [ ] Eighth scout finding 2: copy the full transcript. [task](tasks/full-transcript-copy.md)
 
 - [ ] Seventh scout finding 9: skip the desktop sidebar dataset reload after an empty sync.
