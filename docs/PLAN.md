@@ -3,6 +3,9 @@
 - [ ] Twelfth scout finding 5: keep an approved Assistant suggestion closed after a failed refresh.
   [task](tasks/assistant-proposal-refresh.md)
 
+- [ ] Fourteenth scout finding 5: stop the Calendar event menu offering obsolete events.
+  [task](tasks/calendar-stale-events.md)
+
 - [ ] Fourteenth scout finding 3: refresh the Notion copy age after saving a note.
   [task](tasks/notion-copy-age-refresh.md)
 
@@ -14,6 +17,9 @@
 
 - [ ] Twelfth scout finding 7: retry a Desktop page load after a temporary server error.
   [task](tasks/desktop-detail-retry.md)
+
+- [ ] Fourteenth scout finding 6: load finished Desktop transcripts only when requested.
+  [task](tasks/desktop-lazy-transcript.md)
 
 - [ ] Thirteenth scout finding 4: keep the template prompt preview within the viewport.
   [task](tasks/template-preview-wrap.md)
