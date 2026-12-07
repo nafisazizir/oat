@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { OatApiError } from '@oat/client';
 import type * as WorkspaceUi from '@oat/workspace-ui';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DesktopRoutesView } from './desktop-routes-view';
 
@@ -140,6 +141,54 @@ it('consumes document query.block after loading and refocuses on same-page citat
   expect(screen.getByText('Second block').hasAttribute('data-block-highlight')).toBe(true);
   expect(scroll).toHaveBeenCalledTimes(2);
   expect(model.get).toHaveBeenCalledExactlyOnceWith('page');
+});
+
+it('retries a 503 page load in place', async () => {
+  model.get
+    .mockReset()
+    .mockRejectedValueOnce(
+      new OatApiError(503, 'unavailable', 'The server is temporarily unavailable.'),
+    );
+  let resolveDetail!: (detail: { id: string; kind: string; workspaceId: string }) => void;
+  model.get.mockImplementationOnce(() => new Promise((resolve) => (resolveDetail = resolve)));
+  render(<DesktopRoutesView route={{ view: 'document', id: 'page' }} notes={[]} meeting={null} />);
+  await screen.findByRole('heading', { name: 'Page unavailable' });
+  expect(model.get).toHaveBeenCalledExactlyOnceWith('page');
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  await act(() => resolveDetail({ id: 'page', kind: 'page', workspaceId: 'w' }));
+  await screen.findByText('First block');
+  expect(model.get.mock.calls).toEqual([['page'], ['page']]);
+});
+
+it('keeps the offline retry on shell recovery before reloading the detail', async () => {
+  model.get
+    .mockReset()
+    .mockRejectedValueOnce(new OatApiError(0, 'unavailable', 'Couldn’t reach Oat.'))
+    .mockResolvedValueOnce({ id: 'page', kind: 'page', workspaceId: 'w' });
+  model.refresh.mockClear();
+  const view = () => (
+    <DesktopRoutesView route={{ view: 'document', id: 'page' }} notes={[]} meeting={null} />
+  );
+  const { rerender } = render(view());
+  model.online = false;
+  rerender(view());
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(model.refresh).toHaveBeenCalledOnce();
+  expect(model.get).toHaveBeenCalledExactlyOnceWith('page');
+  model.online = true;
+  rerender(view());
+  await screen.findByText('First block');
+  expect(model.get.mock.calls).toEqual([['page'], ['page']]);
+});
+
+it.each([403, 404])('does not offer a retry for page load status %i', async (status) => {
+  model.get
+    .mockReset()
+    .mockRejectedValueOnce(new OatApiError(status, 'not_found', 'Page not found.'));
+  render(<DesktopRoutesView route={{ view: 'document', id: 'page' }} notes={[]} meeting={null} />);
+  await screen.findByRole('heading', { name: 'Page unavailable' });
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
 });
 
 it('syncs joined workspace membership and selects it locally before navigating home', async () => {

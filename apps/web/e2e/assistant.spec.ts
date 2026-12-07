@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { chatMessage, chatThread, createDb, meeting, transcriptSegment } from '@oat/db';
 import { indexDocument } from '@oat/indexing/indexer';
@@ -65,9 +66,12 @@ const LINES = [
 ] as const;
 
 /** A meeting note with two blocks and a two-line transcript, indexed for search. */
-async function seedNote(page: Page): Promise<{ doc: DocumentDetail; segments: string[] }> {
+async function seedNote(
+  page: Page,
+  title = unique('Lakeside pilot'),
+): Promise<{ doc: DocumentDetail; segments: string[] }> {
   const created = await apiCreateDocument(page, {
-    title: unique('Lakeside pilot'),
+    title,
     kind: 'meeting',
   });
   const res = await apiUpdateDocument(page, created.id, {
@@ -107,14 +111,21 @@ async function seedNote(page: Page): Promise<{ doc: DocumentDetail; segments: st
   return { doc, segments };
 }
 
-async function evidence(page: Page, name: string) {
-  if (!process.env.E2E_SCREENSHOTS) return;
-  mkdirSync(EVIDENCE_6_4, { recursive: true });
+async function evidence(
+  page: Page,
+  name: string,
+  directory = process.env.E2E_SCREENSHOTS ? EVIDENCE_6_4 : undefined,
+) {
+  if (!directory) return;
+  mkdirSync(directory, { recursive: true });
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
+    await expect
+      .poll(() => page.locator('html').evaluate((el) => el.classList.contains('dark')))
+      .toBe(scheme === 'dark');
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({
-      path: `${EVIDENCE_6_4}${name}-${scheme}.png`,
+      path: join(directory, `${name}-${scheme}.png`),
       style: 'nextjs-portal { display: none !important; }',
     });
   }
@@ -307,6 +318,16 @@ test('note panel: streamed answer with citation chips that jump to the transcrip
     'data-state',
     'ready',
   );
+  const followUp = 'Who should review the checklist before launch?';
+  await panel(page).getByTestId('chat-input').fill(followUp);
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toBeHidden();
+  await page.getByTestId('assistant-toggle').click();
+  await expect(lastAnswer(page).getByTestId('citation-chip').first()).toHaveAttribute(
+    'data-state',
+    'ready',
+  );
+  await expect(panel(page).getByTestId('chat-input')).toHaveValue(followUp);
 
   // The same note thread from /assistant: follow-ups keep the note's scope.
   await page.getByTestId('nav-assistant').click();
@@ -337,6 +358,40 @@ test('a ?block= link opened directly scrolls to and highlights the block (server
     'b-owner',
   );
   await expect(editor(page).locator('[data-id="b-owner"]')).toBeInViewport();
+});
+
+test('closing the note Ask dock keeps the unsent multiline question until New chat', async ({
+  page,
+}) => {
+  const { doc } = await seedNote(page);
+  const { doc: other } = await seedNote(page);
+  const draft =
+    'What needs to be ready before the Lakeside pilot?\nWho owns the onboarding checklist?';
+  let chatPosts = 0;
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/chat') chatPosts++;
+  });
+
+  await page.goto(`/d/${doc.id}`);
+  await page.getByTestId('assistant-toggle').click();
+  const input = panel(page).getByTestId('chat-input');
+  await input.fill(draft);
+  await expect(input).toHaveValue(draft);
+  await panel(page).getByRole('button', { name: 'Close assistant' }).click();
+  await expect(panel(page)).toBeHidden();
+  await page.getByTestId('assistant-toggle').click();
+  await expect(input).toBeFocused();
+  await evidence(page, 'note-dock-draft-reopened', process.env.E2E_ASK_DRAFT_SCREENSHOTS);
+  await expect(input).toHaveValue(draft);
+
+  await panel(page).getByRole('button', { name: 'New chat' }).click();
+  await expect(input).toHaveValue('');
+  await input.fill(draft);
+  await page.getByRole('link', { name: other.title, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/d/${other.id}$`));
+  await page.getByTestId('assistant-toggle').click();
+  await expect(input).toHaveValue('');
+  expect(chatPosts).toBe(0);
 });
 
 test('below lg the page assistant is a modal sheet: focus stays inside, Escape closes', async ({
@@ -380,6 +435,76 @@ test('below lg the page assistant is a modal sheet: focus stays inside, Escape c
 test.describe('with expected HTTP errors', () => {
   // The 409 (stale approval) and 429 (rate limit) responses are logged by the browser as failed resources.
   test.use({ allowConsoleErrors: true });
+
+  test('a saved approval stays applied if the follow-up message read fails', async ({
+    page,
+  }, info) => {
+    const { doc } = await seedNote(page, 'Lakeside pilot launch');
+    await page.goto(`/d/${doc.id}`);
+    await page.getByTestId('assistant-toggle').click();
+
+    await page.route(
+      '**/api/chat',
+      (route) => {
+        const body = route.request().postDataJSON();
+        body.messages[0].parts[0].text = `mock:tool updateDocument ${JSON.stringify({
+          documentId: doc.id,
+          edits: [{ find: 'first of March', replace: 'eighth of March' }],
+          summary: 'Move the pilot launch back one week.',
+        })}`;
+        return route.continue({ postData: body });
+      },
+      { times: 1 },
+    );
+    await ask(page, 'Please move the Lakeside pilot launch back one week.');
+    const card = lastAnswer(page).getByTestId('proposal-card');
+    await expect(card.getByTestId('proposal-document')).toHaveText(doc.title);
+    await expect(card).toHaveAttribute('data-status', 'pending');
+
+    const messageRead = (url: URL) =>
+      url.pathname.startsWith('/api/chat/threads/') && url.searchParams.has('messageId');
+    await page.route(messageRead, (route) => route.fulfill({ status: 503 }), { times: 1 });
+    const decision = page.waitForResponse((res) => res.url().includes('/proposals/'));
+    const refresh = page.waitForResponse((res) => messageRead(new URL(res.url())));
+    await card.getByRole('button', { name: 'Approve' }).click();
+    const decided = await decision;
+    expect(decided.status()).toBe(200);
+    expect(await decided.json()).toMatchObject({ proposal: { status: 'applied' } });
+    expect((await refresh).status()).toBe(503);
+    await expect(editor(page)).toContainText('Lakeside pilot starts on the eighth of March.');
+    const saved = await page.request.get(`/api/documents/${doc.id}`);
+    expect(saved.status()).toBe(200);
+    const persisted: DocumentDetail = await saved.json();
+    expect(persisted.version).toBe(doc.version + 1);
+    const launch = persisted.contentJson.content?.find((node) => node.attrs?.id === 'b-start');
+    expect(launch?.content?.map((node) => node.text).join('')).toBe(
+      'Lakeside pilot starts on the eighth of March.',
+    );
+
+    if (process.env.E2E_PROPOSAL_SCREENSHOTS) {
+      await page.mouse.move(0, 0);
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme });
+        const darkClass = expect(page.locator('html'));
+        if (colorScheme === 'dark') await darkClass.toHaveClass(/\bdark\b/);
+        else await darkClass.not.toHaveClass(/\bdark\b/);
+        await page.evaluate(() => document.fonts.ready);
+        await card.screenshot({ path: info.outputPath(`proposal-${colorScheme}.png`) });
+      }
+    }
+
+    await expect(card).toHaveAttribute('data-status', 'applied');
+    await expect(card.getByRole('button', { name: /Approve|Reject/ })).toHaveCount(0);
+
+    const status = card.getByRole('status');
+    await expect(status).toHaveText('The latest details for this edit couldn’t be loaded.');
+    const retry = card.getByRole('button', { name: 'Retry', exact: true });
+    const retried = page.waitForResponse((res) => messageRead(new URL(res.url())));
+    await retry.click();
+    expect((await retried).status()).toBe(200);
+    await expect(status).toHaveCount(0);
+    await expect(card).toHaveAttribute('data-status', 'applied');
+  });
 
   test('a proposed edit needs approval, then shows in the editor; a stale one offers a re-run', async ({
     page,
