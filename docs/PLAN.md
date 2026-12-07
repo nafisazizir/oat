@@ -3,6 +3,9 @@
 - [ ] Twelfth scout finding 5: keep an approved Assistant suggestion closed after a failed refresh.
   [task](tasks/assistant-proposal-refresh.md)
 
+- [ ] Thirteenth scout finding 8: name each Trash Restore button by its note and preserve keyboard focus.
+  [task](tasks/trash-restore-names.md)
+
 - [ ] Fourteenth scout finding 5: stop the Calendar event menu offering obsolete events.
   [task](tasks/calendar-stale-events.md)
 
