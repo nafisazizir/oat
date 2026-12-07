@@ -231,7 +231,7 @@ export class SyncService {
   }
 
   conflicts(): ConflictSummary[] {
-    return (this.#store?.conflicts() ?? []).map(summary);
+    return this.#store?.conflicts() ?? [];
   }
 
   conflict(copyId: string): ConflictDetailSnapshot | null {
