@@ -3,11 +3,17 @@
 - [ ] Twelfth scout finding 5: keep an approved Assistant suggestion closed after a failed refresh.
   [task](tasks/assistant-proposal-refresh.md)
 
+- [ ] Thirteenth scout finding 8: name each Trash Restore button by its note and preserve keyboard focus.
+  [task](tasks/trash-restore-names.md)
+
 - [ ] Fourteenth scout finding 5: stop the Calendar event menu offering obsolete events.
   [task](tasks/calendar-stale-events.md)
 
 - [ ] Fourteenth scout finding 3: refresh the Notion copy age after saving a note.
   [task](tasks/notion-copy-age-refresh.md)
+
+- [ ] Thirteenth scout finding 6: stop sending unused section instructions to the web Templates gallery.
+  [task](tasks/template-gallery-summary.md)
 
 - [ ] Eleventh scout finding 2: prevent stale Copy during a share link reset.
   [task](tasks/share-reset-copy.md)
@@ -30,11 +36,17 @@
 - [ ] Tenth scout finding 4: load folder matches only when searching the command palette.
   [task](tasks/palette-folder-search.md)
 
+- [ ] Thirteenth scout finding 3: bound the Move to picker and search folder paths on demand.
+  [task](tasks/move-folder-destinations.md)
+
 - [ ] Twelfth scout finding 6: keep unsent questions when the note Ask dock closes.
   [task](tasks/ask-dock-draft.md)
 
 - [ ] Twelfth scout finding 10: remove the unused desktop meeting list.
   [task](tasks/remove-meeting-list.md)
+
+- [ ] Fourteenth scout finding 2: roll back Desktop Auto-stop when its settings write fails.
+  [task](tasks/desktop-auto-stop-save.md)
 
 - [x] Ninth scout finding 5: page My tasks past the 500-item cap.
   [task](tasks/8.4-action-items.md#my-tasks-paging)
