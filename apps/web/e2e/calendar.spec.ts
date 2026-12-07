@@ -295,6 +295,7 @@ test('reconnect a broken Google Calendar grant without disconnecting', async ({
     await page.goto('/home');
     const notice = page.getByTestId('upcoming-reconnect').filter({ visible: true });
     await expect(notice).toContainText('Google Calendar needs reconnecting');
+    await expect(notice.getByRole('button', { name: 'Retry' })).toHaveCount(0);
     await screenshot('home');
     await notice.getByRole('link', { name: 'Reconnect', exact: true }).click();
     await expect(page).toHaveURL(/\/settings\/integrations$/);
@@ -327,7 +328,7 @@ test('reconnect a broken Google Calendar grant without disconnecting', async ({
 test.describe('Google Calendar outage', () => {
   test.use({ allowConsoleErrors: true });
 
-  test('a transient Calendar API failure does not prompt for consent', async ({
+  test('retry a transient Calendar API failure on Home without prompting for consent', async ({
     page,
     baseURL,
   }) => {
@@ -354,8 +355,46 @@ test.describe('Google Calendar outage', () => {
       await expect(page.getByRole('button', { name: 'Connect again' })).toHaveCount(0);
 
       await page.goto('/home');
-      await expect(page.getByTestId('upcoming-error').filter({ visible: true })).toBeVisible();
+      const upcoming = page.getByRole('region', { name: 'Coming up' });
+      const notice = upcoming.getByTestId('upcoming-error');
+      const retry = notice.getByRole('button', { name: 'Retry', exact: true });
+      await expect(notice).toBeVisible();
       await expect(page.getByRole('link', { name: 'Reconnect' })).toHaveCount(0);
+
+      const navigations: string[] = [];
+      page.on('framenavigated', (frame) => {
+        if (frame === page.mainFrame()) navigations.push(frame.url());
+      });
+
+      // Hold the first request rather than replacing its response: Google is still returning 503.
+      let releaseRequest!: () => void;
+      const requestGate = new Promise<void>((resolve) => {
+        releaseRequest = resolve;
+      });
+      await page.route(
+        '**/api/calendar/upcoming',
+        async (route) => {
+          await requestGate;
+          await route.continue();
+        },
+        { times: 1 },
+      );
+      try {
+        await retry.click();
+        await expect(notice.getByRole('button', { name: 'Retrying…' })).toBeDisabled();
+      } finally {
+        releaseRequest();
+      }
+      await expect(retry).toBeEnabled();
+      await expect(notice).toBeVisible();
+
+      await setUnavailable(false);
+      await retry.click();
+      await expect(upcoming.getByTestId('upcoming-meeting-title').first()).toHaveText(
+        'Release window',
+      );
+      await expect(notice).toHaveCount(0);
+      expect(navigations).toEqual([]);
     } finally {
       await setUnavailable(false);
     }

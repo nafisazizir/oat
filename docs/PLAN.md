@@ -1,7 +1,13 @@
 # Oat — Plan & Task Board
 
+- [ ] Tenth scout finding 4: load folder matches only when searching the command palette.
+  [task](tasks/palette-folder-search.md)
+
 - [x] Ninth scout finding 5: page My tasks past the 500-item cap.
   [task](tasks/8.4-action-items.md#my-tasks-paging)
+
+- [x] Ninth scout finding 2: preserve rows and cells when pasting spreadsheet data.
+  [task](tasks/spreadsheet-paste.md)
 
 - [ ] Ninth scout finding 11: load Profile once on cold Settings entry.
   [task](tasks/settings-profile-single-read.md)
@@ -160,6 +166,7 @@ Exit: create/edit pages and meeting notes on desktop and web; content syncs; Mar
 - [x] 3.6 Full-text search: Postgres FTS (web/API) + desktop-local SQLite FTS5 (trigram) over notes and segments · deps: 3.3
   - Follow-up: [explain overlong search queries](tasks/3.6-search.md#follow-up-query-length-validation).
   - Follow-up: [keep Load more from skipping hits after a trash](tasks/3.6-search.md#follow-up-stable-load-more-pages).
+  - Follow-up: [Load more reaches matches past the first 1,000](tasks/3.6-search.md#follow-up-load-more-past-1000-notes).
 - [x] 3.7 Audio playback in meeting view: player (mic/system/mixed), click segment → seek, highlight segment while playing; "audio on another device" state · deps: 2.8, 3.4
 - [x] 3.8 Storage settings: retention policy (forever / N days / max GB), per-meeting delete, disk usage, show in Finder · deps: 2.8
 
@@ -171,6 +178,7 @@ Exit: after a meeting, one click (or auto) produces structured notes from notes 
 - [x] 4.2 Eval harness + 5 fixture meetings (synthetic, written by us); structural tier always, quality tier only with a real key (D-13) · deps: 4.1
 - [x] 4.3 Templates (D-20): title/description/ordered sections {heading, instructions}, 5 built-ins, custom template editor, `buildMeetingContext()` · deps: 3.3, 4.1
 - [x] 4.4 Enhance pipeline (D-20): server job w/ status + idempotency key + resumable stream, structured output → TipTap JSON with `origin` attrs, raw notes kept, streaming into the editor, client re-attach after crash · deps: 3.2, 4.3
+  - Follow-up: [“Use enhanced version” after a concurrent edit restores the output](tasks/4.4-enhance.md#follow-up-use-enhanced-version-after-a-concurrent-edit).
 - [x] 4.5 Regenerate / switch template / undo + restore earlier versions / show original notes; warn when body differs from last output · deps: 4.4
 - [x] 4.6 "About me" profile used as context · deps: 4.4
 

@@ -10,10 +10,18 @@ import type { EnhancementVersionList, RestoreTarget } from '@oat/services/dto/en
 import { useEnhanceClient } from './enhance-client';
 
 /** What is about to replace the note body. */
-export type ReplaceKind = 'regenerate' | 'undo' | 'redo' | 'restore';
+export type ReplaceKind = 'regenerate' | 'undo' | 'redo' | 'restore' | 'enhanced';
 
-/** A replace waiting for the user's OK (D-20). `unchecked`: the edit check couldn't run (fail safe). */
-export type PendingReplace = { kind: ReplaceKind; unchecked: boolean; run: () => void };
+/**
+ * A replace waiting for the user's OK (D-20). `unchecked`: the edit check couldn't run (fail safe).
+ * `changedElsewhere`: the note was saved elsewhere since this editor loaded it.
+ */
+export type PendingReplace = {
+  kind: ReplaceKind;
+  unchecked: boolean;
+  changedElsewhere: boolean;
+  run: () => void;
+};
 
 /**
  * One toast slot per note for enhance / undo / restore messages: a newer one replaces the older, so an "Undo"
@@ -83,18 +91,21 @@ export function useNoteVersions({
 
   /**
    * Runs `action` (something that replaces the body) right away if the body is stored somewhere, else after
-   * the user confirms. Unsaved edits: the action runs and refuses by itself (it saves first too).
+   * the user confirms. A note saved elsewhere is always confirmed, and the action gets that checked version to
+   * replace. Unsaved edits: the action runs and refuses by itself (it saves first too).
    */
   const guard = useCallback(
-    async (kind: ReplaceKind, action: () => void) => {
+    async (kind: ReplaceKind, action: (baseVersion: number) => void) => {
       // An "Undo"/"Redo" offered for an earlier state must not linger over this one.
       toast.dismiss(toastId);
       setChecking(true);
       try {
-        if (!(await settle())) return action();
+        if (!(await settle())) return action(currentVersion());
         const fresh = await refresh();
-        if (fresh && !fresh.body.edited) return action();
-        setPending({ kind, unchecked: !fresh, run: action });
+        const baseVersion = fresh?.body.version ?? currentVersion();
+        const changedElsewhere = baseVersion !== currentVersion();
+        if (fresh && !fresh.body.edited && !changedElsewhere) return action(baseVersion);
+        setPending({ kind, unchecked: !fresh, changedElsewhere, run: () => action(baseVersion) });
       } catch (error) {
         toast.error('Your latest edits aren’t saved yet', {
           id: toastId,
@@ -104,7 +115,7 @@ export function useNoteVersions({
         setChecking(false);
       }
     },
-    [refresh, settle, toastId],
+    [currentVersion, refresh, settle, toastId],
   );
 
   const confirmPending = useCallback(() => {
@@ -115,16 +126,13 @@ export function useNoteVersions({
 
   /** Sets the body to a version / saved note (`output`) or a run's starting notes. Errors are toasted. */
   const restore = useCallback(
-    async (id: string, target: RestoreTarget): Promise<boolean> => {
+    async (id: string, target: RestoreTarget, baseVersion = currentVersion()): Promise<boolean> => {
       setRestoring(true);
       try {
         if (!(await settle()))
           throw new Error('Your latest edits aren’t saved yet. Wait for “Saved”, then try again.');
         const apply = prepareApply?.() ?? restored.current;
-        const { document, snapshot } = await enhanceClient.restore(id, {
-          baseVersion: currentVersion(),
-          target,
-        });
+        const { document, snapshot } = await enhanceClient.restore(id, { baseVersion, target });
         await apply(document);
         void refresh();
         if (snapshot) setList((l) => l && { ...l, snapshots: [snapshot, ...l.snapshots] });
@@ -152,8 +160,8 @@ export function useNoteVersions({
   /** Redo: the newest run's output again (guarded). */
   const redo = useCallback(
     (enhancementId: string) =>
-      void guard('redo', async () => {
-        if (await restore(enhancementId, 'output')) {
+      void guard('redo', async (baseVersion) => {
+        if (await restore(enhancementId, 'output', baseVersion)) {
           toast.success('Enhancement restored', { id: toastId });
         }
       }),
@@ -163,10 +171,10 @@ export function useNoteVersions({
   /** Back to the notes I had before the newest enhancement (guarded), with a "Redo" in the toast. */
   const undo = useCallback(
     () =>
-      void guard('undo', async () => {
+      void guard('undo', async (baseVersion) => {
         // Fresh: the newest run may have finished after the list was loaded.
         const latest = (await refresh())?.versions[0];
-        if (!latest || !(await restore(latest.id, 'notes'))) return;
+        if (!latest || !(await restore(latest.id, 'notes', baseVersion))) return;
         toast('Enhancement undone', {
           id: toastId,
           description: 'Your own notes are back. The enhanced version stays in Note history.',
