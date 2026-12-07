@@ -602,9 +602,15 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   callers. Chromium rendered identical Home and sidebar screens before and after.
 - 2026-12-07 · [Retry failed Desktop page loads](tasks/desktop-detail-retry.md)
   · A regular page detail 5xx now offers an in-place Retry; 403 and 404 do not.
-- 2026-12-07 · [Template preview wrapping](tasks/template-preview-wrap.md) · In local Chromium at
-  320px, opening the literal prompt keeps the page at 320px wide instead of 641px in both themes.
-  The 1280px desktop preview is pixel-identical for the same template.
 - 2026-12-07 · [Bound Move to destinations](tasks/move-folder-destinations.md) · Chromium on
   an 801-folder workspace measured 801 → 1 mounted options on open and verified a move into
   an unloaded deep folder. The fast gate hit the editor Markdown property timeout.
+- 2026-12-07 · [Audio cap confirmation](tasks/3.8-storage-settings.md#follow-up-confirm-audio-cap-deletions-against-a-fresh-estimate)
+  · Storage changes invalidate the dry run and any open confirmation. The immediate sweep cannot
+  exceed the authorized estimate. Verified with renderer and storage regressions plus fixture-only
+  Chromium runs in light and dark.
+- 2026-12-07 · [Template preview wrapping](tasks/template-preview-wrap.md) · In local Chromium at
+  320px, opening the literal prompt keeps the page at 320px wide instead of 641px in both themes.
+  The 1280px desktop preview is pixel-identical for the same template.
+- 2026-12-07 · [Retry a failed first Trash load](tasks/trash-first-load-retry.md)
+  · Trash offers in-place recovery for the initial read; continued loading and Restore are unchanged.
