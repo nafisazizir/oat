@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { createDb, membership, newId, user, workspace } from '@oat/db';
+import { createDb, invite, membership, newId, user, workspace } from '@oat/db';
 import { createMailpit, extractFirstLink, uniqueAddress, waitFor } from '@oat/testkit';
 import type { Browser, Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
@@ -575,6 +575,97 @@ test('reopening an accepted invite offers Open workspace only to the signed-in m
   } finally {
     await signedOutContext.close();
     await inviteeContext.close();
+    await owner.context.close();
+  }
+});
+
+test('General Settings skips pending invites and Members paginates and searches them', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const teamName = `Paged ${Math.random().toString(36).slice(2, 6)}`;
+  const owner = await newUser(browser, 'paged-owner');
+  try {
+    await createTeam(owner.page, teamName);
+    const listRes = await owner.page.request.get('/api/workspaces');
+    const listBody = (await listRes.json()) as { activeWorkspaceId: string };
+    const workspaceId = listBody.activeWorkspaceId;
+
+    const db = createDb(
+      readFileSync(databaseUrlFile(new URL(owner.page.url()).port), 'utf8').trim(),
+      {
+        max: 1,
+      },
+    );
+    try {
+      const [ownerRow] = await db
+        .select({ id: user.id })
+        .from(user)
+        .where(eq(user.email, owner.email));
+      const base = Date.now() - 60_000;
+      const expiresAt = new Date(Date.now() + 7 * 86_400_000);
+      await db.insert(invite).values(
+        Array.from({ length: 30 }, (_, i) => ({
+          id: newId(),
+          workspaceId,
+          email: `paged-invite-${String(i + 1).padStart(3, '0')}@example.test`,
+          role: 'member' as const,
+          status: 'pending' as const,
+          token: `tok-e2e-${workspaceId.slice(0, 6)}-${i}-${Math.random().toString(36).slice(2, 8)}`,
+          inviterId: ownerRow!.id,
+          expiresAt,
+          createdAt: new Date(base + i * 1_000),
+        })),
+      );
+    } finally {
+      await db.$client.end();
+    }
+
+    const inviteRequests: string[] = [];
+    let workspacePayloadHasInvites = false;
+    owner.page.on('response', async (response) => {
+      const pathname = new URL(response.url()).pathname;
+      if (pathname === `/api/workspaces/${workspaceId}/invites`) {
+        inviteRequests.push(response.url());
+      }
+      if (pathname === `/api/workspaces/${workspaceId}` && response.request().method() === 'GET') {
+        try {
+          const json = (await response.json()) as Record<string, unknown>;
+          if ('invites' in json) workspacePayloadHasInvites = true;
+        } catch {
+          // ignore
+        }
+      }
+    });
+
+    // General Settings loads workspace settings without downloading pending invites.
+    await owner.page.goto('/settings/workspace');
+    await expect(owner.page.getByLabel('Name')).toHaveValue(teamName);
+    expect(inviteRequests).toHaveLength(0);
+    expect(workspacePayloadHasInvites).toBe(false);
+
+    // Members loads only the first bounded page (25 of 30) and supports Load more.
+    await owner.page.goto('/settings/workspace/members');
+    await expect(owner.page.getByTestId('invite-row').filter({ visible: true })).toHaveCount(25);
+    await expect(owner.page.getByTestId('invite-count')).toHaveText('Showing 25 of 30');
+    await owner.page.getByTestId('invite-load-more').click();
+    await expect(owner.page.getByTestId('invite-row').filter({ visible: true })).toHaveCount(30);
+    await expect(owner.page.getByTestId('invite-load-more')).toHaveCount(0);
+
+    // Searching narrows the list server-side, and revoking removes the matched invite.
+    const search = owner.page.getByTestId('invite-search');
+    await search.fill('paged-invite-003');
+    await expect(owner.page.getByTestId('invite-row').filter({ visible: true })).toHaveCount(1);
+    await expect(owner.page.getByTestId('invite-row').first()).toContainText(
+      'paged-invite-003@example.test',
+    );
+    await owner.page
+      .getByTestId('invite-row')
+      .first()
+      .getByRole('button', { name: 'Revoke' })
+      .click();
+    await expect(owner.page.getByText(/No pending invites match/)).toBeVisible();
+  } finally {
     await owner.context.close();
   }
 });

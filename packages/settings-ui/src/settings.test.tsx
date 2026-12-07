@@ -7,7 +7,7 @@ import type {
   SetNotionTargetInput,
 } from '@oat/services/dto/api-types';
 import { PROFILE_LIMITS, type ProfileDto } from '@oat/services/dto/profile';
-import type { WorkspaceSettings } from '@oat/services/dto/workspaces';
+import type { InvitePage, InviteView, WorkspaceSettings } from '@oat/services/dto/workspaces';
 import { TooltipProvider } from '@oat/ui/components/tooltip';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -51,7 +51,6 @@ const workspace: WorkspaceSettings = {
     },
   ],
   inviteRoles: ['owner', 'admin', 'member', 'viewer'],
-  invites: [],
   approveRoles: [],
   joinRequests: [],
 };
@@ -59,11 +58,14 @@ const workspace: WorkspaceSettings = {
 function show(
   active: SettingsSectionId,
   options: {
+    canManage?: boolean;
     canLeave?: boolean;
     recordingActive?: boolean;
     profileLoadError?: string;
     inviteError?: string;
-    invites?: WorkspaceSettings['invites'];
+    invites?: InviteView[];
+    invitesPageSize?: number;
+    invitesLoadError?: string;
     disconnect?: {
       provider: 'notion' | 'calendar';
       failure: 'delete' | 'refresh';
@@ -78,9 +80,13 @@ function show(
 ) {
   let settings = {
     ...workspace,
+    canManage: options.canManage ?? workspace.canManage,
     canLeave: options.canLeave ?? workspace.canLeave,
-    invites: options.invites ?? workspace.invites,
+    inviteRoles: (options.canManage ?? workspace.canManage) ? workspace.inviteRoles : [],
   };
+  let invites = [...(options.invites ?? [])];
+  const invitesPageSize = options.invitesPageSize ?? 25;
+  let invitesLoadError = options.invitesLoadError;
   let profileLoadError = options.profileLoadError;
   let inviteError = options.inviteError;
   let notion = options.notion?.connection ?? null;
@@ -161,7 +167,37 @@ function show(
           result = { ok: true };
         } else result = settings;
         break;
-      case '/api/workspaces/team/invites':
+      case '/api/workspaces/team/invites': {
+        if (method === 'GET') {
+          if (invitesLoadError) {
+            const message = invitesLoadError;
+            invitesLoadError = undefined;
+            return {
+              status: 503,
+              json: async () => ({ error: { code: 'unavailable', message } }),
+            };
+          }
+          const search = typeof query?.q === 'string' ? query.q.trim().toLowerCase() : '';
+          const filtered = search
+            ? invites.filter((item) => item.email.toLowerCase().includes(search))
+            : invites;
+          const offset = typeof query?.cursor === 'string' ? Number(query.cursor) : 0;
+          const limit =
+            typeof query?.limit === 'number'
+              ? query.limit
+              : typeof query?.limit === 'string'
+                ? Number(query.limit)
+                : invitesPageSize;
+          const slice = filtered.slice(offset, offset + limit);
+          const page: InvitePage = {
+            invites: slice,
+            total: filtered.length,
+            nextCursor:
+              offset + slice.length < filtered.length ? String(offset + slice.length) : null,
+          };
+          result = page;
+          break;
+        }
         if (method === 'POST' && inviteError) {
           const message = inviteError;
           inviteError = undefined;
@@ -170,10 +206,47 @@ function show(
             json: async () => ({ error: { code: 'invalid_request', message } }),
           };
         }
+        if (method === 'POST') {
+          const payload = body as { email: string; role: InviteView['role'] };
+          invites = [
+            {
+              id: `inv-${invites.length + 1}`,
+              email: payload.email.trim(),
+              role: payload.role,
+              state: 'pending',
+              expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+              invitedBy: 'Ada',
+              canResend: true,
+            },
+            ...invites,
+          ];
+        }
         result = { ok: true };
         break;
-      default:
+      }
+      default: {
+        const revokeMatch = /^\/api\/workspaces\/team\/invites\/([^/]+)$/.exec(path);
+        if (revokeMatch && method === 'DELETE') {
+          invites = invites.filter((item) => item.id !== revokeMatch[1]);
+          result = { ok: true };
+          break;
+        }
+        const resendMatch = /^\/api\/workspaces\/team\/invites\/([^/]+)\/resend$/.exec(path);
+        if (resendMatch && method === 'POST') {
+          invites = invites.map((item) =>
+            item.id === resendMatch[1]
+              ? {
+                  ...item,
+                  state: 'pending',
+                  expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+                }
+              : item,
+          );
+          result = { ok: true };
+          break;
+        }
         throw new Error('Unexpected request: ' + path);
+      }
     }
     return { status: 200, json: async () => result };
   });
@@ -620,6 +693,106 @@ it('shows the viewer’s membership and management controls from the API', async
   show('members');
   expect((await screen.findByTestId('member-row')).textContent).toContain('Ada');
   expect(screen.getByRole('button', { name: 'Invite people' })).toBeTruthy();
+});
+
+it('does not fetch pending invites on General Settings and loads workspace settings once', async () => {
+  const { transport } = show('workspace', {
+    invites: [
+      {
+        id: 'i1',
+        email: 'a@example.test',
+        role: 'member',
+        state: 'pending',
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        invitedBy: 'Ada',
+        canResend: true,
+      },
+    ],
+  });
+  expect(await screen.findByLabelText('Name')).toHaveProperty('value', 'Design');
+  expect(
+    transport.mock.calls.filter(
+      ([{ method, path }]) => method === 'GET' && path === '/api/workspaces/team',
+    ),
+  ).toHaveLength(1);
+  expect(
+    transport.mock.calls.filter(([{ path }]) => path === '/api/workspaces/team/invites'),
+  ).toHaveLength(0);
+});
+
+it('paginates, searches, resends, and revokes pending invites on Members without loading all rows at once', async () => {
+  const many: InviteView[] = Array.from({ length: 5 }, (_, i) => ({
+    id: `inv-${i + 1}`,
+    email: `person-${i + 1}@example.test`,
+    role: 'member',
+    state: i === 0 ? 'expired' : 'pending',
+    expiresAt: new Date(Date.now() + (i === 0 ? -60_000 : 86_400_000)).toISOString(),
+    invitedBy: 'Ada',
+    canResend: true,
+  }));
+  show('members', { invites: many, invitesPageSize: 2 });
+
+  expect(await screen.findAllByTestId('invite-row')).toHaveLength(2);
+  expect(screen.getByTestId('invite-count').textContent).toBe('Showing 2 of 5');
+
+  // Load more appends page 2
+  await userEvent.click(screen.getByTestId('invite-load-more'));
+  await waitFor(() => expect(screen.getAllByTestId('invite-row')).toHaveLength(4));
+  expect(screen.getByTestId('invite-count').textContent).toBe('Showing 4 of 5');
+
+  // Resend renews an expired invite in place
+  const firstRow = within(screen.getAllByTestId('invite-row')[0]!);
+  expect(firstRow.getByText('expired')).toBeTruthy();
+  await userEvent.click(firstRow.getByRole('button', { name: 'Resend' }));
+  await waitFor(() =>
+    expect(within(screen.getAllByTestId('invite-row')[0]!).getByText(/expires in/)).toBeTruthy(),
+  );
+
+  // Search narrows the list server-side
+  const search = screen.getByTestId('invite-search');
+  await userEvent.type(search, 'person-5');
+  await waitFor(() => {
+    const rows = screen.getAllByTestId('invite-row');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.textContent).toContain('person-5@example.test');
+  });
+
+  // Revoke removes the matched invite optimistically and shows the empty search state
+  await userEvent.click(
+    within(screen.getAllByTestId('invite-row')[0]!).getByRole('button', { name: 'Revoke' }),
+  );
+  expect(await screen.findByText(/No pending invites match/)).toBeTruthy();
+});
+
+it('refills the invite list after revoking the last loaded invite when more pages exist', async () => {
+  const many: InviteView[] = Array.from({ length: 3 }, (_, i) => ({
+    id: `inv-${i + 1}`,
+    email: `refill-${i + 1}@example.test`,
+    role: 'member',
+    state: 'pending',
+    expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+    invitedBy: 'Ada',
+    canResend: true,
+  }));
+  show('members', { invites: many, invitesPageSize: 1 });
+
+  expect(await screen.findAllByTestId('invite-row')).toHaveLength(1);
+  expect(screen.getByTestId('invite-row').textContent).toContain('refill-1@example.test');
+  await userEvent.click(
+    within(screen.getByTestId('invite-row')).getByRole('button', { name: 'Revoke' }),
+  );
+  await waitFor(() =>
+    expect(screen.getByTestId('invite-row').textContent).toContain('refill-2@example.test'),
+  );
+  expect(screen.getByTestId('invite-count').textContent).toBe('Showing 1 of 2');
+});
+
+it('does not fetch pending invites for non-manager members', async () => {
+  const { transport } = show('members', { canManage: false });
+  expect((await screen.findByTestId('member-row')).textContent).toContain('Ada');
+  expect(
+    transport.mock.calls.filter(([{ path }]) => path === '/api/workspaces/team/invites'),
+  ).toHaveLength(0);
 });
 
 it('marks a loaded pending invite as expired at its deadline without refetching', async () => {

@@ -17,6 +17,12 @@ export function SettingsResourceCache({ children }: { children: React.ReactNode 
   return <Cache.Provider value={cache}>{children}</Cache.Provider>;
 }
 
+/** Reads a cached settings resource synchronously (if already loaded in this settings session). */
+export function useSettingsCacheRead<T>(key: string): T | undefined {
+  const cache = useContext(Cache);
+  return cache?.has(key) ? (cache.get(key) as T) : undefined;
+}
+
 /** For a page that saves a resource itself: what it saved is what the next visit starts from. */
 export function useSettingsCacheWrite() {
   const cache = useContext(Cache);
@@ -28,6 +34,7 @@ export const settingsCacheKeys = {
   environment: 'environment',
   calendar: 'calendar',
   workspace: (id: string) => `workspace:${id}`,
+  workspaceInvites: (id: string) => `workspace-invites:${id}`,
   pipeline: (id: string) => `pipeline:${id}`,
   notion: (id: string) => `notion:${id}`,
 };
