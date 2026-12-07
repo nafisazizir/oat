@@ -1,11 +1,14 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import { createDb, membership, newId, user, workspace } from '@oat/db';
 import { createMailpit, extractFirstLink, uniqueAddress, waitFor } from '@oat/testkit';
 import type { Browser, Page } from '@playwright/test';
+import { eq } from 'drizzle-orm';
 
 import { openMagicLink, SIGNED_OUT } from './auth-helpers';
 import { expect, hydrationAware, test } from './fixtures';
+import { databaseUrlFile } from './paths';
 
 /**
  * Team workspaces (5.1/5.2) with two real users: the owner creates a workspace, invites by email
@@ -406,6 +409,94 @@ test('switching workspaces from an open note flushes edits and routes Home', asy
     await expect(
       page.getByTestId('page-tree').getByRole('link', { name: 'Draft before switch' }),
     ).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test('filters many workspaces without burying menu actions', async ({ browser }) => {
+  const { context, email, page } = await newUser(browser, 'switcher-scale');
+  try {
+    const port = new URL(page.url()).port;
+    const db = createDb(readFileSync(databaseUrlFile(port), 'utf8').trim(), { max: 1 });
+    try {
+      const [account] = await db.select({ id: user.id }).from(user).where(eq(user.email, email));
+      expect(account).toBeDefined();
+      const teams = Array.from({ length: 60 }, (_, index) => {
+        const id = newId();
+        return {
+          id,
+          name: index === 59 ? 'Workspace Platform' : `Product Team ${index + 1}`,
+          slug: `team-${id}`,
+          createdBy: account!.id,
+        };
+      });
+      await db.transaction(async (tx) => {
+        await tx.insert(workspace).values(teams);
+        await tx
+          .insert(membership)
+          .values(teams.map(({ id }) => ({ workspaceId: id, userId: account!.id })));
+      });
+    } finally {
+      await db.$client.end();
+    }
+
+    await page.reload();
+    const trigger = page.getByTestId('workspace-switcher');
+    await trigger.press('Enter');
+    const filter = page.getByRole('searchbox', { name: 'Filter workspaces' });
+    const list = page.getByTestId('workspace-list');
+    const create = page.getByRole('menuitem', { name: 'Create workspace' });
+    await expect(filter).toBeFocused();
+    await expect(list.getByTestId('workspace-option')).toHaveCount(61);
+    await expect(create).toBeInViewport({ ratio: 1 });
+    const target = list.getByRole('menuitem', { name: 'Workspace Platform' });
+    await expect(target).not.toBeInViewport();
+    await list.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    await expect(target).toBeInViewport({ ratio: 1 });
+    await expect(create).toBeInViewport({ ratio: 1 });
+
+    await filter.pressSequentially('no such workspace');
+    await expect(list.getByText('No matching workspaces')).toBeVisible();
+    await expect(filter).not.toHaveAttribute('aria-activedescendant');
+    await filter.press('Enter');
+    await expect(filter).toBeFocused();
+    await expect(filter).not.toHaveAttribute('aria-activedescendant');
+    await expect(page.getByTestId('create-workspace-dialog')).toBeHidden();
+    await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
+    await filter.press('Escape');
+    await expect(filter).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    await trigger.press('Enter');
+    await expect(filter).toHaveValue('');
+    await filter.press('Tab');
+    await expect(filter).toBeHidden();
+    await trigger.press('Enter');
+    await filter.press('Shift+Tab');
+    await expect(filter).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    await trigger.press('Enter');
+    await filter.pressSequentially('PlatFORM');
+    await expect(list.getByTestId('workspace-option')).toHaveCount(1);
+    await filter.press('ArrowDown');
+    await expect(target).toHaveAttribute('data-highlighted', '');
+    await filter.press('Enter');
+    await expect(trigger).toContainText('Workspace Platform');
+    await expect(trigger).not.toHaveAttribute('aria-busy');
+    await expect(page).toHaveURL(/\/home$/);
+
+    await trigger.press('Enter');
+    await expect(filter).toBeFocused();
+    await filter.pressSequentially('no such workspace');
+    await expect(list.getByText('No matching workspaces')).toBeVisible();
+    await filter.press('ArrowDown');
+    await expect(create).toHaveAttribute('data-highlighted', '');
+    await filter.press('Enter');
+    await expect(page.getByTestId('create-workspace-dialog')).toBeVisible();
   } finally {
     await context.close();
   }

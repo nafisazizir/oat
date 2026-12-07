@@ -1,21 +1,28 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type * as WorkspaceUi from '@oat/workspace-ui';
 import type { DesktopUser, MeetingNoteSummary } from '@oat/core/bridge';
+import { HomeView } from '../meetings/home-view';
+import { DesktopHomeData } from './home-data';
 import { useDesktopShellData } from './use-desktop-shell-data';
 const model = vi.hoisted(() => ({
   load: vi.fn(),
   call: vi.fn(),
   trashByIds: vi.fn(),
   joinable: vi.fn(),
+  subscribe: vi.fn(() => () => {}),
   online: true,
 }));
 vi.mock('@oat/workspace-ui', async (original) => ({
   ...(await original<typeof WorkspaceUi>()),
   loadShellData: model.load,
+  useWorkspaceHost: () => ({ navigate: vi.fn() }),
 }));
-vi.mock('../bridge', () => ({ call: model.call }));
+vi.mock('../bridge', () => ({
+  call: model.call,
+  bridge: () => ({ subscribe: model.subscribe }),
+}));
 vi.mock('../lib/api', () => ({
   api: { documents: { trashByIds: model.trashByIds }, workspaces: { joinable: model.joinable } },
 }));
@@ -58,15 +65,73 @@ beforeEach(() => {
   model.load.mockReset();
   model.joinable.mockReset().mockResolvedValue({ invites: [], workspaces: [] });
   model.trashByIds.mockReset().mockResolvedValue([]);
-  model.call.mockResolvedValue({ appOrigin: '' });
+  mockMeetingNotes([]);
   model.online = true;
 });
 afterEach(cleanup);
+
+function mockMeetingNotes(notes: MeetingNoteSummary[]) {
+  model.call
+    .mockReset()
+    .mockImplementation(async (channel: string, request?: { workspaceId: string }) =>
+      channel === 'meetings:list'
+        ? {
+            notes: notes
+              .filter((note) => !request || note.workspaceId === request.workspaceId)
+              .slice(0, 500),
+          }
+        : { appOrigin: '' },
+    );
+}
+
+it('shows all cached and pending meetings for offline Home despite 501 newer meetings elsewhere', async () => {
+  model.online = false;
+  model.load.mockRejectedValue(new Error('Offline'));
+  const activeNotes = Array.from({ length: 12 }, (_, i) => ({
+    ...pending,
+    documentId: `a-${i}`,
+    title: `Active meeting ${i + 1}`,
+    pending: i === 0,
+  }));
+  const stored = [
+    ...Array.from({ length: 501 }, (_, i) => ({
+      ...pending,
+      documentId: `b-${i}`,
+      workspaceId: 'other',
+      createdAt: '2026-11-22T10:00:00Z',
+    })),
+    ...activeNotes,
+  ];
+  mockMeetingNotes(stored);
+  function OfflineHome() {
+    const { home } = useDesktopShellData(user, snapshot, null, 0);
+    return (
+      <DesktopHomeData.Provider value={home}>
+        <HomeView
+          calendar={null}
+          recordingMeetingId={null}
+          otherWorkspace={() => null}
+          onOpen={vi.fn()}
+        />
+      </DesktopHomeData.Provider>
+    );
+  }
+  render(<OfflineHome />);
+  await waitFor(() => expect(screen.getAllByTestId('home-note-row')).toHaveLength(12));
+  expect(model.call).toHaveBeenCalledWith('meetings:list', { workspaceId: 'w' });
+  for (const { title } of activeNotes) expect(screen.getByText(title)).toBeTruthy();
+  expect(
+    within(screen.getByRole('button', { name: /^Active meeting 1\s*Pending sync/ })).getByText(
+      'Pending sync',
+    ),
+  ).toBeTruthy();
+});
+
 it('checks join choices on every successful sync, but reloads sidebar data only when the pull advances', async () => {
   model.load.mockResolvedValue(server);
   const { result, rerender } = renderHook(
     ({ lastSyncedAt, pullRevision }) =>
-      useDesktopShellData(user, [], snapshot, lastSyncedAt, pullRevision, 'selected'),
+      useDesktopShellData(user, snapshot, lastSyncedAt, pullRevision, 'selected'),
     { initialProps: { lastSyncedAt: 1, pullRevision: 1 } },
   );
   await waitFor(() => expect(result.current.data.documents[0]?.title).toBe('Server page'));
@@ -92,7 +157,7 @@ it('checks join choices on every successful sync, but reloads sidebar data only 
 it('retries a failed sidebar load on the next successful idle sync', async () => {
   model.load.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(server);
   const { result, rerender } = renderHook(
-    (lastSyncedAt) => useDesktopShellData(user, [], snapshot, lastSyncedAt, 0),
+    (lastSyncedAt) => useDesktopShellData(user, snapshot, lastSyncedAt, 0),
     { initialProps: 1 },
   );
   await waitFor(() => expect(result.current.home.error).toContain('Couldn’t load notes'));
@@ -115,9 +180,12 @@ it('uses the unmerged server list and pending rows for Home, retaining cached no
     { ...pending, documentId: 'cached', pending: false },
     { ...pending, documentId: 'foreign', workspaceId: 'other' },
   ];
-  const { result } = renderHook(() => useDesktopShellData(user, notes, snapshot, null, 0));
+  mockMeetingNotes(notes);
+  const { result } = renderHook(() => useDesktopShellData(user, snapshot, null, 0));
   expect(result.current.home.loading).toBe(true);
-  expect(result.current.home.documents.map((doc) => doc.id)).toEqual(['pending']);
+  await waitFor(() =>
+    expect(result.current.home.documents.map((doc) => doc.id)).toEqual(['pending']),
+  );
   await act(async () => {
     resolve(server);
   });
@@ -139,17 +207,21 @@ it('scopes pending meetings to the server active workspace even before SQLite me
     workspaces: [{ ...workspace, id: 'other' }],
   });
   const notes = [pending, { ...pending, workspaceId: 'other', documentId: 'other-pending' }];
-  const { result } = renderHook(() => useDesktopShellData(user, notes, snapshot, null, 0));
+  mockMeetingNotes(notes);
+  const { result } = renderHook(() => useDesktopShellData(user, snapshot, null, 0));
   await waitFor(() => expect(result.current.home.loading).toBe(false));
-  expect(result.current.home.documents.map((doc) => doc.id).sort()).toEqual([
-    'other-pending',
-    'page',
-  ]);
+  await waitFor(() =>
+    expect(result.current.home.documents.map((doc) => doc.id).sort()).toEqual([
+      'other-pending',
+      'page',
+    ]),
+  );
 });
 it('reconciles only local documents absent from the live list and keeps matched Trash offline', async () => {
   model.load.mockResolvedValue(server);
   const cached = { ...pending, documentId: 'cached-trash' };
   const notes = [pending, cached, { ...pending, documentId: 'page' }];
+  mockMeetingNotes(notes);
   model.trashByIds.mockResolvedValue([
     {
       id: cached.documentId,
@@ -159,7 +231,7 @@ it('reconciles only local documents absent from the live list and keeps matched 
     },
   ]);
   const { result, rerender } = renderHook(() =>
-    useDesktopShellData(user, notes, snapshot, null, 0, 'selected'),
+    useDesktopShellData(user, snapshot, null, 0, 'selected'),
   );
   await waitFor(() =>
     expect(result.current.data.trash.map(({ id }) => id)).toEqual(['cached-trash']),
@@ -185,7 +257,7 @@ it('recognizes the previously opened trashed meeting when navigating back offlin
     })),
   );
   const { result, rerender } = renderHook(
-    ({ selected }) => useDesktopShellData(user, [], snapshot, null, 0, selected),
+    ({ selected }) => useDesktopShellData(user, snapshot, null, 0, selected),
     { initialProps: { selected: 'first-meeting' } },
   );
   await waitFor(() =>

@@ -68,7 +68,7 @@ function DesktopLink({
 
 export function DesktopWorkspaceHost({
   user,
-  notes,
+  allNotes,
   snapshot,
   lastSyncedAt,
   pullRevision,
@@ -80,7 +80,7 @@ export function DesktopWorkspaceHost({
   setActiveWorkspace,
 }: {
   user: DesktopUser;
-  notes: readonly MeetingNoteSummary[] | null;
+  allNotes: readonly MeetingNoteSummary[] | null;
   snapshot: WorkspacesSnapshot | null;
   lastSyncedAt: number | null;
   pullRevision: number;
@@ -94,7 +94,6 @@ export function DesktopWorkspaceHost({
   const fullScreen = useMainState()?.fullScreen;
   const shell = useDesktopShellData(
     user,
-    notes,
     snapshot,
     lastSyncedAt,
     pullRevision,
@@ -129,14 +128,14 @@ export function DesktopWorkspaceHost({
     ],
   );
   return (
-    <MeetingLinks.Provider value={{ notes, recordingMeetingId }}>
+    <MeetingLinks.Provider value={{ notes: shell.notes, recordingMeetingId }}>
       <DesktopHomeData.Provider value={shell.home}>
         <WorkspaceHost value={host}>
           <ShellDataProvider
             value={shell.data}
             loadTrash={shell.online ? shell.loadTrash : undefined}
           >
-            <DesktopFeatureProvider notes={notes} refreshKey={lastSyncedAt}>
+            <DesktopFeatureProvider notes={allNotes} refreshKey={lastSyncedAt}>
               <TreeActionsProvider>
                 <ShellSidebarProvider
                   className={cn(
