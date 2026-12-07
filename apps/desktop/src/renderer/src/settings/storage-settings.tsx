@@ -297,8 +297,14 @@ function RetentionCard({
             Save
           </Button>
         </form>
-        <div className="flex flex-wrap items-center gap-x-2" data-testid="retention-preview">
-          <p className="text-copy-14 text-gray-900" role="status">
+        <div
+          className="flex flex-wrap items-center justify-between gap-2"
+          data-testid="retention-preview"
+        >
+          <p
+            className={previewFailed ? 'text-copy-13 text-gray-900' : 'text-copy-14 text-gray-900'}
+            role="status"
+          >
             {previewFailed
               ? 'Couldn’t estimate audio deletions.'
               : policy
@@ -308,13 +314,14 @@ function RetentionCard({
                   : 'Enter a size between 0.1 and 10000 GB.'}
           </p>
           {previewFailed && (
-            <button
+            <Button
               type="button"
-              className="text-copy-14 text-gray-1000 underline"
+              size="sm"
+              variant="secondary"
               onClick={() => setAttempt((value) => value + 1)}
             >
               Retry
-            </button>
+            </Button>
           )}
         </div>
         {summary.lastSweep && saved.kind !== 'forever' && (
