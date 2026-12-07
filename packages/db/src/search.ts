@@ -10,7 +10,8 @@
  *   (typos); 1–2 character queries by word prefix (both served by the trigram index).
  *
  * Ranking: `ts_rank_cd` (title weight A > body B, normalised to 0..1) + title similarity + a small recency
- * boost (newer edits first among similar matches).
+ * boost (newer edits first among similar matches). Pages continue after the previous page's last sort key
+ * ({@link DocumentSearchAfter}), not at an offset.
  *
  * Permissions: the SQL only returns live documents in live (not soft-deleted) workspaces the user is a member
  * of, that they own or that are not private (= `canReadDocument` with the memberships `loadPermissionContext`
@@ -94,7 +95,23 @@ export type SearchScope = {
   readonly workspaceIds?: readonly string[];
 };
 
-export type SearchPage = { readonly limit?: number; readonly offset?: number };
+/**
+ * Where the previous page ended: its last row's sort key, with recency measured from `asOf` (the first
+ * page's time). Continuing after a key rather than an offset keeps later pages from skipping rows when an
+ * earlier row is deleted, made private or edited away between pages.
+ */
+export type DocumentSearchAfter = {
+  readonly asOf: Date;
+  readonly rank: number;
+  /** `updated_at` as an ISO string with microseconds (a `Date` would drop them). */
+  readonly updatedAt: string;
+  readonly id: string;
+};
+
+/** {@link DocumentSearchAfter} for segments, which also order by their position in the meeting. */
+export type SegmentSearchAfter = DocumentSearchAfter & { readonly startMs: number };
+
+export type SearchPage<After> = { readonly limit?: number; readonly after?: After };
 
 /** Document fields `canReadDocument` needs, so callers can re-check each hit. */
 type AccessFields = {
@@ -132,13 +149,16 @@ export type SegmentSearchHit = {
   document: AccessFields & { id: string; title: string; updatedAt: Date };
 };
 
-export type SearchResult<T> = { items: T[]; hasMore: boolean };
+/** `next` continues after the last item, or is `null` on the last page. */
+export type SearchResult<T, After> = { items: T[]; next: After | null };
 
-function pageOf(page: SearchPage) {
+function pageOf<After extends DocumentSearchAfter>(page: SearchPage<After>) {
   const limit = Math.min(Math.max(Math.trunc(page.limit ?? 20), 1), MAX_SEARCH_LIMIT);
-  const offset = Math.max(Math.trunc(page.offset ?? 0), 0);
-  return { limit, offset };
+  return { limit, asOf: page.after?.asOf ?? new Date() };
 }
+
+/** `updated_at` → ISO with microseconds, independent of the session's time zone and date style. */
+const UPDATED_AT_KEY = sql`to_char(d.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 function tsqueryOf(q: ParsedQuery): SQL {
   return q.mode === 'websearch'
@@ -168,8 +188,9 @@ function readableDocument(scope: SearchScope): SQL {
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
-/** Small boost for recently edited documents: 0.1 now, decaying with a 30-day time constant. */
-const RECENCY = sql`0.1 * exp(-greatest(extract(epoch from (now() - d.updated_at)), 0) / 2592000.0)`;
+/** Small boost for recently edited documents: 0.1 at `asOf`, decaying with a 30-day time constant. */
+const recency = (asOf: Date) =>
+  sql`0.1 * exp(-greatest(extract(epoch from (${asOf.toISOString()}::timestamptz - d.updated_at)), 0) / 2592000.0)`;
 
 const headlineOptions = (extra: string) =>
   `StartSel=${HL_START}, StopSel=${HL_STOP}, ${extra}`.replace(/'/g, '');
@@ -198,6 +219,7 @@ type RawDocumentRow = {
   share_token: string | null;
   deleted_at: string | Date | null;
   updated_at: string | Date;
+  updated_at_key: string;
   title_hl: string;
   snippet_hl: string;
   rank: number | string;
@@ -208,19 +230,20 @@ const toDate = (v: string | Date) => (v instanceof Date ? v : new Date(v));
 
 /**
  * Documents (pages and meeting notes) matching `input`, best first. Highlights are computed only for the
- * returned page. Returns `hasMore` when another page exists (offset + limit).
+ * returned page. Returns `next` when another page exists.
  */
 export async function searchDocuments(
   db: Db,
   scope: SearchScope,
   input: string,
-  page: SearchPage = {},
-): Promise<SearchResult<DocumentSearchHit>> {
+  page: SearchPage<DocumentSearchAfter> = {},
+): Promise<SearchResult<DocumentSearchHit, DocumentSearchAfter>> {
   const q = parseSearchQuery(input);
   if (!q || (scope.workspaceIds && scope.workspaceIds.length === 0)) {
-    return { items: [], hasMore: false };
+    return { items: [], next: null };
   }
-  const { limit, offset } = pageOf(page);
+  const { limit, asOf } = pageOf(page);
+  const { after } = page;
   const short = q.text.length < 3;
   const titleMatch = short
     ? sql`(d.title ilike ${`${escapeLike(q.text)}%`} or d.title ilike ${`% ${escapeLike(q.text)}%`})`
@@ -231,15 +254,25 @@ export async function searchDocuments(
 
   const rows = await db.execute<RawDocumentRow>(sql`
     with q as (select ${tsqueryOf(q)} as tsq),
-    hits as (
+    ranked as (
       select d.id, d.workspace_id, d.folder_id, d.owner_id, d.kind, d.title, d.visibility, d.share_token,
-             d.deleted_at, d.updated_at,
-             ts_rank_cd(d.search_tsv, q.tsq, 32) + ${titleScore} + ${RECENCY} as rank
+             d.deleted_at, d.updated_at, ${UPDATED_AT_KEY} as updated_at_key,
+             ts_rank_cd(d.search_tsv, q.tsq, 32) + ${titleScore} + ${recency(asOf)} as rank
       from document d, q
       where (d.search_tsv @@ q.tsq or ${titleMatch})
         and ${readableDocument(scope)}
-      order by rank desc, d.updated_at desc, d.id
-      limit ${limit + 1} offset ${offset}
+    ),
+    hits as (
+      select * from ranked
+      where ${
+        after
+          ? sql`rank < ${after.rank}::float8 or (rank = ${after.rank}::float8 and (
+              updated_at < ${after.updatedAt}::timestamptz
+              or (updated_at = ${after.updatedAt}::timestamptz and id > ${after.id})))`
+          : sql`true`
+      }
+      order by rank desc, updated_at desc, id
+      limit ${limit + 1}
     ),
     -- Headlines only for the page itself: the (limit + 1)th row is just the "has more" probe.
     top as (select * from hits order by rank desc, updated_at desc, id limit ${limit})
@@ -253,8 +286,12 @@ export async function searchDocuments(
     order by top.rank desc, top.updated_at desc, top.id
   `);
   const list = [...rows];
+  const last = list.at(-1);
   return {
-    hasMore: list[0]?.has_more ?? false,
+    next:
+      last?.has_more === true
+        ? { asOf, rank: Number(last.rank), updatedAt: last.updated_at_key, id: last.id }
+        : null,
     items: list.map((r) => ({
       id: r.id,
       workspaceId: r.workspace_id,
@@ -288,6 +325,7 @@ type RawSegmentRow = {
   deleted_at: string | Date | null;
   title: string;
   updated_at: string | Date;
+  updated_at_key: string;
   snippet_hl: string;
   rank: number | string;
   has_more: boolean;
@@ -301,20 +339,21 @@ export async function searchSegments(
   db: Db,
   scope: SearchScope,
   input: string,
-  page: SearchPage = {},
-): Promise<SearchResult<SegmentSearchHit>> {
+  page: SearchPage<SegmentSearchAfter> = {},
+): Promise<SearchResult<SegmentSearchHit, SegmentSearchAfter>> {
   const q = parseSearchQuery(input);
   if (!q || (scope.workspaceIds && scope.workspaceIds.length === 0)) {
-    return { items: [], hasMore: false };
+    return { items: [], next: null };
   }
-  const { limit, offset } = pageOf(page);
+  const { limit, asOf } = pageOf(page);
+  const { after } = page;
   const rows = await db.execute<RawSegmentRow>(sql`
     with q as (select ${tsqueryOf(q)} as tsq),
-    hits as (
+    ranked as (
       select s.id, s.meeting_id, s.source, s.speaker_label, s.start_ms, s.end_ms,
              d.id as document_id, d.workspace_id, d.owner_id, d.visibility, d.share_token, d.deleted_at,
-             d.title, d.updated_at,
-             ts_rank_cd(s.search_tsv, q.tsq, 32) + ${RECENCY} as rank
+             d.title, d.updated_at, ${UPDATED_AT_KEY} as updated_at_key,
+             ts_rank_cd(s.search_tsv, q.tsq, 32) + ${recency(asOf)} as rank
       from transcript_segment s
         join meeting m on m.id = s.meeting_id
         join document d on d.id = m.document_id,
@@ -322,8 +361,19 @@ export async function searchSegments(
       where s.search_tsv @@ q.tsq
         and s.is_final
         and ${readableDocument(scope)}
-      order by rank desc, d.updated_at desc, s.start_ms, s.id
-      limit ${limit + 1} offset ${offset}
+    ),
+    hits as (
+      select * from ranked
+      where ${
+        after
+          ? sql`rank < ${after.rank}::float8 or (rank = ${after.rank}::float8 and (
+              updated_at < ${after.updatedAt}::timestamptz
+              or (updated_at = ${after.updatedAt}::timestamptz and (
+                start_ms > ${after.startMs} or (start_ms = ${after.startMs} and id > ${after.id})))))`
+          : sql`true`
+      }
+      order by rank desc, updated_at desc, start_ms, id
+      limit ${limit + 1}
     ),
     top as (select * from hits order by rank desc, updated_at desc, start_ms, id limit ${limit})
     select top.*,
@@ -334,8 +384,18 @@ export async function searchSegments(
     order by top.rank desc, top.updated_at desc, top.start_ms, top.id
   `);
   const list = [...rows];
+  const last = list.at(-1);
   return {
-    hasMore: list[0]?.has_more ?? false,
+    next:
+      last?.has_more === true
+        ? {
+            asOf,
+            rank: Number(last.rank),
+            updatedAt: last.updated_at_key,
+            startMs: Number(last.start_ms),
+            id: last.id,
+          }
+        : null,
     items: list.map((r) => ({
       id: r.id,
       meetingId: r.meeting_id,

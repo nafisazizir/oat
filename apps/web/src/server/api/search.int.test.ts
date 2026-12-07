@@ -185,6 +185,28 @@ describe('GET /api/search', () => {
     expect(third.body.notes!.nextCursor).toBeNull();
   });
 
+  it('Load more after an earlier result is trashed still returns the next match', async () => {
+    const herons = [];
+    for (let i = 1; i <= 5; i++) {
+      herons.push(await created(alice, { workspaceId: aliceOwnWs, title: `Heron note ${i}` }));
+    }
+    const newestFirst = herons.reverse().map((d) => d.title);
+    const first = await search(alice, 'q=heron&type=notes&limit=2');
+    expect(first.body.notes!.items.map((n) => n.title)).toEqual(newestFirst.slice(0, 2));
+
+    const trashed = await call(h.api.document.DELETE, 'DELETE', `/api/documents/${herons[0]!.id}`, {
+      as: alice,
+      params: { id: herons[0]!.id },
+    });
+    expect(trashed.status).toBe(200);
+
+    const next = await search(
+      alice,
+      `q=heron&type=notes&limit=2&cursor=${first.body.notes!.nextCursor}`,
+    );
+    expect(next.body.notes!.items.map((n) => n.title)).toEqual(newestFirst.slice(2, 4));
+  });
+
   it('400 on bad parameters; empty query → empty results', async () => {
     expect((await search(alice, 'q=x&type=bogus')).status).toBe(400);
     expect((await search(alice, 'q=x&limit=500')).status).toBe(400);
