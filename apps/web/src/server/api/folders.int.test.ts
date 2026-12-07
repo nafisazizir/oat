@@ -9,7 +9,7 @@ import { document, folder } from '@oat/db';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listDocumentPage } from '@oat/services/document-pages';
-import type { HomePage } from '@oat/services/dto/api-types';
+import type { HomePage, SidebarShellPage } from '@oat/services/dto/api-types';
 import { loadActor } from '@oat/services/actor';
 
 import type {
@@ -258,6 +258,7 @@ describe('folders', () => {
         kind: 'page' as const,
         visibility: 'workspace' as const,
         createdAt: new Date(2026, 0, n + 1),
+        updatedAt: new Date(2026, 0, 25 - n),
       })),
       {
         id: 'sidebar-child',
@@ -327,6 +328,25 @@ describe('folders', () => {
     expect((await desktopHome(member, '-1')).status).toBe(400);
     const homeSummaries = ({ documents }: typeof homeFirst) =>
       documents.map(({ id, title, kind, updatedAt }) => ({ id, title, kind, updatedAt }));
+    const shellPage = (as: TestUser) =>
+      call<SidebarShellPage>(
+        h.api.sidebar.GET,
+        'GET',
+        `/api/sidebar?workspaceId=${ws}&shell=true`,
+        { as },
+      );
+    expect((await shellPage(outsider)).status).toBe(404);
+    const { body: initial } = await shellPage(member);
+    expect(initial.shared).toEqual(first.body);
+    expect(initial.home.nextOffset).toBe(24);
+    expect(initial.home.documents).toContain('sidebar-shared-0');
+    expect(initial.home.documents).toContainEqual(expect.objectContaining({ id: 'sidebar-child' }));
+    const rootNodes = [...initial.private.nodes, ...initial.shared.nodes];
+    expect(
+      initial.home.documents.map((entry) =>
+        typeof entry === 'string' ? rootNodes.find(({ id }) => id === entry)?.id : entry.id,
+      ),
+    ).toEqual(homeFirst.documents.map(({ id }) => id));
     expect((await desktopHome(member, '0')).body).toEqual({
       documents: homeSummaries(homeFirst),
       nextOffset: 24,

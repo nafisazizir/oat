@@ -72,6 +72,11 @@ export type SidebarNode = {
 };
 
 export type SidebarPage = { nodes: SidebarNode[]; nextOffset: number | null };
+export type SidebarShellPage = {
+  private: SidebarPage;
+  shared: SidebarPage;
+  home: { documents: (string | HomeNoteSummary)[]; nextOffset: number | null };
+};
 export type FolderContentsPage = { nodes: SidebarNode[]; nextCursor: string | null };
 export type FolderContents = FolderContentsPage & { folder: FolderSummary };
 export const SIDEBAR_ID_BATCH_SIZE = 24;

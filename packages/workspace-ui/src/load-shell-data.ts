@@ -20,19 +20,24 @@ export async function loadShellData(
     workspaces.find((w) => w.id === list.activeWorkspaceId) ??
     workspaces[0];
   if (!workspace) throw new Error('signed-in user has no workspace');
-  const root = { workspaceId: workspace.id, parentId: null, offset: 0 };
-  const [privatePage, sharedPage, homePage] = await Promise.all([
-    client.sidebar.page({ ...root, area: 'private' }, { signal }),
-    client.sidebar.page({ ...root, area: 'shared' }, { signal }),
-    client.documents.homePage({ workspaceId: workspace.id, offset: 0 }, { signal }),
-  ]);
+  const initial = await client.sidebar.initial(workspace.id, { signal });
+  const documents = [...initial.private.nodes, ...initial.shared.nodes];
+  const byId = new Map(documents.map((node) => [node.id, node]));
   return {
     user,
     workspace,
     workspaces,
-    documents: [...privatePage.nodes, ...sharedPage.nodes],
+    documents,
     trash: [],
-    sidebarOffsets: { private: privatePage.nextOffset, shared: sharedPage.nextOffset },
-    homePage,
+    sidebarOffsets: { private: initial.private.nextOffset, shared: initial.shared.nextOffset },
+    homePage: {
+      ...initial.home,
+      documents: initial.home.documents.flatMap((entry) => {
+        const note = typeof entry === 'string' ? byId.get(entry) : entry;
+        if (!note || note.kind === 'folder') return [];
+        const { id, title, kind, updatedAt } = note;
+        return [{ id, title, kind, updatedAt }];
+      }),
+    },
   };
 }

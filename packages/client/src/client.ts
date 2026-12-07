@@ -20,6 +20,7 @@ import type {
   DeleteFolderResult,
   SidebarPage,
   SidebarPageQuery,
+  SidebarShellPage,
   NotionConnectionInfo,
   NotionTargetsPage,
   SetNotionTargetInput,
@@ -303,6 +304,12 @@ export function createOatClient(transport: OatTransport) {
       delete: endpoint<DeleteFolderResult>()('DELETE', '/api/folders/[id]', byId),
     },
     sidebar: {
+      initial: endpoint<SidebarShellPage>()(
+        'GET',
+        '/api/sidebar',
+        (workspaceId: string, options: RequestOptions = {}) =>
+          queryInput({ workspaceId, shell: true }, options),
+      ),
       page: endpoint<SidebarPage>()('GET', '/api/sidebar', queryInput<SidebarPageQuery>),
       nodes: endpoint<SidebarPage>()(
         'GET',

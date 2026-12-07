@@ -86,6 +86,9 @@
 - [ ] Launch scout finding 6: bound the web sidebar and Home payload, load Trash on demand,
   and measure warm navigation in a large workspace. [task](tasks/bound-shell-payload.md)
 
+- [ ] Batch 12 scout finding 2: bound Desktop Home and sidebar reads, with explicit paging for
+  older notes. [task](tasks/desktop-home-bounded.md)
+
 - [ ] Eleventh scout finding 6: return to recent notes from a stale Home page.
   [task](tasks/home-stale-page.md)
 

@@ -1,3 +1,4 @@
+/* global document, requestAnimationFrame, window */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -20,6 +21,8 @@ const server = await createServer({
   configFile: false,
   root: join(root, 'apps/desktop/src/renderer'),
   plugins: [react(), tailwind()],
+  clearScreen: false,
+  logLevel: 'warn',
   server: { host: '127.0.0.1', port: 0, fs: { allow: [root] } },
 });
 await server.listen();
@@ -66,7 +69,7 @@ function fixture(size) {
       createdAt: at,
       updatedAt: at,
       deletedAt: null,
-      access: { edit: true, delete: true, share: true },
+      access: { edit: true, delete: true },
     };
   });
   return { user, workspace, docs };
@@ -122,6 +125,26 @@ async function installBridge(page, data, expected) {
         }
         return { ok: true, value: { status: 200, headers: {}, body } };
       };
+      const homePage = (offset) => ({
+        documents: docs
+          .slice(Math.max(0, docs.length - offset - 24), docs.length - offset)
+          .reverse()
+          .map(({ id, title, kind, updatedAt }) => ({ id, title, kind, updatedAt })),
+        nextOffset: offset + 24 < docs.length ? offset + 24 : null,
+      });
+      const sidebarNode = ({
+        workspaceId: _workspaceId,
+        folderId,
+        createdAt: _createdAt,
+        ...doc
+      }) => ({
+        ...doc,
+        parentId: folderId,
+      });
+      const sidebarPage = (matching, offset) => ({
+        nodes: matching.slice(offset, offset + 24).map(sidebarNode),
+        nextOffset: offset + 24 < matching.length ? offset + 24 : null,
+      });
       window.oat = {
         version: 1,
         platform: 'linux',
@@ -140,56 +163,37 @@ async function installBridge(page, data, expected) {
           if (path === '/api/chat/threads') return send({ threads: [], nextCursor: null });
           if (path === '/api/folders') return send([], true);
           if (path === '/api/documents') return send(query?.trash ? [] : docs, !query?.trash);
-          if (path === '/api/documents/home') {
-            const offset = query.offset;
-            return send(
-              {
-                documents: docs
-                  .toReversed()
-                  .slice(offset, offset + 24)
-                  .map(({ id, title, kind, updatedAt }) => ({ id, title, kind, updatedAt })),
-                nextOffset: offset + 24 < docs.length ? offset + 24 : null,
-              },
-              true,
-            );
-          }
+          if (path === '/api/documents/home') return send(homePage(query.offset), true);
           if (path === '/api/sidebar') {
-            const matching = query.ids
-              ? docs.filter((doc) => JSON.parse(query.ids).includes(doc.id))
-              : docs.filter((doc) => (doc.visibility === 'private') === (query.area === 'private'));
-            const offset = query.offset ?? 0;
-            return send(
-              {
-                nodes: matching
-                  .slice(offset, offset + 24)
-                  .map(
-                    ({
-                      id,
-                      title,
-                      ownerId,
-                      kind,
-                      visibility,
-                      version,
-                      updatedAt,
-                      deletedAt,
-                      access,
-                    }) => ({
-                      id,
-                      title,
-                      ownerId,
-                      kind,
-                      visibility,
-                      version,
-                      updatedAt,
-                      deletedAt,
-                      access,
-                      parentId: null,
-                    }),
-                  ),
-                nextOffset: offset + 24 < matching.length ? offset + 24 : null,
-              },
-              !query.ids,
-            );
+            const branch = (area) =>
+              docs.filter((doc) => (doc.visibility === 'private') === (area === 'private'));
+            if (query.shell) {
+              const privatePage = sidebarPage(branch('private'), 0);
+              const sharedPage = sidebarPage(branch('shared'), 0);
+              const visible = new Set(
+                [...privatePage.nodes, ...sharedPage.nodes].map(({ id }) => id),
+              );
+              const home = homePage(0);
+              return send(
+                {
+                  private: privatePage,
+                  shared: sharedPage,
+                  home: {
+                    ...home,
+                    documents: home.documents.map((doc) => (visible.has(doc.id) ? doc.id : doc)),
+                  },
+                },
+                true,
+              );
+            }
+            if (query.ids) {
+              const ids = new Set(JSON.parse(query.ids));
+              return send({
+                nodes: docs.filter(({ id }) => ids.has(id)).map(sidebarNode),
+                nextOffset: null,
+              });
+            }
+            return send(sidebarPage(branch(query.area), query.offset), true);
           }
           if (path.startsWith('/api/documents/')) {
             const found = docs.find(({ id }) => path === `/api/documents/${id}`);
@@ -218,7 +222,8 @@ async function installBridge(page, data, expected) {
       requestAnimationFrame(function poll() {
         const home = document.querySelectorAll('[data-testid="home-note-row"]').length;
         const sidebar = document.querySelectorAll('[data-testid="tree-item"]').length;
-        if (home === expected.home && sidebar === expected.sidebar) {
+        window.homeBench.observed = { home, sidebar };
+        if (payloads.length && home === expected.home && sidebar === expected.sidebar) {
           const ready = performance.now();
           window.homeBench.firstReady = {
             home,
@@ -256,7 +261,17 @@ try {
       try {
         await installBridge(page, data, expected);
         await page.goto(origin, { waitUntil: 'commit', timeout: 90_000 });
-        await page.waitForFunction(() => window.homeBench?.firstReady, { timeout: 90_000 });
+        try {
+          await page.waitForFunction(() => window.homeBench?.firstReady, undefined, {
+            timeout: 90_000,
+          });
+        } catch (error) {
+          const observed = await page.evaluate(() => window.homeBench?.observed);
+          throw new Error(
+            `${mode} ${size} notes, sample ${sample}: expected ${JSON.stringify(expected)}, observed ${JSON.stringify(observed)}`,
+            { cause: error },
+          );
+        }
         const result = await page.evaluate(() => window.homeBench.firstReady);
         if (sample) samples.push(result);
         if (sample === runs && mode === 'paged' && evidence && size === sizes.at(-1)) {

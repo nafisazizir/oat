@@ -90,6 +90,7 @@ export function DesktopRoutesView({
         id={route.id}
         blockId={route.query?.block}
         folder={node?.kind === 'folder'}
+        knownDocument={Boolean(node && node.kind !== 'folder')}
         meeting={meeting}
         recordingControls={recordingControls}
       />
@@ -165,12 +166,14 @@ function DocumentRoute({
   id,
   blockId,
   folder,
+  knownDocument,
   meeting,
   recordingControls,
 }: {
   id: string;
   blockId?: string;
   folder: boolean;
+  knownDocument: boolean;
   meeting: ReactNode;
   recordingControls?: ReactNode;
 }) {
@@ -193,7 +196,11 @@ function DocumentRoute({
     const load = folder
       ? api.folders.children(id)
       : api.documents.get(id).catch((error: unknown) => {
-          if (error instanceof OatApiError && error.status === 404) return api.folders.children(id);
+          if (!knownDocument && error instanceof OatApiError && error.status === 404)
+            return api.folders.children(id).catch((folderError: unknown) => {
+              if (folderError instanceof OatApiError && folderError.status === 404) throw error;
+              throw folderError;
+            });
           throw error;
         });
     void load.then(
@@ -215,7 +222,16 @@ function DocumentRoute({
     return () => {
       active = false;
     };
-  }, [id, folder, shell.workspace.id, inTrash, host.online, folderRevision, attempt]);
+  }, [
+    id,
+    folder,
+    knownDocument,
+    shell.workspace.id,
+    inTrash,
+    host.online,
+    folderRevision,
+    attempt,
+  ]);
   const wrap = (content: ReactNode) => (
     <RouteFrame recordingControls={recordingControls}>{content}</RouteFrame>
   );
@@ -224,7 +240,12 @@ function DocumentRoute({
   if (error)
     return wrap(
       <PageContainer>
-        <EmptyState icon={IconFile} title="Page unavailable" titleAs="h1" description={error.message}>
+        <EmptyState
+          icon={IconFile}
+          title="Page unavailable"
+          titleAs="h1"
+          description={error.message}
+        >
           {error.retryable && (
             <Button variant="outline" onClick={retry}>
               Retry

@@ -92,9 +92,11 @@ export function useSidebarPages(
       const key = pageKey(branch);
       const signal = activeRequest.current;
       if (!signal || signal.aborted) return;
-      const page = await client.sidebar.page({ workspaceId, ...branch }, { signal }).catch((error) => {
-        if (!signal.aborted) throw error;
-      });
+      const page = await client.sidebar
+        .page({ workspaceId, ...branch }, { signal })
+        .catch((error) => {
+          if (!signal.aborted) throw error;
+        });
       if (signal.aborted || !page) return;
       requested.current.set(key, { workspaceId, branch });
       setPages((previous) => [

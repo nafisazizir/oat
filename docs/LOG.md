@@ -623,6 +623,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Windowed search results](tasks/3.6-search.md#follow-up-windowed-full-search-results) ·
   with about 1,000 loaded results, the slowest 5% of scroll frames drop from 200 to 34-50 ms (4x CPU
   throttle); lists past 100 rows mount only the rows near the viewport.
+- 2026-12-07 · [Bound Desktop Home reads](tasks/desktop-home-bounded.md) · Chromium verified paging
+  in Home and the sidebar and opened an older sidebar note. At 5,000 notes, cold Home mounted 24
+  rows and the sidebar 48; decoded initial note/tree payload fell from 3.36 MB to 15.1 KB.
 - 2026-12-07 · [Trim the web Templates gallery read](tasks/template-gallery-summary.md)
   · At 100 custom templates, decoded HTML fell from 593,642 to 223,208 bytes.
   The shared list API and full editor and enhancement reads are unchanged.

@@ -1,4 +1,5 @@
 import { DocumentKindSchema, DocumentVisibilitySchema, FolderVisibilitySchema } from '@oat/core';
+import type { Db } from '@oat/db';
 import { z } from 'zod';
 import {
   listDocumentPage,
@@ -12,6 +13,7 @@ import {
   TRASH_LOOKUP_BATCH_SIZE,
   type FolderContents,
   type HomePage,
+  type SidebarShellPage,
   type SidebarPage,
 } from '@oat/services/dto/api-types';
 import { listTrashPage } from '@oat/services/trash-pages';
@@ -40,6 +42,7 @@ import {
 } from '../folders';
 import { getSharing, updateSharing } from '../sharing';
 import type { RateLimiter } from '@oat/auth';
+import type { Actor } from '../actor';
 
 import { ApiError, badRequest } from './errors';
 import { type ApiDeps, apiRoute, readJson } from './route';
@@ -138,6 +141,24 @@ function workspaceParam(url: URL): string {
 
 const flag = (url: URL, name: string) => ['1', 'true'].includes(url.searchParams.get(name) ?? '');
 
+async function readHomePage(
+  db: Db,
+  actor: Actor,
+  workspaceId: string,
+  offset: number,
+): Promise<HomePage> {
+  const { documents, hasMore } = await listDocumentPage(db, actor, workspaceId, offset);
+  return {
+    documents: documents.map(({ id, title, kind, updatedAt }) => ({ id, title, kind, updatedAt })),
+    nextOffset: hasMore ? offset + HOME_PAGE_SIZE : null,
+  };
+}
+
+const toSidebarPage = (page: Awaited<ReturnType<typeof listSidebarPage>>): SidebarPage => ({
+  nodes: [...page.folders.map(folderNode), ...page.documents.map(documentNode)],
+  nextOffset: page.nextOffset,
+});
+
 /** An export is one request that reads and compresses up to 2000 notes: a few a minute is plenty. */
 export const EXPORTS_PER_MINUTE = 5;
 
@@ -145,6 +166,32 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
   return {
     sidebar: {
       GET: apiRoute(deps, async ({ db, actor, url }) => {
+        if (flag(url, 'shell')) {
+          const workspaceId = workspaceParam(url);
+          const [privatePage, sharedPage, home] = await Promise.all([
+            listSidebarPage(db, actor, workspaceId, { area: 'private', parentId: null }, 0),
+            listSidebarPage(db, actor, workspaceId, { area: 'shared', parentId: null }, 0),
+            readHomePage(db, actor, workspaceId, 0),
+          ]);
+          const visible = new Map(
+            [...privatePage.documents, ...sharedPage.documents].map((doc) => [doc.id, doc]),
+          );
+          return {
+            private: toSidebarPage(privatePage),
+            shared: toSidebarPage(sharedPage),
+            home: {
+              ...home,
+              documents: home.documents.map((doc) => {
+                const node = visible.get(doc.id);
+                return node?.updatedAt === doc.updatedAt &&
+                  node.title === doc.title &&
+                  node.kind === doc.kind
+                  ? doc.id
+                  : doc;
+              }),
+            },
+          } satisfies SidebarShellPage;
+        }
         const ids = url.searchParams.get('ids');
         if (ids !== null) {
           let input: unknown;
@@ -177,10 +224,7 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
           { area, parentId: parentId ?? null },
           offset,
         );
-        return {
-          nodes: [...page.folders.map(folderNode), ...page.documents.map(documentNode)],
-          nextOffset: page.nextOffset,
-        } satisfies SidebarPage;
+        return toSidebarPage(page);
       }),
     },
     /** `/api/documents` */
@@ -217,22 +261,7 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
       GET: apiRoute(deps, async ({ db, actor, url }) => {
         const parsed = PageOffset.safeParse(url.searchParams.get('offset') ?? '0');
         if (!parsed.success) throw badRequest('Invalid Home page.');
-        const offset = parsed.data;
-        const { documents, hasMore } = await listDocumentPage(
-          db,
-          actor,
-          workspaceParam(url),
-          offset,
-        );
-        return {
-          documents: documents.map(({ id, title, kind, updatedAt }) => ({
-            id,
-            title,
-            kind,
-            updatedAt,
-          })),
-          nextOffset: hasMore ? offset + HOME_PAGE_SIZE : null,
-        } satisfies HomePage;
+        return readHomePage(db, actor, workspaceParam(url), parsed.data);
       }),
     },
     trashPage: {
