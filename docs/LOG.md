@@ -609,5 +609,7 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Template preview wrapping](tasks/template-preview-wrap.md) · In local Chromium at
   320px, opening the literal prompt keeps the page at 320px wide instead of 641px in both themes.
   The 1280px desktop preview is pixel-identical for the same template.
+- 2026-12-07 · [Retry a failed first Trash load](tasks/trash-first-load-retry.md)
+  · Trash offers in-place recovery for the initial read; continued loading and Restore are unchanged.
 - 2026-12-07 · [Retry failed retention estimates](tasks/3.8-storage-settings.md#follow-up-retry-failed-retention-estimates)
   · Storage shows an in-place Retry after a rejected preview and blocks Save until a fresh estimate.
