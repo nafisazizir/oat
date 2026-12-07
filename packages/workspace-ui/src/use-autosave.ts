@@ -263,9 +263,9 @@ export function useAutosave({
     [retireRecoveredDrafts],
   );
 
-  const adoptServer = useCallback((doc: DocumentDetail, unsaved: Patch, restoreTitle = true) => {
+  const adoptServer = useCallback((doc: DocumentDetail, unsaved: Patch) => {
     const clean: Patch = {};
-    if (restoreTitle && unsaved.title === undefined) clean.title = doc.title;
+    if (unsaved.title === undefined && doc.title !== base.current.title) clean.title = doc.title;
     if (unsaved.contentJson === undefined) clean.contentJson = doc.contentJson;
     callbacks.current.onRestore?.(clean);
     serverDocument.current = doc;
@@ -305,7 +305,7 @@ export function useAutosave({
             : await client.documents.update(id, body);
           const queued = (pending as { current: Patch | null }).current;
           const recovered = recovery.current.conflict;
-          adoptServer(doc, { ...patch, ...queued, ...recovered }, doc.title !== base.current.title);
+          adoptServer(doc, { ...patch, ...queued, ...recovered });
           if (
             patch.title !== undefined &&
             patch.title !== doc.title &&

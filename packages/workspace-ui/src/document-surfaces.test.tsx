@@ -407,7 +407,8 @@ describe('PageEditor', () => {
     let editor!: ReturnType<typeof usePageEditor>;
     update
       .mockResolvedValueOnce(saved)
-      .mockResolvedValueOnce({ ...saved, version: 3, contentJson: remote.contentJson });
+      .mockRejectedValueOnce(stale({ ...saved, version: 3 }))
+      .mockResolvedValueOnce({ ...saved, version: 4, contentJson: remote.contentJson });
     render(
       <PageEditor document={doc} workspace={workspace}>
         <PageEditorSurface />
@@ -431,7 +432,7 @@ describe('PageEditor', () => {
     act(() => editor.autosave.queue({ contentJson: remote.contentJson }));
     await waitFor(() => expect(screen.getByTestId('save-status').dataset.state).toBe('saved'));
     expect(update).toHaveBeenLastCalledWith('doc', {
-      baseVersion: 2,
+      baseVersion: 3,
       contentJson: remote.contentJson,
     });
     expect(title.value).toBe(typed);
