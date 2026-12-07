@@ -530,17 +530,24 @@ describe('SearchView', () => {
   });
 
   it('dedupes repeated pages and replaces a cached note with its later server result and count', async () => {
-    const search = vi.fn(async (_q, options) => ({
-      query: 'Found',
-      notes: {
-        items: [
-          options.cursor
-            ? { ...hit, title: 'Server cached', titleHtml: 'Server cached' }
-            : { ...hit, id: 'first', titleHtml: 'First server' },
-        ],
-        nextCursor: options.cursor === 'o40' ? null : options.cursor ? 'o40' : 'o20',
-      },
-    }));
+    let releasePage!: () => void;
+    const pagePending = new Promise<void>((resolve) => {
+      releasePage = resolve;
+    });
+    const search = vi.fn(async (_q, options) => {
+      if (options.cursor === 'o20') await pagePending;
+      return {
+        query: 'Found',
+        notes: {
+          items: [
+            options.cursor
+              ? { ...hit, title: 'Server cached', titleHtml: 'Server cached' }
+              : { ...hit, id: 'first', titleHtml: 'First server' },
+          ],
+          nextCursor: options.cursor === 'o40' ? null : options.cursor ? 'o40' : 'o20',
+        },
+      };
+    });
     const local: SearchSource = {
       id: 'local',
       search: async () => ({
@@ -564,6 +571,8 @@ describe('SearchView', () => {
     const status = screen.getByRole('status');
     expect(status.textContent).toBe('2 notes shown.');
     await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(status.textContent).toBe('Loading more notes…');
+    releasePage();
     await screen.findByText('Server cached');
     expect(screen.getByRole('status')).toBe(status);
     expect(status.textContent).toBe('2 notes shown.');
@@ -590,6 +599,7 @@ describe('SearchView', () => {
     await waitFor(() =>
       expect(value.notify.error).toHaveBeenCalledWith('Couldn’t load more results.'),
     );
+    expect(screen.getByRole('status').textContent).toBe('1 note shown.');
     expect(screen.getAllByTestId('search-page-note')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Load more' }).hasAttribute('disabled')).toBe(false);
   });

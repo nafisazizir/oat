@@ -182,7 +182,7 @@ export function SearchView({
   const search = useSearch(inputQuery, { type: 'all', workspaceId, limit: PAGE, attempt });
   // "Load more" pages per tab, kept only while the first page they continue is on screen.
   const [more, setMore] = useState<Extra>({});
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState<{ data: SearchResponse; tab: Tab }>();
   const paging = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
@@ -213,7 +213,8 @@ export function SearchView({
     paging.current?.abort();
     const controller = new AbortController();
     paging.current = controller;
-    setLoadingMore(true);
+    setLoadingMore({ data, tab: which });
+    setSettled((previous) => (previous?.added ? { ...previous, added: 0 } : previous));
     try {
       const page = await searchSources(sources, data.query, {
         type: which,
@@ -227,7 +228,7 @@ export function SearchView({
     } catch {
       if (!controller.signal.aborted) notify.error('Couldn’t load more results.');
     } finally {
-      setLoadingMore(false);
+      if (paging.current === controller) setLoadingMore(undefined);
     }
   }
 
@@ -251,6 +252,9 @@ export function SearchView({
     status = count
       ? `${added ? `${searchResultCount(added, tab, true)} loaded. ` : ''}${searchResultCount(count, tab)} shown.`
       : `No ${tab === 'notes' ? 'notes' : 'transcript lines'} match.`;
+    if (loadingMore?.data === search.data && loadingMore.tab === tab) {
+      status = `Loading more ${tab === 'notes' ? 'notes' : 'transcript lines'}…`;
+    }
   } else if (settled) {
     setSettled(undefined);
   }
@@ -377,7 +381,7 @@ export function SearchView({
                       <Button
                         variant="outline"
                         className="self-center"
-                        disabled={loadingMore || pending}
+                        disabled={Boolean(loadingMore) || pending}
                         onClick={() => void loadMore(which)}
                       >
                         {loadingMore && <Spinner aria-hidden data-icon="inline-start" />}
