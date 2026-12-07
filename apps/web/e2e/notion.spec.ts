@@ -160,6 +160,7 @@ test('connect Notion → choose a database → send a note → update it → dis
   await expect(send).toHaveText('Send to Notion');
   await send.click();
   await expect(page.getByText('Sent to Notion', { exact: true })).toBeVisible();
+  await expect(page.getByText('In “Meetings”.', { exact: true })).toBeVisible();
   const link = page.getByTestId('notion-link');
   await expect(link).toContainText('In Notion');
   await expect(send).toHaveText('Update in Notion');
@@ -227,7 +228,7 @@ test('connect Notion → choose a database → send a note → update it → dis
   await page.getByTestId('document-more').click();
   await expect(link).toHaveText('Notion copy is older');
 
-  // Edit in Oat, update in Notion: same page, replaced content.
+  // Edit in Oat, then change the default destination before updating the existing copy.
   expect(
     (
       await apiUpdateDocument(page, doc.id, {
@@ -237,11 +238,19 @@ test('connect Notion → choose a database → send a note → update it → dis
       })
     ).status(),
   ).toBe(200);
-  await page.reload();
+  await page.goto('/settings/integrations');
+  await card.getByRole('button', { name: 'Change', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Search Notion pages and databases' }).fill('scratch');
+  await options.filter({ hasText: 'Scratchpad' }).click();
+  await expect(card.getByTestId('notion-target')).toContainText('Scratchpad');
+  await page.goto(`/d/${doc.id}`);
   await page.getByTestId('document-more').click();
   await expect(page.getByTestId('notion-link')).toContainText('Notion copy is older');
   await page.getByTestId('notion-send').click();
   await expect(page.getByText('Updated in Notion', { exact: true })).toBeVisible();
+  const updateToast = page.locator('[data-sonner-toast]').filter({ hasText: 'Updated in Notion' });
+  expect(await updateToast.innerText()).not.toContain('In “Scratchpad”.');
+  await expect(updateToast.getByRole('button', { name: 'Open', exact: true })).toBeVisible();
   await expect(page.getByTestId('notion-link')).toHaveAttribute('href', href);
   await viewer.reload();
   await expect(viewer.getByRole('heading', { level: 1 })).toContainText(

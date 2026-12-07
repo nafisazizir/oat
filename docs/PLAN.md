@@ -57,6 +57,9 @@
 - [ ] Twelfth scout finding 10: remove the unused desktop meeting list.
   [task](tasks/remove-meeting-list.md)
 
+- [ ] Fourteenth scout finding 7: confirm Notion updates without naming the default destination.
+  [task](tasks/notion-update-toast.md)
+
 - [ ] Fourteenth scout finding 2: roll back Desktop Auto-stop when its settings write fails.
   [task](tasks/desktop-auto-stop-save.md)
 
