@@ -3,6 +3,9 @@
 - [ ] Eleventh scout finding 4: require a loaded Note history preview before restoring.
   [task](tasks/history-preview-restore.md)
 
+- [x] Ninth scout finding 5: page My tasks past the 500-item cap.
+  [task](tasks/8.4-action-items.md#my-tasks-paging)
+
 - [ ] Ninth scout finding 11: load Profile once on cold Settings entry.
   [task](tasks/settings-profile-single-read.md)
 
