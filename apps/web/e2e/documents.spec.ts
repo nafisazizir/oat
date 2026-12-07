@@ -227,6 +227,85 @@ test('pages Trash and restores and deletes notes from both pages', async ({ page
   await expect(row(0)).toBeVisible();
 });
 
+test('names Trash Restore buttons and keeps focus in the dialog after keyboard restore', async ({
+  page,
+}, testInfo) => {
+  const origin = new URL(page.url()).origin;
+  const titles = ['Clinic handoff draft', 'Volunteer roster', 'Riley scheduling notes'];
+  for (const title of titles) {
+    const note = await apiCreateDocument(page, { title });
+    expect(
+      (await page.request.delete(`/api/documents/${note.id}`, { headers: { origin } })).status(),
+    ).toBe(200);
+  }
+
+  await runCommand(page, 'Trash');
+  const dialog = page.getByRole('dialog', { name: 'Trash' });
+  const rows = dialog.getByRole('listitem');
+  const restore = (title: string) =>
+    rows
+      .filter({ has: page.getByRole('link', { name: title, exact: true }) })
+      .getByRole('button', { name: /^Restore\b/ });
+  await expect(rows).toHaveCount(3);
+  for (const title of titles) {
+    await expect.soft(restore(title), `Restore ${title}`).toHaveAccessibleName(`Restore ${title}`, {
+      timeout: 1000,
+    });
+  }
+  await restore('Riley scheduling notes').focus();
+  const beforeRestore = process.env.E2E_TRASH_EVIDENCE ? await dialog.ariaSnapshot() : undefined;
+  await page.keyboard.down('Enter');
+  await expect(rows).toHaveCount(2);
+  await expect
+    .soft(restore('Volunteer roster'), 'focus moves to the next Restore')
+    .toBeFocused({ timeout: 1000 });
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(rows, 'holding Enter should restore only one note').toHaveCount(2, {
+    timeout: 1000,
+  });
+
+  if (beforeRestore !== undefined) {
+    const activeElement = await page.evaluate(() => {
+      const element = window.document.activeElement;
+      return {
+        tag: element?.tagName,
+        role: element?.getAttribute('role'),
+        label: element?.getAttribute('aria-label'),
+        text: element?.textContent?.trim().slice(0, 120),
+      };
+    });
+    await testInfo.attach('trash-keyboard', {
+      body: JSON.stringify({ beforeRestore, activeElement }, null, 2),
+      contentType: 'application/json',
+    });
+    await page.evaluate(() => window.document.fonts.ready);
+    await page.screenshot({
+      path: testInfo.outputPath('trash-after-enter.png'),
+      style: 'nextjs-portal { display: none !important; }',
+    });
+  }
+
+  await restore('Clinic handoff draft').focus();
+  await page.keyboard.press('Space');
+  await expect(rows).toHaveCount(1);
+  await expect
+    .soft(restore('Volunteer roster'), 'focus moves to the previous Restore')
+    .toBeFocused({ timeout: 1000 });
+
+  await restore('Volunteer roster').focus();
+  await page.keyboard.down('Enter');
+  await expect(dialog.getByRole('heading', { name: 'The trash is empty' })).toBeVisible();
+  await expect
+    .soft(dialog.getByRole('button', { name: 'Close' }), 'focus moves to Close')
+    .toBeFocused({ timeout: 1000 });
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(dialog, 'holding Enter should not close Trash').toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+});
+
 test('searches unloaded folders without fetching the workspace folder tree on open', async ({
   page,
 }) => {
@@ -529,6 +608,120 @@ test('creates a page, writes with the slash menu, and it persists across a reloa
   await expect(main.getByRole('link', { name: /Standup/ })).toBeVisible();
   await expect(main.getByRole('link', { name: /Launch plan/ })).toBeVisible();
   await evidence33(page, 'home-with-notes');
+});
+
+test('Move to searches an unloaded deep path and moves a note with the keyboard', async ({
+  page,
+}) => {
+  const note = await apiCreateDocument(page, { title: 'Launch checklist', kind: 'meeting' });
+  const projects = await apiCreateFolder(page, { name: 'Projects' });
+  const nestedNote = await apiCreateDocument(page, {
+    title: 'Project notes',
+    folderId: projects.id,
+  });
+  const current = await apiCreateFolder(page, { name: 'Current', parentId: projects.id });
+  const past = await apiCreateFolder(page, { name: 'Past', parentId: projects.id });
+  await apiCreateFolder(page, { name: 'Release archive', parentId: past.id });
+  const privateFolder = await apiCreateFolder(page, { name: 'Private', parentId: past.id });
+  const destination = await apiCreateFolder(page, {
+    name: 'Release archive',
+    parentId: current.id,
+  });
+  const db = createDb(readFileSync(databaseUrlFile(new URL(page.url()).port), 'utf8').trim());
+  try {
+    await db.insert(folderTable).values(
+      Array.from({ length: 24 }, (_, i) => ({
+        name: `Project folder ${i}`,
+        parentId: projects.id,
+        workspaceId: projects.workspaceId,
+        ownerId: projects.ownerId,
+        visibility: 'private' as const,
+      })),
+    );
+  } finally {
+    await db.$client.end();
+  }
+
+  await page.goto('/home');
+  const folderReads: URL[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/folders' || url.pathname === '/api/folders/destinations') {
+      folderReads.push(url);
+    }
+  });
+  await rowAction(page, note.title, 'Move to…');
+  const picker = page.getByTestId('move-dialog');
+  const input = page.getByRole('dialog', { name: `Move ${note.title}` }).getByRole('combobox');
+  await expect(picker.getByRole('option')).toHaveText(['Projects']);
+  expect(folderReads.map((url) => url.pathname)).toEqual(['/api/folders/destinations']);
+  expect(folderReads[0]?.searchParams.get('q')).toBeNull();
+  await input.fill('Current / Release archive');
+  await expect(picker.getByRole('option', { selected: true })).toHaveText(
+    'Projects / Current / Release archive',
+  );
+  await expect(picker.getByRole('option')).toHaveCount(1);
+  const moved = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === `/api/documents/${note.id}/move`,
+  );
+  await input.press('Enter');
+  expect((await moved).ok()).toBe(true);
+  await expect(picker).toBeHidden();
+  const persisted = await page.request.get(`/api/documents/${note.id}`);
+  expect((await persisted.json()).folderId).toBe(destination.id);
+
+  await page.getByRole('button', { name: 'Expand Projects' }).click();
+  await rowAction(page, nestedNote.title, 'Move to…');
+  const nestedInput = page
+    .getByRole('dialog', { name: `Move ${nestedNote.title}` })
+    .getByRole('combobox');
+  await expect(picker.getByRole('option', { name: 'Private (top level)' })).toBeVisible();
+  await nestedInput.click();
+  await nestedInput.fill('Private');
+  await expect(picker.getByRole('option', { selected: true })).toHaveText(
+    'Projects / Past / Private',
+  );
+  await expect(picker.getByRole('option', { name: 'Private (top level)' })).toBeVisible();
+  const movedToPrivate = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === `/api/documents/${nestedNote.id}/move`,
+  );
+  await nestedInput.press('Enter');
+  expect((await (await movedToPrivate).json()).folderId).toBe(privateFolder.id);
+});
+
+test('Move to searches and selects the top-level destination', async ({ page }) => {
+  const projects = await apiCreateFolder(page, { name: 'Projects' });
+  const note = await apiCreateDocument(page, { title: 'Project notes', folderId: projects.id });
+  const db = createDb(readFileSync(databaseUrlFile(new URL(page.url()).port), 'utf8').trim());
+  try {
+    await db.insert(folderTable).values(
+      Array.from({ length: 24 }, (_, i) => ({
+        name: `Project folder ${i}`,
+        parentId: projects.id,
+        workspaceId: projects.workspaceId,
+        ownerId: projects.ownerId,
+        visibility: 'private' as const,
+      })),
+    );
+  } finally {
+    await db.$client.end();
+  }
+
+  await page.goto('/home');
+  await page.getByRole('button', { name: 'Expand Projects' }).click();
+  await rowAction(page, note.title, 'Move to…');
+  const input = page.getByRole('dialog', { name: `Move ${note.title}` }).getByRole('combobox');
+  const picker = page.getByTestId('move-dialog');
+  await input.click();
+  await input.fill('root');
+  await expect(picker.getByRole('option', { name: 'Private (top level)' })).toBeVisible();
+  await input.fill('Private (top level)');
+  await expect(picker.getByRole('option', { selected: true })).toHaveText('Private (top level)');
+  const moved = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === `/api/documents/${note.id}/move`,
+  );
+  await input.press('Enter');
+  expect((await (await moved).json()).folderId).toBeNull();
 });
 
 test('folders: create + rename inline, move a shared page into a private folder (confirm), trash + restore', async ({

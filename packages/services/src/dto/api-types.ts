@@ -47,6 +47,10 @@ export type FolderSummary = {
   access: Access;
 };
 
+export type FolderDestination = Pick<FolderSummary, 'id' | 'name' | 'ownerId' | 'visibility'> & {
+  path: string;
+};
+
 export type SidebarNode = {
   id: string;
   title: string;

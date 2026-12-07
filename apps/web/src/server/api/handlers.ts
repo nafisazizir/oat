@@ -27,6 +27,7 @@ import {
   createFolder,
   deleteFolder,
   listFolders,
+  listMoveDestinations,
   MAX_NAME_LENGTH,
   moveFolder,
   renameFolder,
@@ -59,6 +60,7 @@ import { type ApiDeps, apiRoute, readJson } from './route';
  *   PATCH  /api/documents/:id/share                  { visibility?, shareTranscript?, rotateLink? }
  *                                                    (409 `private_folder` inside a private folder)
  *   GET    /api/folders?workspaceId=…                folders the actor can see
+ *   GET    /api/folders/destinations                 bounded suggestions or path matches for Move to
  *   POST   /api/folders/search                       bounded folder title matches for the palette
  *   POST   /api/folders                              create → 201 FolderSummary
  *   PATCH  /api/folders/:id                          { name }
@@ -113,6 +115,10 @@ const FolderSearch = z.strictObject({
   workspaceId: Id,
   q: z.string().trim().min(1).max(MAX_NAME_LENGTH),
   excludeIds: z.array(Id),
+});
+const MoveDestinations = z.object({
+  q: z.string().trim().max(1000),
+  excludeFolderId: Id.optional(),
 });
 
 const MoveFolder = z.strictObject({ parentId: Id.nullable(), makePrivate: z.boolean().optional() });
@@ -280,6 +286,23 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
       POST: apiRoute(deps, async ({ db, actor, request }) => {
         const { workspaceId, q, excludeIds } = await readJson(request, FolderSearch);
         return searchFolders(db, actor, workspaceId, q, excludeIds);
+      }),
+    },
+    /** `/api/folders/destinations` */
+    folderDestinations: {
+      GET: apiRoute(deps, async ({ db, actor, url }) => {
+        const parsed = MoveDestinations.safeParse({
+          q: url.searchParams.get('q') ?? '',
+          excludeFolderId: url.searchParams.get('excludeFolderId') ?? undefined,
+        });
+        if (!parsed.success) throw badRequest('Invalid move destination search.');
+        return listMoveDestinations(
+          db,
+          actor,
+          workspaceParam(url),
+          parsed.data.q,
+          parsed.data.excludeFolderId,
+        );
       }),
     },
     /** `/api/folders/[id]` */
