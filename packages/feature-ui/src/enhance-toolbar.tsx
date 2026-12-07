@@ -44,6 +44,17 @@ const CONFIRM: Record<ReplaceKind, { title: string; description: string; action:
     description: `Restoring replaces the current note, including the changes you made to it. ${SAVED}`,
     action: 'Restore',
   },
+  enhanced: {
+    title: 'Use the enhanced version?',
+    description: `This replaces the current note, including the changes made while the AI was writing. ${SAVED}`,
+    action: 'Use enhanced version',
+  },
+};
+
+/** The note was saved elsewhere: the editor now shows that version, and the replace would replace it. */
+const CHANGED_ELSEWHERE = {
+  title: 'This note changed elsewhere',
+  description: `You’re now seeing its latest saved version. Continuing replaces it. ${SAVED}`,
 };
 
 /** When the check itself failed: ask anyway (fail safe), without claiming there are edits. */
@@ -102,9 +113,10 @@ export function useEnhanceControls({
 
   const pending = versions.pending;
   const copy = pending
-    ? pending.unchecked
-      ? { ...CONFIRM[pending.kind], ...UNCHECKED }
-      : CONFIRM[pending.kind]
+    ? {
+        ...CONFIRM[pending.kind],
+        ...(pending.changedElsewhere ? CHANGED_ELSEWHERE : pending.unchecked ? UNCHECKED : {}),
+      }
     : null;
 
   const enhanceButton = (workspaceId: string): ReactNode => (

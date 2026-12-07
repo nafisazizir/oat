@@ -10,10 +10,18 @@ import type { EnhancementVersionList, RestoreTarget } from '@oat/services/dto/en
 import { useEnhanceClient } from './enhance-client';
 
 /** What is about to replace the note body. */
-export type ReplaceKind = 'regenerate' | 'undo' | 'redo' | 'restore';
+export type ReplaceKind = 'regenerate' | 'undo' | 'redo' | 'restore' | 'enhanced';
 
-/** A replace waiting for the user's OK (D-20). `unchecked`: the edit check couldn't run (fail safe). */
-export type PendingReplace = { kind: ReplaceKind; unchecked: boolean; run: () => void };
+/**
+ * A replace waiting for the user's OK (D-20). `unchecked`: the edit check couldn't run (fail safe).
+ * `changedElsewhere`: the note was saved elsewhere and the editor now shows that newer body.
+ */
+export type PendingReplace = {
+  kind: ReplaceKind;
+  unchecked: boolean;
+  changedElsewhere: boolean;
+  run: () => void;
+};
 
 /**
  * One toast slot per note for enhance / undo / restore messages: a newer one replaces the older, so an "Undo"
@@ -81,9 +89,25 @@ export function useNoteVersions({
     };
   }, [enabled, documentId, enhanceClient]);
 
+  /** Shows the note's latest saved body (it changed elsewhere) so the user sees what a replace would replace. */
+  const showLatest = useCallback(async () => {
+    try {
+      const apply = prepareApply?.() ?? restored.current;
+      await apply(await enhanceClient.document(documentId));
+      return true;
+    } catch (error) {
+      toast.error('Couldn’t load the latest version of this note', {
+        id: toastId,
+        description: error instanceof Error ? error.message : 'Reload it, then try again.',
+      });
+      return false;
+    }
+  }, [documentId, enhanceClient, prepareApply, toastId]);
+
   /**
    * Runs `action` (something that replaces the body) right away if the body is stored somewhere, else after
-   * the user confirms. Unsaved edits: the action runs and refuses by itself (it saves first too).
+   * the user confirms. A note saved elsewhere is shown first and always confirmed: a replace never lands on a
+   * body the user hasn't seen. Unsaved edits: the action runs and refuses by itself (it saves first too).
    */
   const guard = useCallback(
     async (kind: ReplaceKind, action: () => void) => {
@@ -93,8 +117,10 @@ export function useNoteVersions({
       try {
         if (!(await settle())) return action();
         const fresh = await refresh();
-        if (fresh && !fresh.body.edited) return action();
-        setPending({ kind, unchecked: !fresh, run: action });
+        const changedElsewhere = Boolean(fresh && fresh.body.version !== currentVersion());
+        if (changedElsewhere && !(await showLatest())) return;
+        if (fresh && !fresh.body.edited && !changedElsewhere) return action();
+        setPending({ kind, unchecked: !fresh, changedElsewhere, run: action });
       } catch (error) {
         toast.error('Your latest edits aren’t saved yet', {
           id: toastId,
@@ -104,7 +130,7 @@ export function useNoteVersions({
         setChecking(false);
       }
     },
-    [refresh, settle, toastId],
+    [currentVersion, refresh, settle, showLatest, toastId],
   );
 
   const confirmPending = useCallback(() => {
