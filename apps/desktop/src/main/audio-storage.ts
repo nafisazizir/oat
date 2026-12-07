@@ -335,20 +335,8 @@ export class AudioStorage {
 
   /** Read-only hint for the meeting view / playback (3.7), from the signed-in account's point of view. */
   async audioStatus(meetingId: string): Promise<AudioAvailability> {
-    if (!meetingFolder(this.#root, meetingId)) {
-      throw new StorageError('invalid_payload', 'Unknown meeting.');
-    }
-    const meeting = (await this.#scan(meetingId)).mine.get(meetingId);
-    const base = { meetingId, bytes: meeting?.usage.bytes ?? 0, parts: meeting?.parts ?? 0 };
-    if (this.#o.activeMeeting() === meetingId) return { ...base, status: 'recording' };
-    if (meeting && hasAudio(meeting)) return { ...base, status: 'available' };
-    // Rows that were deleted, or whose files are gone (removed outside the app).
-    if (meeting && (meeting.deletedRows > 0 || meeting.live.length > 0)) {
-      return { ...base, status: 'deleted' };
-    }
-    // Recorded, but no row of this account here (only failed rows count as "none").
-    if (!meeting && this.#info(meetingId)?.recorded) return { ...base, status: 'other-device' };
-    return { ...base, status: 'none' };
+    const { availability } = await this.#resolveMeeting(meetingId);
+    return availability;
   }
 
   /**
@@ -358,11 +346,15 @@ export class AudioStorage {
    * rows are never returned (D-30).
    */
   async playable(meetingId: string): Promise<PlayableAudio> {
-    const availability = await this.audioStatus(meetingId);
-    if (availability.status !== 'available') return { availability, recordings: [] };
-    const folder = meetingFolder(this.#root, meetingId)!;
-    const meeting = (await this.#scan(meetingId)).mine.get(meetingId);
-    if (!meeting || !(await this.#isRealFolder(folder))) {
+    const user = this.#o.currentUser();
+    const { folder, meeting, availability } = await this.#resolveMeeting(meetingId);
+    const playable = availability.status === 'available' && meeting;
+    const realFolder = playable && (await this.#isRealFolder(folder));
+    if (user !== this.#o.currentUser()) {
+      return { availability: { meetingId, bytes: 0, parts: 0, status: 'none' }, recordings: [] };
+    }
+    if (!playable) return { availability, recordings: [] };
+    if (!realFolder) {
       this.#o.log.warn(`storage: ${meetingId}: audio folder is not inside the audio root`);
       return { availability, recordings: [] };
     }
@@ -447,6 +439,26 @@ export class AudioStorage {
       .map((m) => ({ ...m.usage, active: m.usage.active || m.meetingId === active }));
   }
 
+  async #resolveMeeting(meetingId: string) {
+    const folder = meetingFolder(this.#root, meetingId);
+    if (!folder) throw new StorageError('invalid_payload', 'Unknown meeting.');
+    const meeting = (await this.#scan(meetingId)).mine.get(meetingId);
+    let status: AudioAvailability['status'] = 'none';
+    if (this.#o.activeMeeting() === meetingId) status = 'recording';
+    else if (meeting && hasAudio(meeting)) status = 'available';
+    // Rows that were deleted, or whose files are gone (removed outside the app).
+    else if (meeting && (meeting.deletedRows > 0 || meeting.live.length > 0)) status = 'deleted';
+    // Recorded, but no row of this account here (only failed rows count as "none").
+    else if (!meeting && this.#info(meetingId)?.recorded) status = 'other-device';
+    const availability = {
+      meetingId,
+      bytes: meeting?.usage.bytes ?? 0,
+      parts: meeting?.parts ?? 0,
+      status,
+    };
+    return { folder, meeting, availability };
+  }
+
   /**
    * The signed-in account's meetings (all, or one) with file sizes from disk, plus an aggregate of everyone
    * else's audio. Unattributed rows of a meeting this account owns are claimed on the way (D-30).
@@ -457,7 +469,7 @@ export class AudioStorage {
     const owned = new Map<string, boolean>();
     const mineRows: AudioRecording[] = [];
     const otherRows: AudioRecording[] = [];
-    for (const row of rows) {
+    for (let row of rows) {
       let owner = row.userId ?? null;
       if (owner === null && user) {
         if (!owned.has(row.meetingId)) {
@@ -465,7 +477,7 @@ export class AudioStorage {
         }
         if (owned.get(row.meetingId)) {
           try {
-            await this.#o.store.update(row.id, { userId: user });
+            row = await this.#o.store.update(row.id, { userId: user });
             owner = user;
           } catch (error) {
             this.#o.log.error(`storage: could not attribute ${row.id} to this account`, error);

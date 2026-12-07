@@ -10,7 +10,7 @@ import {
 } from '@oat/audio/node';
 import { rms, toFrames, tone } from '@oat/audio/testing/signals';
 import { playbackInfoSchema } from '@oat/core/bridge';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AudioPlayback,
@@ -291,7 +291,9 @@ describe('timeline + decoding across parts and gaps', () => {
 describe('AudioPlayback (the oat-audio:// protocol)', () => {
   it('open: timeline + a capability URL for the signed-in account’s meeting', async () => {
     await twoParts();
+    const list = vi.spyOn(store, 'list');
     const info = await player().open('known-m');
+    expect(list.mock.calls).toEqual([[{ meetingId: 'known-m' }]]);
     expect(playbackInfoSchema.parse(info)).toEqual(info);
     expect(info.status).toBe('available');
     expect(info.url).toMatch(/^oat-audio:\/\/[0-9a-f]{32}\/$/);
@@ -331,8 +333,10 @@ describe('AudioPlayback (the oat-audio:// protocol)', () => {
     expect(String.fromCharCode(...all.subarray(0, 4))).toBe('RIFF');
 
     // Seek to 3.5 s on the meeting clock (part 2): an odd byte offset, across a chunk boundary.
+    const list = vi.spyOn(store, 'list');
     const at = WAV_HEADER_BYTES + ms(3500) * 2 + 1;
     const ranged = await p.handle(req(url, { headers: { range: `bytes=${at}-${at + 9999}` } }));
+    expect(list.mock.calls).toEqual([[{ meetingId: 'known-m' }]]);
     expect(ranged.status).toBe(206);
     expect(ranged.headers.get('content-length')).toBe('10000');
     const piece = await body(ranged);
@@ -441,6 +445,19 @@ describe('AudioPlayback (the oat-audio:// protocol)', () => {
     const info = await player().open('known-o');
     expect(info).toMatchObject({ url: null });
     expect(info.status).not.toBe('available');
+  });
+
+  it('does not serve audio from a scan that finishes after an account switch', async () => {
+    await twoParts();
+    const p = player();
+    const { url } = await p.open('known-m');
+    const list = store.list.bind(store);
+    vi.spyOn(store, 'list').mockImplementationOnce(async (filter) => {
+      const rows = await list(filter);
+      user = 'u2';
+      return rows;
+    });
+    expect((await p.handle(req(`${url}mix.wav`))).status).toBe(410);
   });
 
   it('skips a symlinked file and a row pointing outside the meeting folder', async () => {
