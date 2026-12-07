@@ -9,7 +9,7 @@ import { localShellData, mergeLocalNotes, useDesktopShellData } from './use-desk
 import { api } from '../lib/api';
 
 const { call } = vi.hoisted(() => ({ call: vi.fn(async (..._args: unknown[]) => undefined) }));
-vi.mock('../bridge', () => ({ call, bridge: () => ({}) }));
+vi.mock('../bridge', () => ({ call, bridge: () => ({ subscribe: () => () => {} }) }));
 
 const user = { id: 'u', name: null, email: 'u@example.test' };
 const workspace = { id: 'w', name: 'Work', role: 'owner' as const, canCreate: true };
@@ -66,7 +66,7 @@ describe('cached desktop workspace selection', () => {
           activeId: 'w',
           targetId: 'w',
         });
-        const state = useDesktopShellData(user, [], snapshot, null, 0);
+        const state = useDesktopShellData(user, snapshot, null, 0);
         return {
           state,
           snapshot,
@@ -121,7 +121,6 @@ describe('cached desktop workspace selection', () => {
     const { result, unmount } = renderHook(() =>
       useDesktopShellData(
         user,
-        [],
         {
           workspaces: [workspace, { ...workspace, id: 'removed' }],
           activeId: 'removed',
@@ -160,7 +159,7 @@ describe('cached desktop workspace selection', () => {
     vi.spyOn(api.documents, 'list').mockResolvedValue([]);
     const snapshot = { workspaces: [workspace, next], activeId: 'w', targetId: 'w' };
     const { result, rerender, unmount } = renderHook(
-      ({ activeId }) => useDesktopShellData(user, [], { ...snapshot, activeId }, null, 0),
+      ({ activeId }) => useDesktopShellData(user, { ...snapshot, activeId }, null, 0),
       { initialProps: { activeId: 'w' } },
     );
     await waitFor(() => expect(api.documents.list).toHaveBeenCalled());

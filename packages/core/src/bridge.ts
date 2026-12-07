@@ -469,9 +469,13 @@ export type InvokeResponse<C extends InvokeChannel> = z.output<
 export type SendPayload<C extends SendChannel> = z.output<BridgeContract['send'][C]>;
 export type SubscribePayload<C extends SubscribeChannel> = z.output<BridgeContract['subscribe'][C]>;
 
-/** Channels whose request is `undefined` take no argument. */
+/** Channels whose request is `undefined` take no argument; optional requests may be omitted. */
 export type InvokeArgs<C extends InvokeChannel> =
-  InvokeRequest<C> extends undefined ? [] : [payload: InvokeRequest<C>];
+  InvokeRequest<C> extends undefined
+    ? []
+    : undefined extends InvokeRequest<C>
+      ? [payload?: InvokeRequest<C>]
+      : [payload: InvokeRequest<C>];
 
 /** Every channel name by kind (what the preload exposes; anything else is refused before IPC). */
 export const bridgeChannels = {
