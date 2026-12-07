@@ -9,6 +9,9 @@
 - [x] Ninth scout finding 5: page My tasks past the 500-item cap.
   [task](tasks/8.4-action-items.md#my-tasks-paging)
 
+- [ ] Eleventh scout finding 4: require a loaded Note history preview before restoring.
+  [task](tasks/history-preview-restore.md)
+
 - [x] Ninth scout finding 2: preserve rows and cells when pasting spreadsheet data.
   [task](tasks/spreadsheet-paste.md)
 
