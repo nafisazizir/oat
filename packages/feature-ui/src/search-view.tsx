@@ -29,6 +29,7 @@ import {
 } from './helpers';
 
 import { Highlight } from './highlight';
+import { ResultList } from './result-list';
 import { useSearch } from './use-search';
 import { TargetLink, useFeatureUi } from './provider';
 import { mergeSearchPages, searchSources, type SearchResult } from './sources';
@@ -38,66 +39,63 @@ const PAGE = 20;
 
 const rowClass = `${featureRowClass} flex gap-3 px-3 py-4 outline-none focus-visible:bg-gray-alpha-100 focus-visible:ring-3 focus-visible:ring-gray-600/50 focus-visible:ring-inset`;
 const listClass = featureListClass;
+const resultsClass = `${listClass} transition-opacity duration-150 aria-busy:opacity-60`;
 
 const NoteRow = memo(function NoteRow({ hit }: { hit: NoteHit }) {
   const RowIcon = hit.kind === 'meeting' ? IconNotes : IconFileText;
   return (
-    <li>
-      <TargetLink
-        target={{ kind: 'document', id: hit.id }}
-        className={rowClass}
-        data-testid="search-page-note"
-      >
-        <RowIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-gray-900" />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex items-baseline gap-3">
-            <Highlight
-              className="min-w-0 flex-1 truncate text-label-14 text-gray-1000"
-              html={hit.title ? hit.titleHtml : 'Untitled'}
-            />
-            <span className="shrink-0 text-copy-13 text-gray-900 tabular-nums">
-              {hit.visibility === 'private' ? 'Private · ' : ''}
-              {formatDay(hit.updatedAt)}
-            </span>
-          </div>
-          {hit.snippetHtml && (
-            <Highlight className="line-clamp-2 text-copy-14 text-gray-900" html={hit.snippetHtml} />
-          )}
+    <TargetLink
+      target={{ kind: 'document', id: hit.id }}
+      className={rowClass}
+      data-testid="search-page-note"
+    >
+      <RowIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-gray-900" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex items-baseline gap-3">
+          <Highlight
+            className="min-w-0 flex-1 truncate text-label-14 text-gray-1000"
+            html={hit.title ? hit.titleHtml : 'Untitled'}
+          />
+          <span className="shrink-0 text-copy-13 text-gray-900 tabular-nums">
+            {hit.visibility === 'private' ? 'Private · ' : ''}
+            {formatDay(hit.updatedAt)}
+          </span>
         </div>
-      </TargetLink>
-    </li>
+        {hit.snippetHtml && (
+          <Highlight className="line-clamp-2 text-copy-14 text-gray-900" html={hit.snippetHtml} />
+        )}
+      </div>
+    </TargetLink>
   );
 });
 
 const TranscriptRow = memo(function TranscriptRow({ hit }: { hit: TranscriptHit }) {
   const speaker = hit.speakerLabel ?? (hit.source === 'mic' ? 'Me' : 'Them');
   return (
-    <li>
-      <TargetLink
-        target={{ kind: 'document', id: hit.documentId, timeMs: hit.startMs }}
-        className={rowClass}
-        data-testid="search-page-transcript"
-      >
-        <IconWaveSine aria-hidden className="mt-0.5 size-4 shrink-0 text-gray-900" />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex items-baseline gap-3">
-            <span className="min-w-0 flex-1 truncate text-label-14 text-gray-1000">
-              {hit.documentTitle || 'Untitled'}
-            </span>
-            <span className="shrink-0 text-copy-13 text-gray-900 tabular-nums">
-              {formatDay(hit.updatedAt)}
-            </span>
-          </div>
-          <p className="flex gap-2 text-copy-14 text-gray-1000">
-            <span className="shrink-0 text-copy-14-mono text-gray-900 tabular-nums">
-              {formatTimestamp(hit.startMs)}
-            </span>
-            <span className="shrink-0 text-gray-900">{speaker}</span>
-            <Highlight className="line-clamp-2 min-w-0" html={hit.snippetHtml} />
-          </p>
+    <TargetLink
+      target={{ kind: 'document', id: hit.documentId, timeMs: hit.startMs }}
+      className={rowClass}
+      data-testid="search-page-transcript"
+    >
+      <IconWaveSine aria-hidden className="mt-0.5 size-4 shrink-0 text-gray-900" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex items-baseline gap-3">
+          <span className="min-w-0 flex-1 truncate text-label-14 text-gray-1000">
+            {hit.documentTitle || 'Untitled'}
+          </span>
+          <span className="shrink-0 text-copy-13 text-gray-900 tabular-nums">
+            {formatDay(hit.updatedAt)}
+          </span>
         </div>
-      </TargetLink>
-    </li>
+        <p className="flex gap-2 text-copy-14 text-gray-1000">
+          <span className="shrink-0 text-copy-14-mono text-gray-900 tabular-nums">
+            {formatTimestamp(hit.startMs)}
+          </span>
+          <span className="shrink-0 text-gray-900">{speaker}</span>
+          <Highlight className="line-clamp-2 min-w-0" html={hit.snippetHtml} />
+        </p>
+      </div>
+    </TargetLink>
   );
 });
 
@@ -369,14 +367,25 @@ export function SearchView({
                   )
                 ) : (
                   <>
-                    <ul
-                      aria-busy={pending}
-                      className={`${listClass} transition-opacity duration-150 aria-busy:opacity-60`}
-                    >
-                      {which === 'notes'
-                        ? notes.items.map((hit) => <NoteRow key={hit.id} hit={hit} />)
-                        : transcripts.items.map((hit) => <TranscriptRow key={hit.id} hit={hit} />)}
-                    </ul>
+                    {which === 'notes' ? (
+                      <ResultList
+                        items={notes.items}
+                        getKey={(hit) => hit.id}
+                        renderItem={(hit) => <NoteRow hit={hit} />}
+                        estimateSize={77}
+                        busy={pending}
+                        className={resultsClass}
+                      />
+                    ) : (
+                      <ResultList
+                        items={transcripts.items}
+                        getKey={(hit) => hit.id}
+                        renderItem={(hit) => <TranscriptRow hit={hit} />}
+                        estimateSize={77}
+                        busy={pending}
+                        className={resultsClass}
+                      />
+                    )}
                     {section.nextCursor && (
                       <Button
                         variant="outline"

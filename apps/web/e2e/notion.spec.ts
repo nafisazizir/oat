@@ -206,11 +206,32 @@ test('connect Notion → choose a database → send a note → update it → dis
   await expect(viewer.locator('main')).toContainText('Ship the beta on Monday');
   await evidence(viewer, 'notion-page-created');
 
+  // Save a real editor change and check the copy age without leaving the note.
+  await page.keyboard.press('Escape');
+  const editor = page.getByRole('textbox', { name: 'Note' });
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PATCH' &&
+      new URL(response.url()).pathname === `/api/documents/${doc.id}`,
+  );
+  await editor.press('Control+End');
+  await page.keyboard.insertText(' to the pilot team');
+  const saveResponse = await saved;
+  expect(saveResponse.status()).toBe(200);
+  const { version: savedVersion } = (await saveResponse.json()) as { version: number };
+  expect(savedVersion).toBeGreaterThan(version);
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-state', 'saved');
+  const notionStatus = await page.request.get(`/api/documents/${doc.id}/notion`);
+  expect(notionStatus.ok()).toBeTruthy();
+  expect(await notionStatus.json()).toMatchObject({ export: { changedSince: true } });
+  await page.getByTestId('document-more').click();
+  await expect(link).toHaveText('Notion copy is older');
+
   // Edit in Oat, update in Notion: same page, replaced content.
   expect(
     (
       await apiUpdateDocument(page, doc.id, {
-        baseVersion: version,
+        baseVersion: savedVersion,
         title: 'Customer call (follow-up)',
         contentJson: paragraphs('Everything changed.'),
       })
