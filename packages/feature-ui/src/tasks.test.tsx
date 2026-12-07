@@ -8,7 +8,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FeatureUiProvider, type FeatureUiAdapter, type LinkComponent } from './provider';
 import type { TaskItemDto } from './task-helpers';
 import { useTaskAssignees, useTasks } from './tasks-client';
-import { TasksView, TasksViewSkeleton, type TaskFilters } from './tasks-view';
+import {
+  COMPLETED_TASK_UNDO_MS,
+  TasksView,
+  TasksViewSkeleton,
+  type TaskFilters,
+} from './tasks-view';
 
 const filters: TaskFilters = { view: 'assigned', status: 'open', due: 'any' };
 const item = (id = 't1', documentId = 'd1'): TaskItemDto => ({
@@ -276,6 +281,184 @@ describe('TasksView', () => {
     expect(task.className).toBe(rowContent);
     expect(task.closest('section')?.className).toBe(section);
     expect(screen.getByRole('tablist').parentElement?.className).toBe(toolbar);
+  });
+
+  it('shows Undo for a completed task in Open and removes it and its empty group after the undo window', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const env = setup(async (request) =>
+        request.method === 'PATCH'
+          ? json({ id: request.path.split('/').at(-1), done: true, documentVersion: 4 })
+          : json({ items: [item('t1', 'd1'), item('t2', 'd2')], truncated: false }),
+      );
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<TasksView value={filters} onChange={vi.fn()} />, env);
+      const firstBox = await screen.findByRole('checkbox', { name: 'Mark “Do t1” as done' });
+      await user.click(firstBox);
+      expect(await screen.findByRole('button', { name: /Undo/i })).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Do t1' }).getAttribute('href')).toBe(
+        '/d/d1?block=block-t1',
+      );
+
+      await act(async () => {
+        vi.advanceTimersByTime(COMPLETED_TASK_UNDO_MS);
+      });
+      expect(screen.queryByText('Do t1')).toBeNull();
+      expect(screen.getAllByTestId('task-group')).toHaveLength(1);
+      expect(screen.getByText('Do t2')).toBeTruthy();
+
+      await user.click(screen.getByRole('checkbox', { name: 'Mark “Do t2” as done' }));
+      expect(await screen.findByRole('button', { name: /Undo/i })).toBeTruthy();
+      await act(async () => {
+        vi.advanceTimersByTime(COMPLETED_TASK_UNDO_MS);
+      });
+      expect(screen.queryByTestId('task-row')).toBeNull();
+      expect(screen.getByTestId('tasks-empty')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a task in Open when Undo or unchecking happens within the undo window', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let version = 3;
+      const env = setup(async (request) => {
+        if (request.method === 'PATCH') {
+          version++;
+          const body = request.body as { done: boolean };
+          return json({ id: 't1', done: body.done, documentVersion: version });
+        }
+        return json({ items: [item()], truncated: false });
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<TasksView value={filters} onChange={vi.fn()} />, env);
+      const checkbox = await screen.findByRole('checkbox', { name: 'Mark “Do t1” as done' });
+
+      await user.click(checkbox);
+      const undo = await screen.findByRole('button', { name: /Undo/i });
+      await act(async () => {
+        vi.advanceTimersByTime(COMPLETED_TASK_UNDO_MS / 2);
+      });
+      await user.click(undo);
+      await waitFor(() => expect(checkbox.getAttribute('aria-checked')).toBe('false'));
+      expect(screen.queryByRole('button', { name: /Undo/i })).toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(COMPLETED_TASK_UNDO_MS * 2);
+      });
+      expect(screen.getByText('Do t1')).toBeTruthy();
+
+      // Unchecking via the checkbox within the undo window also cancels removal.
+      await user.click(checkbox);
+      await screen.findByRole('button', { name: /Undo/i });
+      await user.click(checkbox);
+      await waitFor(() => expect(checkbox.getAttribute('aria-checked')).toBe('false'));
+      await act(async () => {
+        vi.advanceTimersByTime(COMPLETED_TASK_UNDO_MS * 2);
+      });
+      expect(screen.getByText('Do t1')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('restores the checked state and Undo window if Undo fails to save', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let patches = 0;
+      const env = setup(async (request) => {
+        if (request.method === 'PATCH') {
+          patches++;
+          if (patches === 1) return json({ id: 't1', done: true, documentVersion: 4 });
+          return json({ error: { code: 'unavailable', message: 'Try later' } }, 503);
+        }
+        return json({ items: [item()], truncated: false });
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<TasksView value={filters} onChange={vi.fn()} />, env);
+      const checkbox = await screen.findByRole('checkbox', { name: 'Mark “Do t1” as done' });
+
+      await user.click(checkbox);
+      const undo = await screen.findByRole('button', { name: /Undo/i });
+      await user.click(undo);
+
+      await waitFor(() =>
+        expect(env.value.notify.error).toHaveBeenCalledWith('Couldn’t update the task', {
+          description: 'Try later',
+        }),
+      );
+      expect(checkbox.getAttribute('aria-checked')).toBe('true');
+      expect(screen.getByRole('button', { name: /Undo/i })).toBeTruthy();
+
+      await act(async () => {
+        vi.advanceTimersByTime(COMPLETED_TASK_UNDO_MS);
+      });
+      expect(screen.queryByText('Do t1')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the row open without Undo or dismissal when checking fails to save', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const env = setup(async (request) =>
+        request.method === 'PATCH'
+          ? json({ error: { code: 'forbidden', message: 'Read only' } }, 403)
+          : json({ items: [item()], truncated: false }),
+      );
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<TasksView value={filters} onChange={vi.fn()} />, env);
+      const checkbox = await screen.findByRole('checkbox', { name: 'Mark “Do t1” as done' });
+
+      await user.click(checkbox);
+      await waitFor(() => expect(checkbox.getAttribute('aria-checked')).toBe('false'));
+      expect(screen.queryByRole('button', { name: /Undo/i })).toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(COMPLETED_TASK_UNDO_MS * 2);
+      });
+      expect(screen.getByText('Do t1')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not show Undo or dismiss tasks under All or Done filters', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const doneItem = { ...item('t2', 'd1'), done: true };
+      const env = setup(async (request) => {
+        if (request.method === 'PATCH') {
+          const body = request.body as { done: boolean };
+          return json({ id: request.path.split('/').at(-1), done: body.done, documentVersion: 4 });
+        }
+        return json({
+          items: request.query?.status === 'done' ? [doneItem] : [item()],
+          truncated: false,
+        });
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const { rerender } = render(
+        <TasksView value={{ ...filters, status: 'all' }} onChange={vi.fn()} />,
+        env,
+      );
+      await user.click(await screen.findByRole('checkbox', { name: 'Mark “Do t1” as done' }));
+      await act(async () => {
+        vi.advanceTimersByTime(COMPLETED_TASK_UNDO_MS * 2);
+      });
+      expect(screen.getByText('Do t1')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /Undo/i })).toBeNull();
+
+      rerender(<TasksView value={{ ...filters, status: 'done' }} onChange={vi.fn()} />);
+      await user.click(await screen.findByRole('checkbox', { name: 'Mark “Do t2” as not done' }));
+      await act(async () => {
+        vi.advanceTimersByTime(COMPLETED_TASK_UNDO_MS * 2);
+      });
+      expect(screen.getByText('Do t2')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /Undo/i })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

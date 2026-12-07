@@ -17,17 +17,74 @@ export const MAX_SEARCH_QUERY_LENGTH = 200;
 export const SEARCH_QUERY_TOO_LONG_MESSAGE = `Search queries can be up to ${MAX_SEARCH_QUERY_LENGTH} characters.`;
 export const MAX_SEARCH_OFFSET = 1000;
 
-/** Opaque page cursor (an offset today). */
-export function encodeSearchCursor(offset: number): string {
-  return `o${offset}`;
+/**
+ * Where a page ended (opaque to clients): how many rows were served so far (capped at
+ * {@link MAX_SEARCH_OFFSET}), the first page's time, and the last row's sort key. `startMs` is set for
+ * transcript pages only.
+ */
+export type SearchCursor = {
+  served: number;
+  asOf: number;
+  rank: number;
+  updatedAt: string;
+  id: string;
+  startMs?: number;
+};
+
+const base64url = (s: string) =>
+  btoa(String.fromCharCode(...new TextEncoder().encode(s)))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+
+const fromBase64url = (s: string) =>
+  new TextDecoder('utf-8', { fatal: true }).decode(
+    Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)),
+  );
+
+export function encodeSearchCursor(cursor: SearchCursor): string {
+  const { served, asOf, rank, updatedAt, id, startMs } = cursor;
+  return base64url(
+    JSON.stringify({ n: served, t: asOf, r: rank, u: updatedAt, i: id, s: startMs }),
+  );
 }
 
-/** The offset in a cursor, or `null` when it is malformed or out of range. */
-export function decodeSearchCursor(cursor: string): number | null {
-  const match = /^o(\d{1,4})$/.exec(cursor);
-  if (!match) return null;
-  const offset = Number(match[1]);
-  return offset <= MAX_SEARCH_OFFSET ? offset : null;
+/** `updated_at` with microseconds, as `@oat/db` keys it. */
+const UPDATED_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+
+const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+
+/** The cursor's contents, or `null` when it is malformed or past the offset cap. */
+export function decodeSearchCursor(cursor: string): SearchCursor | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(fromBase64url(cursor));
+  } catch {
+    return null;
+  }
+  if (typeof raw !== 'object' || raw === null) return null;
+  const { n, t, r, u, i, s } = raw as Record<string, unknown>;
+  if (
+    !isCount(n) ||
+    n > MAX_SEARCH_OFFSET ||
+    !isCount(t) ||
+    typeof r !== 'number' ||
+    !Number.isFinite(r) ||
+    typeof u !== 'string' ||
+    !UPDATED_AT.test(u) ||
+    typeof i !== 'string' ||
+    !(s === undefined || isCount(s))
+  ) {
+    return null;
+  }
+  return {
+    served: n,
+    asOf: t,
+    rank: r,
+    updatedAt: u,
+    id: i,
+    ...(s === undefined ? {} : { startMs: s }),
+  };
 }
 
 const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"' };

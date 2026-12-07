@@ -334,6 +334,30 @@ test('switching URL tabs retains loaded pages without refetching the first page'
   expect(requests).toEqual(['first', 'next']);
 });
 
+test('Load more still finds the next note after a note on screen is trashed', async ({ page }) => {
+  const word = uniqueWord();
+  const documents = [];
+  for (let i = 1; i <= 21; i++) {
+    documents.push(await apiCreateDocument(page, { title: `Note ${i} ${word}` }));
+  }
+  await page.goto(`/search?q=${word}`);
+  const main = page.getByRole('main');
+  const notes = main.getByTestId('search-page-note');
+  await expect(notes).toHaveCount(20);
+  await expect(notes.first()).toContainText(`Note 21 ${word}`);
+  await expect(notes.last()).toContainText(`Note 2 ${word}`);
+
+  const newest = documents.at(-1)!;
+  const trashed = await page.request.delete(`/api/documents/${newest.id}`, {
+    headers: { origin: new URL(page.url()).origin },
+  });
+  expect(trashed.status()).toBe(200);
+
+  await main.getByRole('button', { name: 'Load more' }).click();
+  await expect(notes).toHaveCount(21);
+  await expect(notes.last()).toContainText(`Note 1 ${word}`);
+});
+
 test('⌘K Enter does not open a stale search hit while a new query is pending', async ({ page }) => {
   const word = uniqueWord();
   const note = await apiCreateDocument(page, { title: `Orchid Planning ${word}` });
