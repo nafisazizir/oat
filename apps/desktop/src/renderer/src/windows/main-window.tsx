@@ -27,7 +27,6 @@ import {
   IconCloudOff,
   IconCloudUpload,
   IconExternalLink,
-  IconLoader,
   IconRefresh,
 } from '@tabler/icons-react';
 import { useCallback, useEffect, useState } from 'react';
@@ -299,7 +298,7 @@ function SignedInShell({
   const snapshot = useRecording();
   const fullScreen = useMainState()?.fullScreen;
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
-  const notes = useMeetingNotes(true);
+  const notes = useMeetingNotes();
   // 3.9: the sidebar shows one workspace's notes; new notes go there when I can create there.
   const workspaces = useWorkspaces();
   const activeWorkspace = workspaces.active;
@@ -391,7 +390,7 @@ function SignedInShell({
   return (
     <DesktopWorkspaceHost
       user={user}
-      notes={notes}
+      allNotes={notes}
       snapshot={workspaces.snapshot}
       setActiveWorkspace={workspaces.setActive}
       lastSyncedAt={sync.lastSyncedAt}
@@ -522,9 +521,12 @@ function SignedInShell({
   );
 }
 
-const SYNC_ICONS: Record<SyncTone, { icon: typeof IconCloudCheck; className: string }> = {
+const SYNC_ICONS: Record<
+  SyncTone,
+  { icon: typeof IconCloudCheck | typeof Spinner; className: string }
+> = {
   ok: { icon: IconCloudCheck, className: 'text-gray-900' },
-  busy: { icon: IconLoader, className: 'animate-spin' },
+  busy: { icon: Spinner, className: '' },
   waiting: { icon: IconCloudUpload, className: '' },
   offline: { icon: IconCloudOff, className: 'text-amber-900' },
   problem: { icon: IconAlertTriangle, className: 'text-red-900' },
@@ -555,7 +557,7 @@ function SyncLine({
           data-testid="sync-notice"
           className="flex items-center gap-2 px-2 py-1 text-label-12 text-gray-900"
         >
-          <Icon aria-hidden className={`size-4 shrink-0 ${className}`} />
+          <Icon aria-hidden role={undefined} className={`size-4 shrink-0 ${className}`} />
           {status.error ?? label.text}
         </p>
       </>
@@ -569,7 +571,7 @@ function SyncLine({
       data-pending={status.pending}
       className="flex items-center gap-2 text-label-12 text-gray-900"
     >
-      <Icon aria-hidden className={`size-4 ${className}`} />
+      <Icon aria-hidden role={undefined} className={`size-4 ${className}`} />
       {status.error ?? label.text}
     </span>
   );

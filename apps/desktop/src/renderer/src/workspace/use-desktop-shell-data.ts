@@ -5,6 +5,7 @@ import { homeDocuments, type HomeDocument } from '@oat/workspace-ui/home-model';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call } from '../bridge';
 import { api } from '../lib/api';
+import { useMeetingNotes } from '../meetings/meetings-state';
 import { useApiOnline } from './api-status';
 
 export function localShellData(
@@ -57,7 +58,6 @@ export function mergeLocalNotes(shell: ShellData, notes: readonly MeetingNoteSum
 
 export function useDesktopShellData(
   user: DesktopUser,
-  notes: readonly MeetingNoteSummary[] | null,
   snapshot: WorkspacesSnapshot | null,
   lastSyncedAt: number | null,
   pullRevision: number,
@@ -165,6 +165,7 @@ export function useDesktopShellData(
     [failed, apiOnline, local, remote],
   );
   const workspaceId = base.workspace.id;
+  const notes = useMeetingNotes(workspaceId || null);
   const scope = JSON.stringify([id, workspaceId, base.workspace.role]);
   const liveIds = useMemo(() => new Set(base.documents.map((node) => node.id)), [base.documents]);
   const lookupKey = JSON.stringify(
@@ -255,5 +256,14 @@ export function useDesktopShellData(
     error: failed || !apiOnline ? 'Couldn’t load notes. Showing saved and pending notes.' : null,
     retry: refresh,
   };
-  return { data, home, refresh, revision, appOrigin, online: apiOnline && !failed, loadTrash };
+  return {
+    data,
+    home,
+    notes,
+    refresh,
+    revision,
+    appOrigin,
+    online: apiOnline && !failed,
+    loadTrash,
+  };
 }

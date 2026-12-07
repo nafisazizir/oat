@@ -415,18 +415,18 @@ export class LocalStore {
   }
 
   /**
-   * Meeting notes for the desktop's list (3.4): live (not trashed) `meeting` documents of every workspace,
+   * Meeting notes for the desktop's list (3.4): live (not trashed) `meeting` documents,
    * newest first (by recording start, else creation), without their content.
    */
-  meetingNotes(limit = 500): LocalMeetingNote[] {
+  meetingNotes(limit = 500, workspaceId?: string): LocalMeetingNote[] {
     return this.#all(
       `SELECT d.id AS document_id, d.workspace_id, d.owner_id, d.title, d.visibility, d.created_at,
               d.updated_at, m.id AS meeting_id, m.started_at, m.ended_at
        FROM document d LEFT JOIN meeting m ON m.document_id = d.id
-       WHERE d.kind = 'meeting' AND d.deleted_at IS NULL
+       WHERE d.kind = 'meeting' AND d.deleted_at IS NULL${workspaceId === undefined ? '' : ' AND d.workspace_id = ?'}
        ORDER BY COALESCE(m.started_at, d.created_at) DESC, d.id DESC
        LIMIT ?`,
-      limit,
+      ...(workspaceId === undefined ? [limit] : [workspaceId, limit]),
     ).map((r) => ({
       documentId: String(r.document_id),
       workspaceId: String(r.workspace_id),

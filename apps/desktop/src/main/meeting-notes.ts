@@ -101,7 +101,7 @@ export class MeetingNotes {
     return doc;
   }
 
-  list(): MeetingNoteSummary[] {
+  list(workspaceId?: string): MeetingNoteSummary[] {
     const store = this.#o.store();
     const userId = this.#o.userId();
     if (!store || !userId) return [];
@@ -113,7 +113,7 @@ export class MeetingNotes {
     );
     return (
       store
-        .meetingNotes()
+        .meetingNotes(undefined, workspaceId)
         // Sync never sends another member's private note (D-22); should one be in the local database
         // all the same, it is not listed — Private is only ever my own (D-36).
         .filter((n) => n.visibility !== 'private' || n.ownerId === userId)
