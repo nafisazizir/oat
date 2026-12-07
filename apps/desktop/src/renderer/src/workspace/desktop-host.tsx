@@ -9,6 +9,7 @@ import {
 } from '@oat/workspace-ui';
 import { createContext, useContext, useMemo, type ReactNode, type ComponentProps } from 'react';
 import { ShellSidebarProvider } from '@oat/workspace-ui';
+import { TreePaginationContext } from '@oat/workspace-ui/tree-pagination';
 import { cn } from '@oat/ui/lib/utils';
 import { call } from '../bridge';
 import { useMainState } from '../main-state.ts';
@@ -134,24 +135,27 @@ export function DesktopWorkspaceHost({
           <ShellDataProvider
             value={shell.data}
             loadTrash={shell.online ? shell.loadTrash : undefined}
+            loadSidebarNodes={shell.pagination ? shell.loadSidebarNodes : undefined}
           >
             <DesktopFeatureProvider notes={allNotes} refreshKey={lastSyncedAt}>
-              <TreeActionsProvider>
-                <ShellSidebarProvider
-                  className={cn(
-                    'h-full min-h-0 min-w-0 flex-1',
-                    // Beside the macOS traffic lights the toggle is drawn to match them: a 20px,
-                    // lighter, muted glyph about as tall as a light. In full screen (no lights) and
-                    // on other platforms it is an ordinary 16px sidebar icon.
-                    /Mac/.test(navigator.platform) &&
-                      !fullScreen &&
-                      '[&_[data-slot=sidebar-trigger]:not(:hover)]:text-gray-900 [&_[data-slot=sidebar-trigger]_svg]:size-5! [&_[data-slot=sidebar-trigger]_svg]:stroke-[1.5]',
-                  )}
-                  data-testid="shell"
-                >
-                  {children}
-                </ShellSidebarProvider>
-              </TreeActionsProvider>
+              <TreePaginationContext.Provider value={shell.pagination}>
+                <TreeActionsProvider>
+                  <ShellSidebarProvider
+                    className={cn(
+                      'h-full min-h-0 min-w-0 flex-1',
+                      // Beside the macOS traffic lights the toggle is drawn to match them: a 20px,
+                      // lighter, muted glyph about as tall as a light. In full screen (no lights) and
+                      // on other platforms it is an ordinary 16px sidebar icon.
+                      /Mac/.test(navigator.platform) &&
+                        !fullScreen &&
+                        '[&_[data-slot=sidebar-trigger]:not(:hover)]:text-gray-900 [&_[data-slot=sidebar-trigger]_svg]:size-5! [&_[data-slot=sidebar-trigger]_svg]:stroke-[1.5]',
+                    )}
+                    data-testid="shell"
+                  >
+                    {children}
+                  </ShellSidebarProvider>
+                </TreeActionsProvider>
+              </TreePaginationContext.Provider>
             </DesktopFeatureProvider>
           </ShellDataProvider>
         </WorkspaceHost>

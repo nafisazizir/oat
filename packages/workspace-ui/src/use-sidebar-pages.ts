@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { OatClient } from '@oat/client';
 import type { SidebarPage, SidebarPageQuery } from '@oat/services/dto/api-types';
-import type { Area, DocumentNode } from '@/lib/tree';
-import type { TreePagination } from '@oat/workspace-ui/tree-pagination';
+import type { Area, DocumentNode } from './tree';
+import type { TreePagination } from './tree-pagination';
 
 type Branch = Omit<SidebarPageQuery, 'workspaceId'>;
 type LoadedPage = { branch: Branch; page: SidebarPage; initial: readonly DocumentNode[] };
@@ -18,18 +18,21 @@ export function useSidebarPages(
   workspaceId: string,
   initial: readonly DocumentNode[],
   roots: Record<Area, number | null> | null,
+  online = true,
 ) {
   const [pages, setPages] = useState<LoadedPage[]>([]);
   const requested = useRef(new Map<string, { workspaceId: string; branch: Branch }>());
+  const activeRequest = useRef<AbortSignal | null>(null);
   const paginated = roots !== null;
 
   useEffect(() => {
     const controller = new AbortController();
+    activeRequest.current = controller.signal;
     for (const [key, entry] of requested.current) {
       if (!paginated || entry.workspaceId !== workspaceId) requested.current.delete(key);
     }
     const branches = [...requested.current.values()].map((entry) => entry.branch);
-    if (branches.length) {
+    if (online && branches.length) {
       void Promise.allSettled(
         branches.map(async (branch) => ({
           branch,
@@ -57,7 +60,7 @@ export function useSidebarPages(
       });
     }
     return () => controller.abort();
-  }, [client, initial, paginated, workspaceId]);
+  }, [client, initial, online, paginated, workspaceId]);
 
   const current = pages.filter((entry) => entry.initial === initial);
   const documents = useMemo(
@@ -87,7 +90,14 @@ export function useSidebarPages(
       if (offset === null) return;
       const branch = { area, parentId, offset };
       const key = pageKey(branch);
-      const page = await client.sidebar.page({ workspaceId, ...branch });
+      const signal = activeRequest.current;
+      if (!signal || signal.aborted) return;
+      const page = await client.sidebar
+        .page({ workspaceId, ...branch }, { signal })
+        .catch((error) => {
+          if (!signal.aborted) throw error;
+        });
+      if (signal.aborted || !page) return;
       requested.current.set(key, { workspaceId, branch });
       setPages((previous) => [
         ...previous.filter((entry) => entry.initial === initial && pageKey(entry.branch) !== key),

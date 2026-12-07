@@ -14,6 +14,12 @@ vi.mock('../bridge', () => ({ call, bridge: () => ({ subscribe: () => () => {} }
 const user = { id: 'u', name: null, email: 'u@example.test' };
 const workspace = { id: 'w', name: 'Work', role: 'owner' as const, canCreate: true };
 const shell = localShellData(user, { workspaces: [workspace], activeId: 'w', targetId: 'w' });
+const emptyPage = { nodes: [], nextOffset: null };
+const emptyShell = {
+  private: emptyPage,
+  shared: emptyPage,
+  home: { documents: [], nextOffset: null },
+};
 const note = {
   documentId: 'local',
   workspaceId: 'w',
@@ -47,14 +53,13 @@ describe('cached desktop workspace selection', () => {
         })),
       });
       vi.spyOn(api.workspaces, 'joinable').mockResolvedValue({ invites: [], workspaces: [] });
-      vi.spyOn(api.documents, 'list').mockResolvedValue([]);
       let release!: () => void;
       const pending = new Promise<void>((resolve, reject) => {
         release = fail ? () => reject(new OatApiError(503, 'unavailable', 'Unavailable')) : resolve;
       });
-      vi.spyOn(api.folders, 'tree').mockImplementation(async (workspaceId) => {
+      vi.spyOn(api.sidebar, 'initial').mockImplementation(async (workspaceId) => {
         if (workspaceId === 'next') await pending;
-        return [];
+        return emptyShell;
       });
       await observeApi(async () => ({ status: 200, json: async () => [] }))({
         method: 'GET',
@@ -104,14 +109,13 @@ describe('cached desktop workspace selection', () => {
       ],
     });
     vi.spyOn(api.workspaces, 'joinable').mockResolvedValue({ invites: [], workspaces: [] });
-    vi.spyOn(api.documents, 'list').mockResolvedValue([]);
     let release!: () => void;
     const pending = new Promise<void>((resolve) => {
       release = resolve;
     });
-    vi.spyOn(api.folders, 'tree').mockImplementation(async () => {
+    vi.spyOn(api.sidebar, 'initial').mockImplementation(async () => {
       await pending;
-      return [];
+      return emptyShell;
     });
     await observeApi(async () => ({ status: 200, json: async () => [] }))({
       method: 'GET',
@@ -155,14 +159,13 @@ describe('cached desktop workspace selection', () => {
       })),
     });
     vi.spyOn(api.workspaces, 'joinable').mockResolvedValue({ invites: [], workspaces: [] });
-    vi.spyOn(api.folders, 'tree').mockResolvedValue([]);
-    vi.spyOn(api.documents, 'list').mockResolvedValue([]);
+    vi.spyOn(api.sidebar, 'initial').mockResolvedValue(emptyShell);
     const snapshot = { workspaces: [workspace, next], activeId: 'w', targetId: 'w' };
     const { result, rerender, unmount } = renderHook(
       ({ activeId }) => useDesktopShellData(user, { ...snapshot, activeId }, null, 0),
       { initialProps: { activeId: 'w' } },
     );
-    await waitFor(() => expect(api.documents.list).toHaveBeenCalled());
+    await waitFor(() => expect(api.sidebar.initial).toHaveBeenCalled());
     call.mockClear();
     await act(async () => {
       await observeApi(async () => {
@@ -180,7 +183,7 @@ describe('cached desktop workspace selection', () => {
     });
     await waitFor(() => expect(result.current.online).toBe(true));
     expect(result.current.data.workspace.id).toBe('next');
-    expect(api.documents.list).toHaveBeenCalledWith({ workspaceId: 'next' });
+    expect(api.sidebar.initial).toHaveBeenCalledWith('next', { signal: expect.any(AbortSignal) });
     unmount();
   });
 });
@@ -238,6 +241,13 @@ describe('desktop local shell data', () => {
       expect(mergeLocalNotes(shell, []).documents).toEqual([]);
     },
   );
+  it('preserves the parent of a cached note missing from the loaded sidebar pages', () => {
+    const merged = mergeLocalNotes(shell, [{ ...note, folderId: 'unopened-folder' }]);
+    expect(merged.documents).toEqual([
+      expect.objectContaining({ id: 'local', parentId: 'unopened-folder' }),
+    ]);
+  });
+
   it('does not duplicate server notes or resurrect a trashed note', () => {
     const node = mergeLocalNotes(shell, [note]).documents[0]!;
     expect(mergeLocalNotes({ ...shell, documents: [node] }, [note]).documents).toEqual([node]);

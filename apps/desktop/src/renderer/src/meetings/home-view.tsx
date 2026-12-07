@@ -61,6 +61,18 @@ export function HomeView({
           }
         />
       )}
+      {home.hasMore && (
+        <div className="flex flex-col items-center gap-2">
+          {home.moreError && (
+            <p role="alert" className="text-copy-13 text-gray-900">
+              Couldn’t load more notes. Try again.
+            </p>
+          )}
+          <Button variant="outline" disabled={home.loadingMore} onClick={home.loadMore}>
+            {home.loadingMore ? 'Loading…' : 'Load more notes'}
+          </Button>
+        </div>
+      )}
     </HomeLayout>
   );
 }
