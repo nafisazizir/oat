@@ -273,14 +273,15 @@ export function ChatSession({
     async (messageId: string) => {
       const id = thread.read();
       const signal = lifecycle.current?.signal;
-      if (!id || !signal || signal.aborted) return;
+      if (!id || !signal || signal.aborted) return false;
       const page = await client.chat.thread(id, { messageId, signal }).catch(() => null);
-      if (!page || signal.aborted) return;
+      if (!page || signal.aborted) return false;
       const updated = page.messages.find((m) => m.id === messageId);
-      if (!updated) return;
+      if (!updated) return false;
       setMessages((current) => current.map((m) => (m.id === messageId ? updated : m)));
       rememberPage(page);
       onSaved.current?.(id);
+      return true;
     },
     [client, rememberPage, setMessages, thread],
   );
