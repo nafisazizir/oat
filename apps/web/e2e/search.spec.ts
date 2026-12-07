@@ -288,6 +288,41 @@ test('⌘K finds notes and transcript lines; Enter opens the hit; /search has ta
   await evidence(page, 'search-page-empty');
 });
 
+test('Search all results updates the open search page without a reload', async ({ page }) => {
+  await apiCreateDocument(page, { title: 'Brightsmile implementation' });
+  await apiCreateDocument(page, { title: 'Lakeside pilot' });
+  await page.goto('/search?q=Brightsmile');
+  const search = page.getByRole('searchbox', { name: 'Search notes and transcripts' });
+  const notes = page.getByTestId('search-page-note');
+  await expect(notes).toHaveText([/Brightsmile implementation/]);
+  const timeOrigin = await page.evaluate(() => performance.timeOrigin);
+  const transcriptsTab = page.getByRole('tab', { name: /Transcripts/ });
+  await transcriptsTab.click();
+  await expect(page).toHaveURL(/\/search\?q=Brightsmile&tab=transcripts$/);
+
+  await search.press('ControlOrMeta+k');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await palette.getByRole('combobox').fill('Lakeside');
+  await palette.getByRole('option', { name: 'Search all results for “Lakeside”' }).click();
+  await expect(palette).toBeHidden();
+  await expect(page).toHaveURL(/\/search\?q=Lakeside$/);
+  await expect(search).toHaveValue('Lakeside');
+  await expect(notes).toHaveText([/Lakeside pilot/]);
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
+
+  await page.goBack();
+  await expect(search).toHaveValue('Brightsmile');
+  await expect(transcriptsTab).toHaveAttribute('aria-selected', 'true');
+  await page.goForward();
+  await expect(search).toHaveValue('Lakeside');
+  await expect(notes).toHaveText([/Lakeside pilot/]);
+
+  await search.fill(' Lakeside pilot ');
+  await expect(page).toHaveURL(/\/search\?q=Lakeside\+pilot$/);
+  await expect(search).toHaveValue(' Lakeside pilot ');
+  await expect(notes).toHaveText([/Lakeside pilot/]);
+});
+
 test('switching URL tabs retains loaded pages without refetching the first page', async ({
   page,
 }) => {
