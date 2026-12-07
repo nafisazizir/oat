@@ -11,9 +11,15 @@ import type { InvitePage, InviteView, WorkspaceSettings } from '@oat/services/dt
 import { TooltipProvider } from '@oat/ui/components/tooltip';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { SettingsPanel, type SettingsSectionId, type SettingsServices } from './index';
+import {
+  SettingsPanel,
+  SettingsShell,
+  type SettingsSectionId,
+  type SettingsServices,
+} from './index';
 import { SettingsResourceCache } from './resource';
 
 const profile: ProfileDto = {
@@ -910,4 +916,68 @@ it('handles empty, cancelled and failed standalone exports', async () => {
     'textContent',
     expect.stringContaining('Couldn’t export'),
   );
+});
+
+it('SettingsShell mounts device panels lazily on first visit and keeps visited panels mounted', async () => {
+  const onMount = vi.fn();
+  function Probe({ id }: { id: string }) {
+    const [count, setCount] = useState(0);
+    useEffect(() => {
+      onMount(id);
+    }, [id]);
+    return (
+      <button type="button" data-testid={`probe-${id}`} onClick={() => setCount((c) => c + 1)}>
+        {id}:{count}
+      </button>
+    );
+  }
+  function Harness() {
+    const [active, setActive] = useState<SettingsSectionId>('preferences');
+    return (
+      <SettingsShell
+        active={active}
+        workspaceName="Design"
+        renderLink={(id, props) => (
+          <button type="button" key={id} onClick={() => setActive(id)} {...props} />
+        )}
+        devicePanels={{
+          setup: <Probe id="setup" />,
+          recording: <Probe id="recording" />,
+          storage: <Probe id="storage" />,
+        }}
+      >
+        <div data-testid="shared-panel">{active}</div>
+      </SettingsShell>
+    );
+  }
+
+  render(<Harness />);
+  // Unvisited device panels stay listed in navigation and searchable, but are not mounted.
+  expect(screen.getByTestId('settings-section-storage')).toBeTruthy();
+  expect(screen.queryByTestId('probe-storage')).toBeNull();
+  expect(screen.queryByTestId('probe-recording')).toBeNull();
+  expect(screen.queryByTestId('probe-setup')).toBeNull();
+  expect(onMount).not.toHaveBeenCalled();
+
+  // Search still finds unmounted device sections.
+  const search = screen.getByRole('searchbox', { name: 'Search settings' });
+  await userEvent.type(search, 'retention');
+  expect(screen.getByTestId('settings-section-storage')).toBeTruthy();
+  await userEvent.clear(search);
+
+  // Visiting storage mounts only storage; local state survives leaving and returning.
+  await userEvent.click(screen.getByTestId('settings-section-storage'));
+  expect(onMount).toHaveBeenCalledTimes(1);
+  expect(onMount).toHaveBeenCalledWith('storage');
+  expect(screen.queryByTestId('probe-recording')).toBeNull();
+  await userEvent.click(screen.getByTestId('probe-storage'));
+  expect(screen.getByTestId('probe-storage').textContent).toBe('storage:1');
+
+  await userEvent.click(screen.getByTestId('settings-section-preferences'));
+  expect(screen.getByTestId('probe-storage').closest('[hidden]')).toBeTruthy();
+
+  await userEvent.click(screen.getByTestId('settings-section-storage'));
+  expect(screen.getByTestId('probe-storage').closest('[hidden]')).toBeNull();
+  expect(screen.getByTestId('probe-storage').textContent).toBe('storage:1');
+  expect(onMount).toHaveBeenCalledTimes(1);
 });
