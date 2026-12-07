@@ -1,6 +1,7 @@
 'use client';
 
-import { useSettings, useWorkspaceAction } from './services';
+import { errorMessage, useSettings, useWorkspaceAction } from './services';
+import { Alert, AlertDescription } from '@oat/ui/components/alert';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,6 +15,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@oat/ui/components/avatar';
 import { Badge } from '@oat/ui/components/badge';
 import { Button } from '@oat/ui/components/button';
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@oat/ui/components/input-group';
 import {
   Item,
   ItemActions,
@@ -32,18 +34,35 @@ import {
 } from '@oat/ui/components/select';
 import { Spinner } from '@oat/ui/components/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@oat/ui/components/tooltip';
-import { IconMail, IconUserMinus, IconUserPlus } from '@tabler/icons-react';
+import {
+  IconAlertCircle,
+  IconMail,
+  IconSearch,
+  IconUserMinus,
+  IconUserPlus,
+} from '@tabler/icons-react';
 import type { Role } from '@oat/core';
-import { useEffect, useOptimistic, useReducer, useState, useTransition } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useOptimistic,
+  useReducer,
+  useRef,
+  useState,
+  useTransition,
+} from 'react';
 import { toast } from 'sonner';
 
 import { applyMembersAction, type MembersAction, runOptimistic } from './members-optimistic';
+import { settingsCacheKeys, useSettingsCacheRead, useSettingsCacheWrite } from './resource';
 import { expiresIn, isRole, ROLE_INFO, ROLES_DESC } from './workspace';
-import type {
-  InviteView,
-  JoinRequestView,
-  MemberView,
-  WorkspaceSettings,
+import {
+  PENDING_INVITES_PAGE_SIZE,
+  type InvitePage,
+  type InviteView,
+  type JoinRequestView,
+  type MemberView,
+  type WorkspaceSettings,
 } from '@oat/services/dto/workspaces';
 
 import { InviteDialog } from './invite-dialog';
@@ -57,6 +76,7 @@ type Apply = (action: MembersAction) => void;
  */
 const ROW = 'px-0 py-3 not-last:border-b not-last:border-b-gray-alpha-400 rounded-none';
 const MAX_TIMEOUT_MS = 2_147_483_647;
+const INVITE_TTL_MS = 7 * 86_400_000;
 
 function RoleControl({
   workspaceId,
@@ -203,7 +223,17 @@ function MemberRow({
   );
 }
 
-function InviteRow({ invite, apply }: { invite: InviteView; apply: Apply }) {
+function InviteRow({
+  invite,
+  apply,
+  onResent,
+  onRevoked,
+}: {
+  invite: InviteView;
+  apply: Apply;
+  onResent: (inviteId: string) => void;
+  onRevoked: (inviteId: string) => void;
+}) {
   const { client, workspaceId } = useSettings();
   const run = useWorkspaceAction();
   const [resending, startResend] = useTransition();
@@ -255,10 +285,13 @@ function InviteRow({ invite, apply }: { invite: InviteView; apply: Apply }) {
               startResend(async () => {
                 const ok = await runOptimistic(
                   () => {},
-                  () => run(() => client.workspaces.resendInvite(workspaceId, invite.id)),
+                  () => run(() => client.workspaces.resendInvite(workspaceId, invite.id), false),
                   (error) => toast.error('Couldn’t resend the invite', { description: error }),
                 );
-                if (ok) toast.success(`Invite resent to ${invite.email}`);
+                if (ok) {
+                  onResent(invite.id);
+                  toast.success(`Invite resent to ${invite.email}`);
+                }
               })
             }
           >
@@ -273,10 +306,13 @@ function InviteRow({ invite, apply }: { invite: InviteView; apply: Apply }) {
             startRevoke(async () => {
               const ok = await runOptimistic(
                 () => apply({ type: 'remove-invite', inviteId: invite.id }),
-                () => run(() => client.workspaces.revokeInvite(workspaceId, invite.id)),
+                () => run(() => client.workspaces.revokeInvite(workspaceId, invite.id), false),
                 (error) => toast.error('Couldn’t revoke the invite', { description: error }),
               );
-              if (ok) toast.success(`Invite to ${invite.email} revoked`);
+              if (ok) {
+                onRevoked(invite.id);
+                toast.success(`Invite to ${invite.email} revoked`);
+              }
             })
           }
         >
@@ -383,17 +419,251 @@ function JoinRequestRow({ request, roles }: { request: JoinRequestView; roles: R
   );
 }
 
+type InviteListState = InvitePage & { query: string };
+
 /**
- * The members page: who's in, their roles, requests to join and pending invitations. Member and invite
- * mutations apply optimistically; a decision on a request shows once the server has made it.
+ * The members page: who's in, their roles, requests to join and bounded, searchable pending invitations.
+ * Member and invite mutations apply optimistically; a decision on a request shows once the server has made it.
  */
 export function MembersPanel({ settings }: { settings: WorkspaceSettings }) {
+  const { client } = useSettings();
   const [inviteOpen, setInviteOpen] = useState(false);
   const { workspace, inviteRoles } = settings;
+  const cacheKey = settingsCacheKeys.workspaceInvites(workspace.id);
+  const cachedPage = useSettingsCacheRead<InvitePage>(cacheKey);
+  const writeCache = useSettingsCacheWrite();
+
+  const [query, setQuery] = useState('');
+  const [invitePage, setInvitePage] = useState<InviteListState | null>(() =>
+    settings.canManage && cachedPage ? { ...cachedPage, query: '' } : null,
+  );
+  const [loadingInvites, setLoadingInvites] = useState(false);
+  const [invitesError, setInvitesError] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const activeRequest = useRef<AbortController | null>(null);
+  const loadMoreRequest = useRef<AbortController | null>(null);
+
+  const loadInvitesPage = useCallback(
+    async (search: string, limit?: number) => {
+      if (!settings.canManage) return;
+      activeRequest.current?.abort();
+      loadMoreRequest.current?.abort();
+      const controller = new AbortController();
+      activeRequest.current = controller;
+      try {
+        const page = await client.workspaces.invites(
+          workspace.id,
+          {
+            ...(search ? { q: search } : {}),
+            ...(limit ? { limit } : {}),
+          },
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+        setInvitePage({ ...page, query: search });
+        setInvitesError(null);
+        setLoadingMore(false);
+        setLoadMoreError(null);
+        if (!search && !limit) writeCache(cacheKey, page);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setInvitesError(errorMessage(error, 'Couldn’t load pending invites.'));
+      } finally {
+        if (activeRequest.current === controller) {
+          setLoadingInvites(false);
+        }
+      }
+    },
+    [cacheKey, client, settings.canManage, workspace.id, writeCache],
+  );
+
+  const fetchInvites = useCallback(
+    async (search: string, limit?: number) => {
+      if (!settings.canManage) return;
+      setLoadingInvites(true);
+      setInvitesError(null);
+      setLoadingMore(false);
+      setLoadMoreError(null);
+      await loadInvitesPage(search, limit);
+    },
+    [loadInvitesPage, settings.canManage],
+  );
+
+  useEffect(() => {
+    if (!settings.canManage) return;
+    const trimmed = query.trim();
+    if (!trimmed) {
+      activeRequest.current?.abort();
+      loadMoreRequest.current?.abort();
+      const controller = new AbortController();
+      activeRequest.current = controller;
+      void client.workspaces
+        .invites(workspace.id, {}, { signal: controller.signal })
+        .then((page) => {
+          if (controller.signal.aborted) return;
+          setInvitePage({ ...page, query: '' });
+          setInvitesError(null);
+          setLoadingMore(false);
+          setLoadMoreError(null);
+          writeCache(cacheKey, page);
+        })
+        .catch((error) => {
+          if (controller.signal.aborted) return;
+          setInvitesError(errorMessage(error, 'Couldn’t load pending invites.'));
+        })
+        .finally(() => {
+          if (activeRequest.current === controller) {
+            setLoadingInvites(false);
+          }
+        });
+      return () => {
+        controller.abort();
+        loadMoreRequest.current?.abort();
+      };
+    }
+    const timer = window.setTimeout(() => {
+      void fetchInvites(trimmed);
+    }, 200);
+    return () => {
+      window.clearTimeout(timer);
+      activeRequest.current?.abort();
+      loadMoreRequest.current?.abort();
+    };
+  }, [cacheKey, client, fetchInvites, query, settings, workspace.id, writeCache]);
+
+  // When every currently loaded invite is revoked while more pages exist on the server, refill automatically.
+  useEffect(() => {
+    if (!settings.canManage) return;
+    if (!invitePage || invitePage.invites.length > 0 || !invitePage.nextCursor) return;
+    if (loadingInvites || invitesError) return;
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    void client.workspaces
+      .invites(workspace.id, invitePage.query ? { q: invitePage.query } : {}, {
+        signal: controller.signal,
+      })
+      .then((page) => {
+        if (controller.signal.aborted) return;
+        setInvitePage({ ...page, query: invitePage.query });
+        setInvitesError(null);
+        if (!invitePage.query) writeCache(cacheKey, page);
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        setInvitesError(errorMessage(error, 'Couldn’t load pending invites.'));
+      });
+    return () => controller.abort();
+  }, [
+    cacheKey,
+    client,
+    invitePage,
+    invitesError,
+    loadingInvites,
+    settings.canManage,
+    workspace.id,
+    writeCache,
+  ]);
+
+  const loadMoreInvites = async () => {
+    const current = invitePage;
+    if (!current?.nextCursor || loadingMore) return;
+    loadMoreRequest.current?.abort();
+    const controller = new AbortController();
+    loadMoreRequest.current = controller;
+    setLoadingMore(true);
+    setLoadMoreError(null);
+    try {
+      const next = await client.workspaces.invites(
+        workspace.id,
+        {
+          ...(current.query ? { q: current.query } : {}),
+          cursor: current.nextCursor,
+        },
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      setInvitePage((latest) => {
+        if (!latest || latest.query !== current.query) return latest;
+        const seen = new Set(latest.invites.map((item) => item.id));
+        return {
+          query: latest.query,
+          invites: [...latest.invites, ...next.invites.filter((item) => !seen.has(item.id))],
+          total: next.total,
+          nextCursor: next.nextCursor,
+        };
+      });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setLoadMoreError(errorMessage(error, 'Couldn’t load more invites.'));
+    } finally {
+      if (loadMoreRequest.current === controller) {
+        setLoadingMore(false);
+      }
+    }
+  };
+
+  const handleInvited = useCallback(async () => {
+    if (query !== '') {
+      setQuery('');
+      return;
+    }
+    await fetchInvites('');
+  }, [fetchInvites, query]);
+
+  const handleResent = useCallback(
+    (inviteId: string) => {
+      const expiresAt = new Date(Date.now() + INVITE_TTL_MS).toISOString();
+      setInvitePage((current) => {
+        if (!current) return current;
+        const invites = current.invites.map((item) =>
+          item.id === inviteId ? { ...item, state: 'pending' as const, expiresAt } : item,
+        );
+        const updated = { ...current, invites };
+        if (current.query === '' && updated.invites.length <= PENDING_INVITES_PAGE_SIZE) {
+          writeCache(cacheKey, {
+            invites: updated.invites,
+            total: updated.total,
+            nextCursor: updated.nextCursor,
+          });
+        }
+        return updated;
+      });
+    },
+    [cacheKey, writeCache],
+  );
+
+  const handleRevoked = useCallback(
+    (inviteId: string) => {
+      setInvitePage((current) => {
+        if (!current) return current;
+        const invites = current.invites.filter((item) => item.id !== inviteId);
+        const total = Math.max(0, current.total - 1);
+        const updated = { ...current, invites, total };
+        if (current.query === '' && updated.invites.length <= PENDING_INVITES_PAGE_SIZE) {
+          writeCache(cacheKey, {
+            invites: updated.invites,
+            total: updated.total,
+            nextCursor: updated.nextCursor,
+          });
+        }
+        return updated;
+      });
+    },
+    [cacheKey, writeCache],
+  );
+
   const [{ members, invites }, apply] = useOptimistic(
-    { members: settings.members, invites: settings.invites },
+    { members: settings.members, invites: invitePage?.invites ?? [] },
     applyMembersAction<MemberView, InviteView>,
   );
+
+  const trimmedQuery = query.trim();
+  const totalInvites = invitePage?.total ?? 0;
+  const hasInvitesSection =
+    settings.canManage && (totalInvites > 0 || trimmedQuery.length > 0 || invitesError !== null);
+  const showSearch = totalInvites > 0 || trimmedQuery.length > 0;
 
   return (
     <>
@@ -425,13 +695,84 @@ export function MembersPanel({ settings }: { settings: WorkspaceSettings }) {
         </SettingsSection>
       )}
 
-      {settings.canManage && invites.length > 0 && (
-        <SettingsSection title="Pending invites">
-          <ItemGroup className="gap-0" data-testid="invite-list">
-            {invites.map((invite) => (
-              <InviteRow key={invite.id} invite={invite} apply={apply} />
-            ))}
-          </ItemGroup>
+      {hasInvitesSection && (
+        <SettingsSection
+          title="Pending invites"
+          action={
+            showSearch ? (
+              <InputGroup
+                size="sm"
+                variant="secondary"
+                className="w-56 [--input-group-inset:7px] has-[>[data-align=inline-start]]:[&>input]:ps-2"
+              >
+                <InputGroupAddon>
+                  <IconSearch />
+                </InputGroupAddon>
+                <InputGroupInput
+                  type="search"
+                  aria-label="Search pending invites"
+                  placeholder="Search invites"
+                  data-testid="invite-search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </InputGroup>
+            ) : undefined
+          }
+        >
+          {invitesError ? (
+            <Alert variant="destructive" className="items-center *:[svg]:translate-y-0">
+              <IconAlertCircle />
+              <AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>{invitesError}</span>
+                <Button size="sm" variant="outline" onClick={() => void fetchInvites(trimmedQuery)}>
+                  Try again
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : invites.length > 0 || invitePage?.nextCursor ? (
+            <>
+              {invites.length > 0 && (
+                <ItemGroup className="gap-0" data-testid="invite-list">
+                  {invites.map((invite) => (
+                    <InviteRow
+                      key={invite.id}
+                      invite={invite}
+                      apply={apply}
+                      onResent={handleResent}
+                      onRevoked={handleRevoked}
+                    />
+                  ))}
+                </ItemGroup>
+              )}
+              {(invitePage?.nextCursor || loadMoreError) && (
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <p className="text-copy-13 text-gray-900" data-testid="invite-count">
+                    {loadMoreError ?? `Showing ${invites.length} of ${totalInvites}`}
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={loadingMore}
+                    data-testid="invite-load-more"
+                    onClick={() => void loadMoreInvites()}
+                  >
+                    {loadingMore && <Spinner data-icon="inline-start" />}
+                    Load more
+                  </Button>
+                </div>
+              )}
+            </>
+          ) : loadingInvites ? (
+            <p className="flex items-center gap-2 text-copy-13 text-gray-900" role="status">
+              <Spinner />
+              Searching invites…
+            </p>
+          ) : (
+            <p className="text-copy-13 text-gray-900" role="status">
+              No pending invites match “{trimmedQuery}”.
+            </p>
+          )}
         </SettingsSection>
       )}
 
@@ -441,6 +782,7 @@ export function MembersPanel({ settings }: { settings: WorkspaceSettings }) {
           roles={inviteRoles}
           open={inviteOpen}
           onOpenChange={setInviteOpen}
+          onInvited={handleInvited}
         />
       )}
     </>

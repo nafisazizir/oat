@@ -38,11 +38,13 @@ export function InviteDialog({
   roles,
   open,
   onOpenChange,
+  onInvited,
 }: {
   workspace: { id: string; name: string };
   roles: Role[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onInvited?: () => Promise<void> | void;
 }) {
   const defaultRole: Role = roles.includes('member') ? 'member' : (roles.at(-1) ?? 'viewer');
   const { client } = useSettings();
@@ -68,13 +70,15 @@ export function InviteDialog({
             event.preventDefault();
             const email = String(new FormData(event.currentTarget).get('email') ?? '');
             startTransition(async () => {
-              const result = await run(() =>
-                client.workspaces.invite(workspace.id, { email, role }),
+              const result = await run(
+                () => client.workspaces.invite(workspace.id, { email, role }),
+                false,
               );
               if (!result.ok) {
                 setError(result.error);
                 return;
               }
+              await onInvited?.();
               handleOpenChange(false);
               toast.success(`Invite sent to ${email.trim()}`);
             });
