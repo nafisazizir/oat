@@ -641,3 +641,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Recover Desktop meeting edits after failed local saves](tasks/desktop-meeting-save-recovery.md)
   · Home still opens during a locked write. Reopening the meeting restores the draft and retries
   the SQLite write without retyping.
+- 2026-12-07 · [Keep transcript excerpts visible beside long speaker labels](tasks/search-speaker-label.md)
+  · At 320px, the long-label excerpt grew from 0px to 98.7px and the page no longer scrolls
+  sideways. The short-label row is unchanged in light and dark.

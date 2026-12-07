@@ -91,7 +91,9 @@ const TranscriptRow = memo(function TranscriptRow({ hit }: { hit: TranscriptHit 
           <span className="shrink-0 text-copy-14-mono text-gray-900 tabular-nums">
             {formatTimestamp(hit.startMs)}
           </span>
-          <span className="shrink-0 text-gray-900">{speaker}</span>
+          <span className="max-w-1/3 shrink-0 truncate text-gray-900" title={speaker}>
+            {speaker}
+          </span>
           <Highlight className="line-clamp-2 min-w-0" html={hit.snippetHtml} />
         </p>
       </div>
