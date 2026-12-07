@@ -12,7 +12,6 @@ import {
   meetingWhen,
   scheduleLabel,
   mergeTranscripts,
-  shortWhen,
   speakerOf,
   startsGroup,
   type TranscriptItem,
@@ -130,14 +129,6 @@ describe('format', () => {
     expect(attendeesLabel([p('Ana Lee')])).toBe('Ana Lee');
     expect(attendeesLabel([p('Ana Lee'), p('', 'ben@x.io')])).toBe('Ana and ben');
     expect(attendeesLabel([p('Ana Lee'), p('Ben Ito'), p('Cy'), p('Di')])).toBe('Ana, Ben +2');
-  });
-
-  it('writes short list dates', () => {
-    const now = new Date(2026, 10, 14, 18, 0).getTime();
-    expect(shortWhen(new Date(2026, 10, 14, 15, 4).toISOString(), now)).toBe('3:04 PM');
-    expect(shortWhen(new Date(2026, 10, 2, 9, 0).toISOString(), now)).toBe('Nov 2');
-    expect(shortWhen(new Date(2025, 0, 5).toISOString(), now)).toBe('Jan 5, 2025');
-    expect(shortWhen(null, now)).toBe('');
   });
 
   it('clamps panel widths and checks emails', () => {

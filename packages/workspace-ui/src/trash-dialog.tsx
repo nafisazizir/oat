@@ -48,12 +48,14 @@ export function TrashDialog({
   const {
     trashRows: trash,
     trashStatus,
+    retryTrash,
     hasMoreTrash,
     loadMoreTrash,
     moreTrashStatus,
   } = useOptimisticTree();
   const { online } = useWorkspaceHost();
   const contentRef = useRef<HTMLDivElement>(null);
+  const retrying = trashStatus === 'retrying';
 
   function moveRestoreFocus(button: HTMLButtonElement) {
     const content = contentRef.current;
@@ -92,8 +94,21 @@ export function TrashDialog({
           <OfflineState />
         ) : trashStatus === 'loading' ? (
           <p role="status">Loading trash…</p>
-        ) : trashStatus === 'error' ? (
-          <p role="alert">Couldn’t load trash. Close and reopen Trash to try again.</p>
+        ) : trashStatus === 'error' || retrying ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p role="alert" className="text-copy-13 text-gray-900">
+              Couldn’t load trash.
+            </p>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={retrying}
+              focusableWhenDisabled
+              onClick={retryTrash}
+            >
+              {retrying ? 'Retrying…' : 'Retry'}
+            </Button>
+          </div>
         ) : trash.length === 0 && !hasMoreTrash ? (
           <EmptyState
             icon={IconTrash}

@@ -125,6 +125,39 @@ test('returns to recent notes when the last note on Home page two is trashed', a
   await expect(page.getByText('No notes yet')).toHaveCount(0);
 });
 
+test.describe('Trash first-page failure', () => {
+  test.use({ allowConsoleErrors: true });
+
+  test('retries without reopening the dialog', async ({ page }) => {
+    const title = 'Riley scheduling notes';
+    const { id, workspaceId } = await apiCreateDocument(page, { title });
+    const deleted = await page.request.delete(`/api/documents/${id}`, {
+      headers: { origin: new URL(page.url()).origin },
+    });
+    expect(deleted.ok()).toBe(true);
+
+    const trashRequests: URLSearchParams[] = [];
+    await page.route('**/api/documents/trash?*', async (route) => {
+      trashRequests.push(new URL(route.request().url()).searchParams);
+      if (trashRequests.length === 1) {
+        await route.fulfill({ status: 503, json: { error: 'Temporarily unavailable' } });
+      } else {
+        await route.continue();
+      }
+    });
+
+    await runCommand(page, 'Trash');
+    const dialog = page.getByRole('dialog', { name: 'Trash' });
+    await expect(dialog.getByRole('alert')).toContainText('Couldn’t load trash');
+    await dialog.getByRole('button', { name: 'Retry', exact: true }).press('Enter');
+    await expect(dialog.getByRole('link', { name: title })).toBeVisible();
+    expect(trashRequests.map((query) => [query.get('workspaceId'), query.get('cursor')])).toEqual([
+      [workspaceId, null],
+      [workspaceId, null],
+    ]);
+  });
+});
+
 test('pages Trash and restores and deletes notes from both pages', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   const { workspaceId, ownerId } = await apiCreateFolder(page, { name: 'Trash fixtures' });

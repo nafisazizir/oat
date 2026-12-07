@@ -3,7 +3,7 @@ import { cn } from '@oat/ui/lib/utils';
 import { AppSidebar, useShellData, useWorkspaceHost } from '@oat/workspace-ui';
 import { useState, type ReactNode } from 'react';
 import { useMainState } from '../main-state.ts';
-import { NewMeetingButton } from '../meetings/meeting-list';
+import { NewMeetingButton } from '../meetings/new-meeting-button';
 import { ConflictsPanel } from '../sync/conflicts-panel';
 import { DesktopSearch } from '../windows/shell-menus';
 import { useDesktopAccountItems } from './desktop-account-items';

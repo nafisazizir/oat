@@ -643,7 +643,9 @@ async function start() {
   );
   bridge.handle('storage:show', ({ meetingId }) => storageCall(() => storage.show(meetingId)));
   bridge.handle('storage:preview-policy', ({ policy }) => storage.preview(policy));
-  bridge.handle('storage:set-policy', ({ policy }) => storageCall(() => storage.setPolicy(policy)));
+  bridge.handle('storage:set-policy', ({ policy, confirmedDeletion }) =>
+    storageCall(() => storage.setPolicy(policy, confirmedDeletion ?? { meetings: 0, bytes: 0 })),
+  );
   bridge.handle('storage:audio-status', ({ meetingId }) =>
     storageCall(() => storage.audioStatus(meetingId)),
   );
