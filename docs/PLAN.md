@@ -3,6 +3,9 @@
 - [ ] Ninth scout finding 2: preserve rows and cells when pasting spreadsheet data.
   [task](tasks/spreadsheet-paste.md)
 
+- [x] Ninth scout finding 5: page My tasks past the 500-item cap.
+  [task](tasks/8.4-action-items.md#my-tasks-paging)
+
 - [ ] Ninth scout finding 11: load Profile once on cold Settings entry.
   [task](tasks/settings-profile-single-read.md)
 
@@ -160,6 +163,7 @@ Exit: create/edit pages and meeting notes on desktop and web; content syncs; Mar
 - [x] 3.6 Full-text search: Postgres FTS (web/API) + desktop-local SQLite FTS5 (trigram) over notes and segments · deps: 3.3
   - Follow-up: [explain overlong search queries](tasks/3.6-search.md#follow-up-query-length-validation).
   - Follow-up: [keep Load more from skipping hits after a trash](tasks/3.6-search.md#follow-up-stable-load-more-pages).
+  - Follow-up: [Load more reaches matches past the first 1,000](tasks/3.6-search.md#follow-up-load-more-past-1000-notes).
 - [x] 3.7 Audio playback in meeting view: player (mic/system/mixed), click segment → seek, highlight segment while playing; "audio on another device" state · deps: 2.8, 3.4
 - [x] 3.8 Storage settings: retention policy (forever / N days / max GB), per-meeting delete, disk usage, show in Finder · deps: 2.8
 
