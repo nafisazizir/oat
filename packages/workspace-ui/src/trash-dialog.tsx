@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@oat/ui/components/dialog';
+import { Spinner } from '@oat/ui/components/spinner';
 import { EmptyState } from './page';
 import {
   Item,
@@ -18,7 +19,13 @@ import {
   ItemMedia,
   ItemTitle,
 } from '@oat/ui/components/item';
-import { IconArrowBackUp, IconFileText, IconNotes, IconTrash } from '@tabler/icons-react';
+import {
+  IconArrowBackUp,
+  IconFileText,
+  IconNotes,
+  IconRefresh,
+  IconTrash,
+} from '@tabler/icons-react';
 import { useWorkspaceHost } from './host';
 import { useState } from 'react';
 
@@ -48,11 +55,13 @@ export function TrashDialog({
   const {
     trashRows: trash,
     trashStatus,
+    retryTrash,
     hasMoreTrash,
     loadMoreTrash,
     moreTrashStatus,
   } = useOptimisticTree();
   const { online } = useWorkspaceHost();
+  const retrying = trashStatus === 'retrying';
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -67,8 +76,27 @@ export function TrashDialog({
           <OfflineState />
         ) : trashStatus === 'loading' ? (
           <p role="status">Loading trash…</p>
-        ) : trashStatus === 'error' ? (
-          <p role="alert">Couldn’t load trash. Close and reopen Trash to try again.</p>
+        ) : trashStatus === 'error' || retrying ? (
+          <div className="flex items-center justify-between gap-3">
+            <p role="alert" className="text-copy-14 text-red-900">
+              Couldn’t load trash.
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-w-28"
+              disabled={retrying}
+              focusableWhenDisabled
+              onClick={retryTrash}
+            >
+              {retrying ? (
+                <Spinner data-icon="inline-start" aria-hidden />
+              ) : (
+                <IconRefresh data-icon="inline-start" />
+              )}
+              {retrying ? 'Retrying…' : 'Retry'}
+            </Button>
+          </div>
         ) : trash.length === 0 && !hasMoreTrash ? (
           <EmptyState
             icon={IconTrash}

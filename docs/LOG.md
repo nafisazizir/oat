@@ -597,3 +597,5 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   450 to 160 ms (4x CPU throttle); rows are memoized and both tab panels stay mounted.
 - 2026-12-07 · [Retry failed Desktop page loads](tasks/desktop-detail-retry.md)
   · A regular page detail 5xx now offers an in-place Retry; 403 and 404 do not.
+- 2026-12-07 · [Retry a failed first Trash load](tasks/trash-first-load-retry.md)
+  · Trash offers in-place recovery for the initial read; continued loading and Restore are unchanged.

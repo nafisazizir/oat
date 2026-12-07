@@ -21,6 +21,7 @@ type Read = {
   session: Session;
   nodes: DocumentNode[] | null;
   nextCursor: string | null;
+  retrying: boolean;
   moreStatus: 'idle' | 'loading' | 'error';
 };
 
@@ -54,6 +55,7 @@ export function useTrashPages(key: string, loader?: LoadTrash) {
               ...page.nodes.filter(({ id }) => !seen.has(id) && !session.removed.has(id)),
             ],
             nextCursor: page.nextCursor,
+            retrying: false,
             moreStatus: 'idle',
           };
         });
@@ -64,7 +66,7 @@ export function useTrashPages(key: string, loader?: LoadTrash) {
         setRead((prev) =>
           cursor !== null && prev?.session === session
             ? { ...prev, moreStatus: 'error' }
-            : { session, nodes: null, nextCursor: null, moreStatus: 'idle' },
+            : { session, nodes: null, nextCursor: null, retrying: false, moreStatus: 'idle' },
         );
       },
     );
@@ -92,6 +94,12 @@ export function useTrashPages(key: string, loader?: LoadTrash) {
     setOpen(next);
   }, []);
 
+  const retryTrash = useCallback(() => {
+    if (!active || active.nodes !== null || active.session.loading) return;
+    setRead((prev) => (prev?.session === active.session ? { ...prev, retrying: true } : prev));
+    load(active.session, null);
+  }, [active, load]);
+
   const loadMoreTrash = useCallback(() => {
     if (!active || active.nextCursor === null || active.session.loading) return;
     setRead((prev) =>
@@ -115,8 +123,17 @@ export function useTrashPages(key: string, loader?: LoadTrash) {
   return {
     nodes: active?.nodes,
     requestTrash,
+    retryTrash,
     loadMoreTrash,
-    trashStatus: !loader ? 'ready' : !active ? 'loading' : active.nodes ? 'ready' : 'error',
+    trashStatus: !loader
+      ? 'ready'
+      : !active
+        ? 'loading'
+        : active.retrying
+          ? 'retrying'
+          : active.nodes
+            ? 'ready'
+            : 'error',
     hasMoreTrash: active?.nextCursor != null,
     moreTrashStatus: active?.moreStatus ?? 'idle',
     forget,
