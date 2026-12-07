@@ -399,6 +399,74 @@ describe('PageEditor', () => {
     expect(JSON.stringify(update.mock.calls[1]![1].contentJson)).toContain('Edited body');
     expect(host.refresh).toHaveBeenCalledTimes(1);
   });
+  it('shows the saved title without changing the active title or selection while editing', async () => {
+    const { Wrapper, update } = fake();
+    const typed = 'Pilot kickoff\t    Action items';
+    const normalized = 'Pilot kickoff Action items';
+    const saved = { ...doc, title: normalized, version: 2 };
+    let editor!: ReturnType<typeof usePageEditor>;
+    update
+      .mockResolvedValueOnce(saved)
+      .mockRejectedValueOnce(stale({ ...saved, version: 3 }))
+      .mockResolvedValueOnce({ ...saved, version: 4, contentJson: remote.contentJson });
+    render(
+      <PageEditor document={doc} workspace={workspace}>
+        <PageEditorSurface />
+        <Capture
+          onChange={(next) => {
+            editor = next;
+          }}
+        />
+      </PageEditor>,
+      { wrapper: Wrapper },
+    );
+    const title = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Title' });
+    act(() => title.focus());
+    fireEvent.change(title, { target: { value: typed } });
+    title.setSelectionRange(7, 12);
+    await waitFor(() => expect(screen.getByTestId('save-status').dataset.state).toBe('saved'));
+    expect(update).toHaveBeenCalledExactlyOnceWith('doc', { baseVersion: 1, title: typed });
+    expect(title.value).toBe(typed);
+    expect([title.selectionStart, title.selectionEnd]).toEqual([7, 12]);
+
+    act(() => editor.autosave.queue({ contentJson: remote.contentJson }));
+    await waitFor(() => expect(screen.getByTestId('save-status').dataset.state).toBe('saved'));
+    expect(update).toHaveBeenLastCalledWith('doc', {
+      baseVersion: 3,
+      contentJson: remote.contentJson,
+    });
+    expect(title.value).toBe(typed);
+    expect([title.selectionStart, title.selectionEnd]).toEqual([7, 12]);
+
+    act(() => title.blur());
+    expect(title.value).toBe(normalized);
+  });
+
+  it('does not apply an acknowledgement over a newer queued title edit', async () => {
+    const { Wrapper, update } = fake();
+    const typed = 'Pilot kickoff\t    Action items';
+    const normalized = 'Pilot kickoff Action items';
+    let acknowledge!: (saved: DocumentDetail) => void;
+    let acknowledgeNext!: (saved: DocumentDetail) => void;
+    update
+      .mockImplementationOnce(() => new Promise((resolve) => (acknowledge = resolve)))
+      .mockImplementationOnce(() => new Promise((resolve) => (acknowledgeNext = resolve)));
+    render(<PageEditor document={doc} workspace={workspace} />, { wrapper: Wrapper });
+    const title = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Title' });
+    fireEvent.change(title, { target: { value: typed } });
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+
+    // Returning to the same text still queues a newer edit.
+    fireEvent.change(title, { target: { value: typed + '!' } });
+    fireEvent.change(title, { target: { value: typed } });
+    await act(async () => acknowledge({ ...doc, title: normalized, version: 2 }));
+    expect(update).toHaveBeenLastCalledWith('doc', { baseVersion: 2, title: typed });
+    expect(title.value).toBe(typed);
+
+    await act(async () => acknowledgeNext({ ...doc, title: normalized, version: 3 }));
+    expect(title.value).toBe(normalized);
+  });
+
   it('checkpoints the latest edits at a bounded interval while typing', async () => {
     const { Wrapper, update } = fake('unavailable');
     const { unmount } = render(<PageEditor document={doc} workspace={workspace} />, {

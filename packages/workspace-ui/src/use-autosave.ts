@@ -112,6 +112,7 @@ export function useAutosave({
   enabled,
   onRestore,
   onSaved,
+  onTitleSaved,
   onResolved,
   onExternalChange,
   save,
@@ -123,6 +124,7 @@ export function useAutosave({
   enabled: boolean;
   onRestore?: (patch: Patch) => void;
   onSaved?: (doc: DocumentDetail, patch: Patch) => void;
+  onTitleSaved?: (saved: string, sent: string) => void;
   onResolved?: (doc: DocumentDetail, savedPatch?: Patch) => void;
   /** Same-tab change from elsewhere in the app (e.g. a sidebar rename) — already applied server-side. */
   onExternalChange?: (change: DocumentChangedDetail) => void;
@@ -152,9 +154,9 @@ export function useAutosave({
   const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const stopped = useRef(false);
   const unmounted = useRef(false);
-  const callbacks = useRef({ onSaved, onResolved, onExternalChange, onRestore });
+  const callbacks = useRef({ onSaved, onTitleSaved, onResolved, onExternalChange, onRestore });
   useEffect(() => {
-    callbacks.current = { onSaved, onResolved, onExternalChange, onRestore };
+    callbacks.current = { onSaved, onTitleSaved, onResolved, onExternalChange, onRestore };
   });
 
   const prepareRecoveredConflict = useCallback((patch: Patch) => {
@@ -263,7 +265,7 @@ export function useAutosave({
 
   const adoptServer = useCallback((doc: DocumentDetail, unsaved: Patch) => {
     const clean: Patch = {};
-    if (unsaved.title === undefined) clean.title = doc.title;
+    if (unsaved.title === undefined && doc.title !== base.current.title) clean.title = doc.title;
     if (unsaved.contentJson === undefined) clean.contentJson = doc.contentJson;
     callbacks.current.onRestore?.(clean);
     serverDocument.current = doc;
@@ -302,7 +304,16 @@ export function useAutosave({
             ? await save(id, body, keepalive ? { keepalive: true } : {})
             : await client.documents.update(id, body);
           const queued = (pending as { current: Patch | null }).current;
-          adoptServer(doc, { ...patch, ...queued, ...recovery.current.conflict });
+          const recovered = recovery.current.conflict;
+          adoptServer(doc, { ...patch, ...queued, ...recovered });
+          if (
+            patch.title !== undefined &&
+            patch.title !== doc.title &&
+            queued?.title === undefined &&
+            recovered.title === undefined
+          ) {
+            callbacks.current.onTitleSaved?.(doc.title, patch.title);
+          }
           rebases.current = 0;
           if (ownPatch.current) {
             if (queued?.title === undefined) delete ownPatch.current.title;

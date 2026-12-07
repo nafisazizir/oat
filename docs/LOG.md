@@ -651,3 +651,5 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Recover Desktop meeting edits after failed local saves](tasks/desktop-meeting-save-recovery.md)
   · Home still opens during a locked write. Reopening the meeting restores the draft and retries
   the SQLite write without retyping.
+- 2026-12-07 · [Show the saved note title](tasks/note-title-reconcile.md) · Adopt the normalized
+  title acknowledged by autosave when the title field is no longer active and the edit is still current.
