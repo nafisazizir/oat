@@ -42,11 +42,12 @@ describe('FirstMeetingGuide', () => {
         <PromptBanner
           prompt={{
             id: 'prompt-1',
-            kind: 'mic',
+            kind: 'detected',
             title: 'Weekly sync',
             appName: 'Zoom',
             appId: 'us.zoom.xos',
             eventId: null,
+            at: 0,
           }}
           recording={{ input: 'sidecar' }}
         />
