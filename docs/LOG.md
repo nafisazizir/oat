@@ -572,6 +572,10 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Search past 1,000 notes](tasks/3.6-search.md#follow-up-load-more-past-1000-notes) · Load more
   no longer stops at 1,020 notes with that shown as the full count; the 1,000-row cap left over from
   offset paging is gone.
+- 2026-12-07 · [Retry enhancement history](tasks/4.5-regenerate-versions.md#follow-up-enhancement-history-load-failure) ·
+  A failed history load offers a retry; Enhance asks before replacing the note if history still
+  can't be checked. Local Chromium recovered Enhanced and History by retrying after an isolated
+  HTTP 503; native macOS/Electron was not tested.
 - 2026-12-07 · [Copy link during reset](tasks/share-reset-copy.md) · Local Chromium verified in both
   themes that Copy leaves the clipboard alone during reset, then copies the new link; a rejected reset
   restores the previous link.

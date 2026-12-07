@@ -187,6 +187,7 @@ Exit: after a meeting, one click (or auto) produces structured notes from notes 
 - [x] 4.4 Enhance pipeline (D-20): server job w/ status + idempotency key + resumable stream, structured output → TipTap JSON with `origin` attrs, raw notes kept, streaming into the editor, client re-attach after crash · deps: 3.2, 4.3
   - Follow-up: [“Use enhanced version” after a concurrent edit restores the output](tasks/4.4-enhance.md#follow-up-use-enhanced-version-after-a-concurrent-edit).
 - [x] 4.5 Regenerate / switch template / undo + restore earlier versions / show original notes; warn when body differs from last output · deps: 4.4
+- [x] 4.5 follow-up: explain and retry a failed enhancement history load. [task](tasks/4.5-regenerate-versions.md#follow-up-enhancement-history-load-failure)
 - [x] 4.6 "About me" profile used as context · deps: 4.4
 
 ## M5 — Workspaces & sharing
