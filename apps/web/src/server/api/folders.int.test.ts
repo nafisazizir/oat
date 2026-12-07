@@ -14,6 +14,7 @@ import { loadActor } from '@oat/services/actor';
 import type {
   DocumentDetail,
   FolderContentsPage,
+  FolderDestination,
   FolderSummary,
   SidebarPage,
 } from '@/lib/api-types';
@@ -72,6 +73,17 @@ const searchFolders = (
     'POST',
     '/api/folders/search',
     { as, body: { workspaceId, q, excludeIds } },
+  );
+const moveDestinations = (
+  as: TestUser | null,
+  workspaceId: string,
+  query: Record<string, string> = {},
+) =>
+  call<FolderDestination[]>(
+    h.api.folderDestinations.GET,
+    'GET',
+    `/api/folders/destinations?${new URLSearchParams({ workspaceId, ...query })}`,
+    { as },
   );
 const rename = (as: TestUser | null, id: string, name: string) =>
   call<FolderSummary>(h.api.folder.PATCH, 'PATCH', `/api/folders/${id}`, {
@@ -625,5 +637,60 @@ describe('folders', () => {
     );
     expect(restored.status).toBe(200);
     expect(restored.body).toMatchObject({ folderId: null, deletedAt: null });
+  });
+
+  it('bounds Move to suggestions and filters deep path matches by access and subtree', async () => {
+    const root = await folderOf(owner, {
+      workspaceId: team,
+      name: 'Move destinations project',
+      visibility: 'workspace',
+    });
+    const branch = await folderOf(owner, {
+      workspaceId: team,
+      name: 'Release planning',
+      parentId: root.id,
+      visibility: 'workspace',
+    });
+    const leaf = await folderOf(owner, {
+      workspaceId: team,
+      name: 'Archive',
+      parentId: branch.id,
+      visibility: 'workspace',
+    });
+    const secret = await folderOf(owner, { workspaceId: team, name: 'Secret move destination' });
+    await h.db.insert(folder).values(
+      Array.from({ length: 24 }, (_, i) => ({
+        name: `Move destinations project ${i}`,
+        workspaceId: team,
+        ownerId: owner.id,
+        visibility: 'workspace' as const,
+      })),
+    );
+
+    const suggestions = await moveDestinations(member, team);
+    expect(suggestions.status).toBe(200);
+    expect(suggestions.body).toHaveLength(20);
+    expect(suggestions.body.map(({ id }) => id)).not.toContain(leaf.id);
+    expect(
+      (await moveDestinations(member, team, { q: 'Move destinations project' })).body,
+    ).toHaveLength(20);
+    expect((await moveDestinations(member, team, { q: 'planning / archive' })).body).toEqual([
+      {
+        id: leaf.id,
+        name: leaf.name,
+        path: 'Move destinations project / Release planning / Archive',
+        ownerId: owner.id,
+        visibility: 'workspace',
+      },
+    ]);
+    expect(
+      (await moveDestinations(member, team, { q: 'planning / archive', excludeFolderId: root.id }))
+        .body,
+    ).toEqual([]);
+    expect((await moveDestinations(member, team, { q: secret.name })).body).toEqual([]);
+    expect((await moveDestinations(owner, team, { q: secret.name })).body[0]?.id).toBe(secret.id);
+    expect((await moveDestinations(viewer, team, { q: 'archive' })).body).toEqual([]);
+    expect((await moveDestinations(outsider, team)).status).toBe(404);
+    expect((await moveDestinations(null, team)).status).toBe(401);
   });
 });

@@ -108,17 +108,22 @@ export function rootsOf(
 
 /** Ancestors from the root down to (excluding) `id`, for breadcrumbs. Cycle-safe. */
 export function ancestorsOf(documents: readonly DocumentNode[], id: string): DocumentNode[] {
+  const byId = new Map(documents.map((doc) => [doc.id, doc]));
+  return indexedAncestorsOf(byId, id);
+}
+
+function indexedAncestorsOf(byId: ReadonlyMap<string, DocumentNode>, id: string): DocumentNode[] {
   const chain: DocumentNode[] = [];
-  const seen = new Set<string>();
-  let parentId = findDocument(documents, id)?.parentId ?? null;
+  const seen = new Set([id]);
+  let parentId = byId.get(id)?.parentId ?? null;
   while (parentId && !seen.has(parentId)) {
     seen.add(parentId);
-    const parent = findDocument(documents, parentId);
+    const parent = byId.get(parentId);
     if (!parent) break;
-    chain.unshift(parent);
+    chain.push(parent);
     parentId = parent.parentId;
   }
-  return chain;
+  return chain.reverse();
 }
 
 /** `id` and every folder/document below it. */
@@ -139,9 +144,16 @@ export function subtreeIds(documents: readonly DocumentNode[], id: string): Set<
 
 /** "Projects / Q3" for a folder: its ancestors' titles and its own. */
 export function pathOf(documents: readonly DocumentNode[], id: string): string {
-  const node = findDocument(documents, id);
-  if (!node) return '';
-  return [...ancestorsOf(documents, id), node].map(titleOf).join(' / ');
+  return indexTreePaths(documents)(id);
+}
+
+/** Reuse the same by-id index when resolving multiple paths in the local tree. */
+export function indexTreePaths(documents: readonly DocumentNode[]): (id: string) => string {
+  const byId = new Map(documents.map((doc) => [doc.id, doc]));
+  return (id) => {
+    const node = byId.get(id);
+    return node ? [...indexedAncestorsOf(byId, id), node].map(titleOf).join(' / ') : '';
+  };
 }
 
 /** API document → tree node. */

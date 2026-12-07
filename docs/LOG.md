@@ -597,3 +597,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   450 to 160 ms (4x CPU throttle); rows are memoized and both tab panels stay mounted.
 - 2026-12-07 · [Retry failed Desktop page loads](tasks/desktop-detail-retry.md)
   · A regular page detail 5xx now offers an in-place Retry; 403 and 404 do not.
+- 2026-12-07 · [Bound Move to destinations](tasks/move-folder-destinations.md) · Chromium on
+  an 801-folder workspace measured 801 → 1 mounted options on open and verified a move into
+  an unloaded deep folder. The fast gate hit the editor Markdown property timeout.

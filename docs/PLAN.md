@@ -3,6 +3,9 @@
 - [ ] Eleventh scout finding 2: prevent stale Copy during a share link reset.
   [task](tasks/share-reset-copy.md)
 
+- [ ] Thirteenth scout finding 3: bound the Move to picker and search folder paths on demand.
+  [task](tasks/move-folder-destinations.md)
+
 - [ ] Twelfth scout finding 7: retry a Desktop page load after a temporary server error.
   [task](tasks/desktop-detail-retry.md)
 
