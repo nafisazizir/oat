@@ -3,6 +3,9 @@
 - [ ] Twelfth scout finding 5: keep an approved Assistant suggestion closed after a failed refresh.
   [task](tasks/assistant-proposal-refresh.md)
 
+- [x] Fifteenth scout finding 4: show the saved note title after editing without disturbing the caret.
+  [task](tasks/note-title-reconcile.md)
+
 - [ ] Fourteenth scout finding 5: stop the Calendar event menu offering obsolete events.
   [task](tasks/calendar-stale-events.md)
 

@@ -47,7 +47,9 @@ function usePageEditorState(
   accountId: string,
 ) {
   const host = useWorkspaceHost();
-  const [title, setTitle] = useState(doc.title);
+  const [title, setTitleState] = useState(doc.title);
+  const titleInput = useRef<HTMLTextAreaElement | null>(null);
+  const savedTitle = useRef<{ saved: string; sent: string } | null>(null);
   // The editor's content: as loaded, then replaced when an enhancement lands (4.4).
   const [content, setContent] = useState(doc.contentJson);
   const [editorRevision, setEditorRevision] = useState(0);
@@ -56,6 +58,19 @@ function usePageEditorState(
   const trashed = doc.deletedAt !== null;
   const editable = doc.access.edit && !trashed;
   const [autoFocusTitle] = useState(() => editable && !doc.title && isEmptyDoc(doc.contentJson));
+
+  function setTitle(next: string) {
+    savedTitle.current = null;
+    setTitleState(next);
+  }
+
+  function applySavedTitle() {
+    const acknowledgement = savedTitle.current;
+    if (!acknowledgement) return;
+    savedTitle.current = null;
+    const { saved, sent } = acknowledgement;
+    setTitleState((current) => (current === sent ? saved : current));
+  }
 
   const autosave = useAutosave({
     accountId,
@@ -68,6 +83,11 @@ function usePageEditorState(
       if (patch.contentJson !== undefined) setContent(patch.contentJson);
     },
     save,
+    onTitleSaved: (saved, sent) => {
+      savedTitle.current = { saved, sent };
+      // Changing a focused textarea would interrupt selection or remove a space just typed.
+      if (!titleInput.current?.matches(':focus')) applySavedTitle();
+    },
     onSaved: (saved, patch) => {
       setUpdatedAt(saved.updatedAt);
       onSaved?.(saved, patch);
@@ -90,6 +110,8 @@ function usePageEditorState(
     workspace,
     title,
     setTitle,
+    titleInput,
+    applySavedTitle,
     content,
     setContent,
     updatedAt,
@@ -157,6 +179,8 @@ export function PageEditorSurface({
     workspace,
     title,
     setTitle,
+    titleInput,
+    applySavedTitle,
     content,
     updatedAt,
     editorRef,
@@ -195,6 +219,7 @@ export function PageEditorSurface({
         {/* Named like the sidebar and tab title: an empty field still gives the page a heading. */}
         <h1 aria-label={titleOf({ title: shownTitle, kind: doc.kind })}>
           <textarea
+            ref={titleInput}
             aria-label="Title"
             data-testid="document-title"
             value={shownTitle}
@@ -210,6 +235,7 @@ export function PageEditorSurface({
               setTitle(next);
               autosave.queue({ title: next });
             }}
+            onBlur={applySavedTitle}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 event.preventDefault();

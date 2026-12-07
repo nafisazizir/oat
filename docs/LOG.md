@@ -620,3 +620,5 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Hide obsolete Calendar event choices](tasks/calendar-stale-events.md)
   · Reopening the event menu shows Loading until the latest choices arrive; link eligibility is
   still checked by the server.
+- 2026-12-07 · [Show the saved note title](tasks/note-title-reconcile.md) · Adopt the normalized
+  title acknowledged by autosave when the title field is no longer active and the edit is still current.
