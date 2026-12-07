@@ -35,6 +35,7 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 
 import {
+  type ConflictSummary,
   type DocumentKind,
   type DocumentVisibility,
   documentContentKey,
@@ -88,7 +89,7 @@ export interface LocalDocument {
   conflictAt: string | null;
 }
 
-/** A conflicted copy with what the banner/compare view needs. */
+/** Full documents for comparing or resolving one conflicted copy. */
 export interface LocalConflict {
   copy: LocalDocument;
   /** `undefined` when the original is gone (deleted, or no longer readable). */
@@ -138,6 +139,7 @@ export type LocalParticipant = SyncParticipantRow;
 export interface LocalMeetingNote {
   documentId: string;
   workspaceId: string;
+  folderId: string | null;
   ownerId: string;
   title: string;
   visibility: DocumentVisibility;
@@ -420,7 +422,7 @@ export class LocalStore {
    */
   meetingNotes(limit = 500, workspaceId?: string): LocalMeetingNote[] {
     return this.#all(
-      `SELECT d.id AS document_id, d.workspace_id, d.owner_id, d.title, d.visibility, d.created_at,
+      `SELECT d.id AS document_id, d.workspace_id, d.folder_id, d.owner_id, d.title, d.visibility, d.created_at,
               d.updated_at, m.id AS meeting_id, m.started_at, m.ended_at
        FROM document d LEFT JOIN meeting m ON m.document_id = d.id
        WHERE d.kind = 'meeting' AND d.deleted_at IS NULL${workspaceId === undefined ? '' : ' AND d.workspace_id = ?'}
@@ -430,6 +432,7 @@ export class LocalStore {
     ).map((r) => ({
       documentId: String(r.document_id),
       workspaceId: String(r.workspace_id),
+      folderId: str(r.folder_id),
       ownerId: String(r.owner_id),
       title: String(r.title),
       visibility: r.visibility as DocumentVisibility,
@@ -858,16 +861,22 @@ export class LocalStore {
 
   // --- conflicted copies (3.5) -------------------------------------------------------------------------------
 
-  /** Live conflicted copies, newest first, with their originals. */
-  conflicts(): LocalConflict[] {
+  /** Live conflicted copies, newest first, with titles but no document bodies. */
+  conflicts(): ConflictSummary[] {
     return this.#all(
-      `SELECT * FROM document WHERE conflict_of_id IS NOT NULL AND deleted_at IS NULL
-       ORDER BY coalesce(conflict_at, created_at) DESC, id`,
-    ).map((r) => {
-      const copy = toDocument(r);
-      const original = this.document(copy.conflictOfId!);
-      return { copy, original };
-    });
+      `SELECT c.id, c.title, c.conflict_device, c.conflict_at, c.conflict_of_id, o.title AS original_title
+       FROM document c
+       LEFT JOIN document o ON o.id = c.conflict_of_id AND o.deleted_at IS NULL
+       WHERE c.conflict_of_id IS NOT NULL AND c.deleted_at IS NULL
+       ORDER BY coalesce(c.conflict_at, c.created_at) DESC, c.id`,
+    ).map((r) => ({
+      copyId: String(r.id),
+      title: String(r.title),
+      device: str(r.conflict_device),
+      at: str(r.conflict_at),
+      originalId: str(r.conflict_of_id),
+      originalTitle: str(r.original_title),
+    }));
   }
 
   conflict(copyId: string): LocalConflict | undefined {
