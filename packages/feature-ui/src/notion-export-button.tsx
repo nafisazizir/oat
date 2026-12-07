@@ -2,6 +2,10 @@
 
 import { Button } from '@oat/ui/components/button';
 import { Spinner } from '@oat/ui/components/spinner';
+import {
+  DOCUMENT_CHANGED_EVENT,
+  type DocumentChangedDetail,
+} from '@oat/workspace-ui/document-events';
 import { IconArrowUpRight, IconRefresh, IconSend } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -42,6 +46,8 @@ export function NotionExportButton({
     });
   const [status, setStatus] = useState<NotionDocumentStatus | null>(null);
   const [sending, setSending] = useState(false);
+  const [savedRevision, setSavedRevision] =
+    useState<Pick<DocumentChangedDetail, 'id' | 'version'>>();
 
   useEffect(() => {
     let cancelled = false;
@@ -54,8 +60,24 @@ export function NotionExportButton({
     };
   }, [documentId, client]);
 
+  useEffect(() => {
+    function onDocumentChanged(event: Event) {
+      const { id, version } = (event as CustomEvent<DocumentChangedDetail>).detail;
+      if (id !== documentId) return;
+      setSavedRevision((previous) =>
+        previous?.id === id && previous.version >= version ? previous : { id, version },
+      );
+    }
+    window.addEventListener(DOCUMENT_CHANGED_EVENT, onDocumentChanged);
+    return () => window.removeEventListener(DOCUMENT_CHANGED_EVENT, onDocumentChanged);
+  }, [documentId]);
+
   if (!status?.configured) return fallback ?? null;
   const exported = status.export;
+  const changedSince =
+    exported &&
+    (exported.changedSince ||
+      (savedRevision?.id === documentId && savedRevision.version > exported.pushedVersion));
 
   const toSettings = (message: string, description: string, label = 'Open settings') =>
     toast.error(message, {
@@ -155,9 +177,7 @@ export function NotionExportButton({
           title={`Sent to Notion ${formatDay(exported.pushedAt)}`}
         >
           <IconArrowUpRight aria-hidden data-icon="inline-start" />
-          {exported.changedSince
-            ? 'Notion copy is older'
-            : `In Notion · ${formatDay(exported.pushedAt)}`}
+          {changedSince ? 'Notion copy is older' : `In Notion · ${formatDay(exported.pushedAt)}`}
         </Button>
       )}
       <Button
