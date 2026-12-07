@@ -86,6 +86,37 @@ describe('MeetingTime with an event picker', () => {
     await waitFor(() => expect(screen.queryByTestId('event-picker')).toBeNull());
   });
 
+  it('waits for fresh choices on reopen before offering any event actions', async () => {
+    let resolveRefresh!: (result: EventChoices) => void;
+    const refresh = new Promise<EventChoices>((resolve) => {
+      resolveRefresh = resolve;
+    });
+    const load = vi.fn(() => refresh);
+    load.mockResolvedValueOnce(choices({ linked: true, linkedEventId: events[1]!.id }));
+    const { onLink, user } = setup(load);
+    const trigger = eventTrigger();
+
+    await user.click(trigger);
+    await screen.findByRole('menuitem', { name: /Design review/ });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('event-picker')).toBeNull());
+
+    trigger.focus();
+    await user.keyboard('{ArrowDown}');
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('menuitem', { name: /Design review/ })).toBeNull();
+    expect(screen.queryByTestId('event-unlink')).toBeNull();
+    expect(screen.getByRole('menuitem', { name: /Loading…$/ }).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
+    expect(onLink).not.toHaveBeenCalled();
+
+    const fresh = { ...events[0]!, id: 'google:cal/planning', title: 'Launch planning' };
+    resolveRefresh(choices({ events: [fresh] }));
+    await user.click(await screen.findByRole('menuitem', { name: /Launch planning/ }));
+    expect(onLink).toHaveBeenCalledExactlyOnceWith(fresh);
+  });
+
   it('offers to unlink an event that is no longer among the choices', async () => {
     const { user } = setup(async () => choices({ linked: true, events: [] }));
     await user.click(eventTrigger());
