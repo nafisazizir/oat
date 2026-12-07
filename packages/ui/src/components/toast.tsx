@@ -5,12 +5,12 @@ import { Toast as ToastPrimitive } from '@base-ui/react/toast';
 
 import { cn } from '@oat/ui/lib/utils';
 import { Button } from '@oat/ui/components/button';
+import { Spinner } from '@oat/ui/components/spinner';
 import {
   IconAlertTriangle,
   IconCircleCheck,
   IconCircleX,
   IconInfoCircle,
-  IconLoader,
   IconX,
 } from '@tabler/icons-react';
 
@@ -154,7 +154,7 @@ function ToastIcon({ type }: { type: string | undefined }) {
   }
 
   if (type === 'loading') {
-    icon = <IconLoader className="animate-spin" aria-hidden="true" />;
+    icon = <Spinner aria-hidden="true" role={undefined} />;
   }
 
   if (!icon) {

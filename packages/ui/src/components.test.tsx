@@ -35,6 +35,7 @@ import {
   SelectValue,
 } from './components/select.tsx';
 import { Sidebar, SidebarContent, SidebarProvider, SidebarTrigger } from './components/sidebar.tsx';
+import { Spinner } from './components/spinner.tsx';
 import { Switch } from './components/switch.tsx';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/tabs.tsx';
 import { ToggleGroup, ToggleGroupItem } from './components/toggle-group.tsx';
@@ -50,6 +51,15 @@ describe('cn', () => {
 
   it('keeps a token colour next to a scale size (no false conflict)', () => {
     expect(cn('text-copy-14', 'text-gray-900')).toBe('text-copy-14 text-gray-900');
+  });
+});
+
+describe('Spinner', () => {
+  it('only spins when motion is allowed', () => {
+    render(<Spinner />);
+    const { classList } = screen.getByRole('status', { name: 'Loading' });
+    expect(classList.contains('motion-safe:animate-spin')).toBe(true);
+    expect(classList.contains('animate-spin')).toBe(false);
   });
 });
 
