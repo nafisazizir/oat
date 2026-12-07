@@ -54,11 +54,7 @@ import {
 import { toast } from 'sonner';
 
 import { applyMembersAction, type MembersAction, runOptimistic } from './members-optimistic';
-import {
-  settingsCacheKeys,
-  useSettingsCacheRead,
-  useSettingsCacheWrite,
-} from './resource';
+import { settingsCacheKeys, useSettingsCacheRead, useSettingsCacheWrite } from './resource';
 import { expiresIn, isRole, ROLE_INFO, ROLES_DESC } from './workspace';
 import {
   MAX_PENDING_INVITES_PAGE_SIZE,
@@ -690,11 +686,7 @@ export function MembersPanel({ settings }: { settings: WorkspaceSettings }) {
               <IconAlertCircle />
               <AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span>Couldn’t load pending invites.</span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void fetchInvites(trimmedQuery)}
-                >
+                <Button size="sm" variant="outline" onClick={() => void fetchInvites(trimmedQuery)}>
                   Try again
                 </Button>
               </AlertDescription>

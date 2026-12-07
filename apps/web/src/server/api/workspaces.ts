@@ -206,16 +206,16 @@ export function createWorkspaceApi(deps: ApiDeps, operations: WorkspaceApiDeps) 
         const ctx = await manage(c, p.id);
         const url = new URL(req.url);
         const raw = Object.fromEntries(
-          [...url.searchParams].filter(([key]) => key === 'q' || key === 'cursor' || key === 'limit'),
+          [...url.searchParams].filter(
+            ([key]) => key === 'q' || key === 'cursor' || key === 'limit',
+          ),
         );
         const parsed = InviteListQuerySchema.safeParse(raw);
         if (!parsed.success) {
           const issue = parsed.error.issues[0]!;
           throw badRequest(`${issue.path.join('.') || 'query'}: ${issue.message}`);
         }
-        const cursor = parsed.data.cursor
-          ? decodePendingInviteCursor(parsed.data.cursor)
-          : null;
+        const cursor = parsed.data.cursor ? decodePendingInviteCursor(parsed.data.cursor) : null;
         if (parsed.data.cursor && !cursor) {
           throw badRequest('Invalid cursor.');
         }

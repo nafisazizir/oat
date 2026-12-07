@@ -192,7 +192,8 @@ function show(
           const page: InvitePage = {
             invites: slice,
             total: filtered.length,
-            nextCursor: offset + slice.length < filtered.length ? String(offset + slice.length) : null,
+            nextCursor:
+              offset + slice.length < filtered.length ? String(offset + slice.length) : null,
           };
           result = page;
           break;
@@ -757,7 +758,9 @@ it('paginates, searches, resends, and revokes pending invites on Members without
   });
 
   // Revoke removes the matched invite optimistically and shows the empty search state
-  await userEvent.click(within(screen.getAllByTestId('invite-row')[0]!).getByRole('button', { name: 'Revoke' }));
+  await userEvent.click(
+    within(screen.getAllByTestId('invite-row')[0]!).getByRole('button', { name: 'Revoke' }),
+  );
   expect(await screen.findByText(/No pending invites match/)).toBeTruthy();
 });
 

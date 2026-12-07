@@ -503,9 +503,12 @@ test('General Settings skips pending invites and Members paginates and searches 
     const listBody = (await listRes.json()) as { activeWorkspaceId: string };
     const workspaceId = listBody.activeWorkspaceId;
 
-    const db = createDb(readFileSync(databaseUrlFile(new URL(owner.page.url()).port), 'utf8').trim(), {
-      max: 1,
-    });
+    const db = createDb(
+      readFileSync(databaseUrlFile(new URL(owner.page.url()).port), 'utf8').trim(),
+      {
+        max: 1,
+      },
+    );
     try {
       const [ownerRow] = await db
         .select({ id: user.id })
@@ -568,7 +571,11 @@ test('General Settings skips pending invites and Members paginates and searches 
     await expect(owner.page.getByTestId('invite-row').first()).toContainText(
       'paged-invite-003@example.test',
     );
-    await owner.page.getByTestId('invite-row').first().getByRole('button', { name: 'Revoke' }).click();
+    await owner.page
+      .getByTestId('invite-row')
+      .first()
+      .getByRole('button', { name: 'Revoke' })
+      .click();
     await expect(owner.page.getByText(/No pending invites match/)).toBeVisible();
   } finally {
     await owner.context.close();

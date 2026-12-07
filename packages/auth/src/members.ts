@@ -552,10 +552,7 @@ export async function listPendingInvitesPage(
 ): Promise<PendingInvitesPage> {
   const limit = Math.max(
     1,
-    Math.min(
-      Math.trunc(options.limit ?? PENDING_INVITES_PAGE_SIZE),
-      MAX_PENDING_INVITES_PAGE_SIZE,
-    ),
+    Math.min(Math.trunc(options.limit ?? PENDING_INVITES_PAGE_SIZE), MAX_PENDING_INVITES_PAGE_SIZE),
   );
   const query = options.query?.trim() ?? '';
   const baseWhere = and(
