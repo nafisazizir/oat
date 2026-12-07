@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -154,6 +154,24 @@ describe('AutoStopService (7.5)', () => {
     expect(create().settings).toEqual({ enabled: true, inPerson: true });
     writeFileSync(join(dir, 'auto-stop.json'), '{"enabled":"yes"}');
     expect(create().settings).toEqual({ enabled: true, inPerson: false });
+  });
+
+  it('keeps settings and a pending auto-stop unchanged when saving fails', async () => {
+    service.recordingState(snap('recording'));
+    await vi.advanceTimersByTimeAsync(29 * MIN);
+    service.meetingEnded(ended(T0 + 29 * MIN));
+    const notice = service.notice;
+    expect(notice?.kind).toBe('stopping');
+    const settingsFile = join(dir, 'auto-stop.json');
+    mkdirSync(settingsFile);
+
+    expect(() => service.setSettings({ enabled: false })).toThrow('Couldn’t save the setting.');
+    expect(service.settings).toEqual({ enabled: true, inPerson: false });
+    expect(service.notice).toBe(notice);
+    expect(notices).toEqual([notice]);
+    expect(shown[0]!.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(stop).toHaveBeenCalledTimes(1);
   });
 
   it('switched off: a clearly-over call is asked about instead', async () => {

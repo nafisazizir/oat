@@ -1,6 +1,7 @@
 import {
   assertCan,
   assertCanMoveFolder,
+  canCreateInWorkspace,
   canDeleteDocument,
   canDeleteFolder,
   canEditFolder,
@@ -13,10 +14,11 @@ import {
 import { type Db, document, folder, type FolderRow, workspace } from '@oat/db';
 import { and, asc, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 
-import type { FolderSummary } from './dto/api-types.ts';
+import type { FolderDestination, FolderSummary } from './dto/api-types.ts';
 
 import type { Actor } from './actor.ts';
 import { badRequest, confirmPrivate, forbidden, notFound } from './errors.ts';
+import { matchMoveDestinations } from './move-destination-search.ts';
 
 /*
  * Folder data access (SPEC §6, D-18). Every function takes the acting user and checks `@oat/core`
@@ -171,6 +173,46 @@ export async function listFolders(
     )
     .orderBy(asc(folder.createdAt), asc(folder.id));
   return rows.map((row) => toFolderSummary(actor, row));
+}
+
+const MOVE_DESTINATION_LIMIT = 20;
+
+/** A bounded list of top-level suggestions, or path matches from anywhere in the readable tree. */
+export async function listMoveDestinations(
+  db: Queryable,
+  actor: Actor,
+  workspaceId: string,
+  query: string,
+  excludeFolderId?: string,
+): Promise<FolderDestination[]> {
+  requireMember(actor, workspaceId);
+  if (!canCreateInWorkspace(actor.ctx, { id: workspaceId })) return [];
+  const fields = {
+    id: folder.id,
+    name: folder.name,
+    ownerId: folder.ownerId,
+    visibility: folder.visibility,
+  };
+  if (query) {
+    const rows = await db
+      .select({ ...fields, parentId: folder.parentId })
+      .from(folder)
+      .where(visibleFolders(actor, workspaceId));
+    return matchMoveDestinations(rows, query, excludeFolderId, MOVE_DESTINATION_LIMIT);
+  }
+  const roots = await db
+    .select(fields)
+    .from(folder)
+    .where(
+      and(
+        visibleFolders(actor, workspaceId),
+        isNull(folder.parentId),
+        excludeFolderId ? ne(folder.id, excludeFolderId) : undefined,
+      ),
+    )
+    .orderBy(asc(folder.name), asc(folder.id))
+    .limit(MOVE_DESTINATION_LIMIT);
+  return roots.map((row) => ({ ...row, path: row.name.trim() || 'Untitled folder' }));
 }
 
 /** Compact palette matches, including nested folders that the sidebar hasn't loaded. */
