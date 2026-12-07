@@ -827,12 +827,28 @@ describe('desktop shell', () => {
     expect(screen.getByTestId('document-title')).toBe(title);
   });
 
-  it('opens an empty shared folder view and follows shell changes after sync', async () => {
+  it('opens an empty shared folder view without refetching the tree and follows shell changes after sync', async () => {
     model.showFolder = true;
     const { rerender } = render(<MainWindow />);
-    await userEvent.click(await screen.findByRole('link', { name: 'Projects' }));
+    const folderLink = await screen.findByRole('link', { name: 'Projects' });
+    const folderTreeCalls = () =>
+      model.invoke.mock.calls.filter(
+        ([channel, req]) =>
+          channel === 'api:request' &&
+          (req as OatRequest | undefined)?.method === 'GET' &&
+          (req as OatRequest | undefined)?.path === '/api/folders',
+      ).length;
+    const bootCalls = folderTreeCalls();
+    expect(bootCalls).toBe(1);
+
+    await userEvent.click(folderLink);
     expect(await screen.findByRole('heading', { name: 'Projects' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'This folder is empty' })).toBeTruthy();
+    await userEvent.click(screen.getByTestId('home-nav'));
+    await userEvent.click(await screen.findByRole('link', { name: 'Projects' }));
+    expect(await screen.findByRole('heading', { name: 'This folder is empty' })).toBeTruthy();
+    expect(folderTreeCalls()).toBe(bootCalls);
+
     model.folderName = 'Renamed projects';
     model.sync.lastSyncedAt = 1;
     model.sync.pullRevision = 1;

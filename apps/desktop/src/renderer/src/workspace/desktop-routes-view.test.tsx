@@ -6,28 +6,58 @@ import { DesktopRoutesView } from './desktop-routes-view';
 
 const model = vi.hoisted(() => ({
   get: vi.fn(),
+  folderTree: vi.fn(),
   list: vi.fn(),
   refresh: vi.fn(),
   navigate: vi.fn(),
   call: vi.fn(),
+  online: true,
+  documents: [] as WorkspaceUi.DocumentNode[],
+  shellFolderViewProps: [] as { folder: unknown }[],
 }));
 vi.mock('../bridge', () => ({ call: model.call }));
-vi.mock('../lib/api', () => ({ api: { documents: { get: model.get } }, apiTransport: vi.fn() }));
+vi.mock('../lib/api', () => ({
+  api: { documents: { get: model.get }, folders: { tree: model.folderTree } },
+  apiTransport: vi.fn(),
+}));
 vi.mock('@oat/workspace-ui', async (original) => ({
   ...(await original<typeof WorkspaceUi>()),
   useWorkspaceHost: () => ({
-    online: true,
+    online: model.online,
     client: { workspaces: { list: model.list } },
     refresh: model.refresh,
     navigate: model.navigate,
   }),
   useShellData: () => ({
-    user: { email: 'desktop@company.test' },
-    documents: [],
+    user: { id: 'u', name: 'Desktop', email: 'desktop@company.test', image: null },
+    documents: model.documents,
     trash: [],
-    workspace: { id: 'w' },
-    workspaces: [],
+    workspace: { id: 'w', name: 'Workspace', members: 1, role: 'owner' },
+    workspaces: [{ id: 'w', name: 'Workspace', members: 1, role: 'owner' }],
+    canJoin: false,
   }),
+  ShellFolderView: ({
+    folder,
+  }: {
+    folder: { id: string; name: string; visibility: string; access: { edit: boolean } };
+  }) => {
+    model.shellFolderViewProps.push({ folder });
+    const children = model.documents.filter((node) => node.parentId === folder.id);
+    return (
+      <section data-testid="shell-folder-view" data-edit={String(folder.access.edit)}>
+        <h1>{folder.name}</h1>
+        {children.length === 0 ? (
+          <p>This folder is empty</p>
+        ) : (
+          <ul>
+            {children.map((child) => (
+              <li key={child.id}>{child.title}</li>
+            ))}
+          </ul>
+        )}
+      </section>
+    );
+  },
   JoinWorkspace: ({
     email,
     onHome,
@@ -68,6 +98,11 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  model.get.mockReset();
+  model.folderTree.mockReset();
+  model.online = true;
+  model.documents = [];
+  model.shellFolderViewProps = [];
 });
 
 it('consumes document query.block after loading and refocuses on same-page citation changes', async () => {
@@ -160,4 +195,123 @@ it('retains invitations during account switching and clears them on decline with
   fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
   await waitFor(() => expect(model.navigate).toHaveBeenCalledWith({ view: 'home' }));
   expect(model.call.mock.calls).toEqual([['auth:sign-out'], ['navigation:clear']]);
+});
+
+it('renders empty and non-empty folders from shell data across repeated opens without refetching the tree', () => {
+  model.documents = [
+    {
+      id: 'folder-empty',
+      title: 'Clinic resources',
+      kind: 'folder',
+      visibility: 'workspace',
+      parentId: null,
+      ownerId: 'u',
+      updatedAt: '2026-12-07T00:00:00.000Z',
+      access: { edit: true, delete: true },
+    },
+    {
+      id: 'folder-full',
+      title: 'Team notes',
+      kind: 'folder',
+      visibility: 'private',
+      parentId: null,
+      ownerId: 'u',
+      updatedAt: '2026-12-07T00:00:00.000Z',
+      access: { edit: true, delete: true },
+    },
+    {
+      id: 'page-1',
+      title: 'Sprint plan',
+      kind: 'page',
+      visibility: 'private',
+      parentId: 'folder-full',
+      ownerId: 'u',
+      updatedAt: '2026-12-07T00:00:00.000Z',
+      access: { edit: true, delete: true },
+    },
+  ];
+  const { rerender } = render(
+    <DesktopRoutesView
+      route={{ view: 'document', id: 'folder-empty' }}
+      notes={[]}
+      meeting={<div data-testid="home-view" />}
+    />,
+  );
+  expect(screen.getByRole('heading', { name: 'Clinic resources' })).toBeTruthy();
+  expect(screen.getByText('This folder is empty')).toBeTruthy();
+
+  rerender(
+    <DesktopRoutesView
+      route={{ view: 'home' }}
+      notes={[]}
+      meeting={<div data-testid="home-view" />}
+    />,
+  );
+  rerender(
+    <DesktopRoutesView
+      route={{ view: 'document', id: 'folder-empty' }}
+      notes={[]}
+      meeting={<div data-testid="home-view" />}
+    />,
+  );
+  expect(screen.getByRole('heading', { name: 'Clinic resources' })).toBeTruthy();
+
+  rerender(
+    <DesktopRoutesView
+      route={{ view: 'document', id: 'folder-full' }}
+      notes={[]}
+      meeting={<div data-testid="home-view" />}
+    />,
+  );
+  expect(screen.getByRole('heading', { name: 'Team notes' })).toBeTruthy();
+  expect(screen.getByText('Sprint plan')).toBeTruthy();
+  expect(model.folderTree).not.toHaveBeenCalled();
+  expect(model.get).not.toHaveBeenCalled();
+});
+
+it('reflects shell folder renames, permission changes, offline state, and deletion', async () => {
+  model.documents = [
+    {
+      id: 'folder-1',
+      title: 'Clinic resources',
+      kind: 'folder',
+      visibility: 'workspace',
+      parentId: null,
+      ownerId: 'u',
+      updatedAt: '2026-12-07T00:00:00.000Z',
+      access: { edit: true, delete: true },
+    },
+  ];
+  const { rerender } = render(
+    <DesktopRoutesView route={{ view: 'document', id: 'folder-1' }} notes={[]} meeting={null} />,
+  );
+  expect(screen.getByTestId('shell-folder-view').getAttribute('data-edit')).toBe('true');
+
+  model.documents = [
+    {
+      ...model.documents[0]!,
+      title: 'Clinic archive',
+      access: { edit: false, delete: false },
+    },
+  ];
+  rerender(
+    <DesktopRoutesView route={{ view: 'document', id: 'folder-1' }} notes={[]} meeting={null} />,
+  );
+  expect(screen.getByRole('heading', { name: 'Clinic archive' })).toBeTruthy();
+  expect(screen.getByTestId('shell-folder-view').getAttribute('data-edit')).toBe('false');
+
+  model.online = false;
+  rerender(
+    <DesktopRoutesView route={{ view: 'document', id: 'folder-1' }} notes={[]} meeting={null} />,
+  );
+  expect(screen.getByRole('heading', { name: 'You’re offline' })).toBeTruthy();
+
+  model.online = true;
+  model.documents = [];
+  model.get.mockRejectedValue(new Error('Folder not found'));
+  rerender(
+    <DesktopRoutesView route={{ view: 'document', id: 'folder-1' }} notes={[]} meeting={null} />,
+  );
+  expect(await screen.findByRole('heading', { name: 'Page unavailable' })).toBeTruthy();
+  expect(model.folderTree).not.toHaveBeenCalled();
 });
