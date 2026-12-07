@@ -244,6 +244,72 @@ test('share via link → a stranger reads it, can’t edit; link off → 404; ba
   await anon.context.close();
 });
 
+test('reopening Share waits for a fresh link after rotation in another session', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const doc = await apiCreateDocument(page, { title: 'Quarterly plan' });
+  await page.goto(`/d/${doc.id}`);
+  const dialog = await openShare(page);
+  await dialog.getByText('Anyone with the link', { exact: true }).click();
+  const link = dialog.getByTestId('share-link');
+  await expect(link).toBeVisible();
+  const oldLink = await link.inputValue();
+  await dialog.getByRole('button', { name: 'Done' }).click();
+
+  const owner = await browser.newContext({ storageState: await page.context().storageState() });
+  const guest = await browser.newContext();
+  const shareApi = `${baseURL}/api/documents/${doc.id}/share`;
+  try {
+    expect((await guest.request.get(oldLink)).status()).toBe(200);
+    const rotation = await owner.request.patch(shareApi, {
+      data: { rotateLink: true },
+      headers: { origin: baseURL! },
+    });
+    expect(rotation.status()).toBe(200);
+    expect((await guest.request.get(oldLink)).status()).toBe(404);
+
+    let resume!: () => void;
+    const held = new Promise<void>((resolve) => (resume = resolve));
+    await page.route(shareApi, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      await held;
+      await route.continue();
+    });
+
+    const reopenRead = page.waitForRequest(
+      (request) => request.url() === shareApi && request.method() === 'GET',
+    );
+    await page.getByTestId('share-button').click();
+    await reopenRead;
+    try {
+      if (process.env.E2E_SCREENSHOTS) {
+        await dialog.screenshot({
+          path: test.info().outputPath('share-reopen-pending.png'),
+          mask: [link],
+        });
+      }
+      await expect(dialog.getByRole('button', { name: 'Copy link' })).toBeHidden();
+      await expect(link).toBeHidden();
+      await expect(dialog.getByRole('status', { name: 'Loading sharing settings' })).toBeVisible();
+    } finally {
+      resume();
+    }
+
+    await expect(link).toBeVisible();
+    const newLink = await link.inputValue();
+    expect(newLink).not.toBe(oldLink);
+    expect((await guest.request.get(newLink)).status()).toBe(200);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await dialog.getByRole('button', { name: 'Copy link' }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(newLink);
+  } finally {
+    await owner.close();
+    await guest.close();
+  }
+});
+
 test('an unknown or malformed link is a 404 in the public layout', async ({ browser }) => {
   const anon = await stranger(browser);
   for (const path of ['/share/abc123token', `/share/${'A'.repeat(32)}`, '/share/%3Cscript%3E']) {

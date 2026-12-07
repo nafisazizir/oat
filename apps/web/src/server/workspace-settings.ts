@@ -1,12 +1,12 @@
 import 'server-only';
 
-import type { JoiningView, WorkspaceSettings } from '@oat/services/dto/workspaces';
+import type { InviteView, JoiningView, WorkspaceSettings } from '@oat/services/dto/workspaces';
 
 import {
   type JoinSettings,
   listableDomain,
   type listMembers,
-  type listPendingInvites,
+  type PendingInvite,
   type PendingJoinRequest,
   WORKSPACE_RESTORE_DAYS,
 } from '@oat/auth';
@@ -45,13 +45,30 @@ export type {
   WorkspaceSettings,
 } from '@oat/services/dto/workspaces';
 
+export function buildInviteViews(
+  ctx: PermissionContext,
+  workspaceId: string,
+  invites: readonly PendingInvite[],
+): InviteView[] {
+  const access: WorkspaceAccess = { id: workspaceId };
+  if (!canManageMembers(ctx, access)) return [];
+  return invites.map((i) => ({
+    id: i.id,
+    email: i.email,
+    role: i.role,
+    state: i.state,
+    expiresAt: i.expiresAt.toISOString(),
+    invitedBy: i.invitedBy,
+    canResend: canInvite(ctx, access, i.role),
+  }));
+}
+
 /** Pure part: rows + permission context → what the settings pages show. */
 export function buildWorkspaceSettings(input: {
   userId: string;
   ctx: PermissionContext;
   workspace: WorkspaceSettings['workspace'];
   members: Awaited<ReturnType<typeof listMembers>>;
-  invites: Awaited<ReturnType<typeof listPendingInvites>>;
   /** The viewer's email as the session has it (decides which domain they could add). */
   viewer?: EmailIdentity;
   joining?: JoinSettings;
@@ -107,17 +124,6 @@ export function buildWorkspaceSettings(input: {
       ),
       canRemove: m.userId !== userId && canRemoveMember(ctx, access, target(m)),
     })),
-    invites: canManage
-      ? input.invites.map((i) => ({
-          id: i.id,
-          email: i.email,
-          role: i.role,
-          state: i.state,
-          expiresAt: i.expiresAt.toISOString(),
-          invitedBy: i.invitedBy,
-          canResend: canInvite(ctx, access, i.role),
-        }))
-      : [],
     joining,
     joinRequests:
       approveRoles.length > 0

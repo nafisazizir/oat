@@ -1,8 +1,17 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { createOatClient, type OatClient, type OatRequest, type OatResponse } from '@oat/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { EnhancementDto } from '@oat/services/dto/enhance';
+import type { ReactNode } from 'react';
 import { noteToastId } from './use-note-versions';
 import { useDocumentEnhancement, type DocumentWriteAdapter } from './document-enhancement';
 import { enhancementSource } from './enhance-client';
@@ -12,6 +21,9 @@ const model = vi.hoisted(() => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }),
 }));
 vi.mock('./provider', () => ({ useFeatureUi: () => ({ client: model.client }) }));
+vi.mock('@oat/workspace-ui/template-picker', () => ({
+  TemplatePicker: ({ trigger }: { trigger: ReactNode }) => trigger,
+}));
 vi.mock('sonner', () => ({ toast: model.toast }));
 afterEach(cleanup);
 beforeEach(() => vi.clearAllMocks());
@@ -57,6 +69,7 @@ function setup(
     settle?: boolean;
     edited?: boolean;
     missingHistory?: boolean;
+    templateId?: string;
     serverVersion?: number;
   } = {},
 ) {
@@ -87,7 +100,7 @@ function setup(
       return options.missingHistory
         ? json({ error: { code: 'not_found', message: 'Missing' } }, 404)
         : json({
-            versions: [run],
+            versions: [{ ...run, templateId: options.templateId ?? run.templateId }],
             snapshots: [],
             body: { version: options.serverVersion ?? version, edited: options.edited ?? false },
           });
@@ -108,6 +121,100 @@ function setup(
   );
   return { ...rendered, apply, host, handler };
 }
+
+it('explains a failed history load, keeps Enhance available, and can retry history', async () => {
+  const options = { missingHistory: true };
+  const env = setup(options);
+  const controls = () => (
+    <>
+      {env.result.current.enhance('workspace')}
+      {env.result.current.historyAction}
+    </>
+  );
+
+  await act(async () => {});
+  const view = render(controls());
+  expect(screen.getByTestId('enhance-button').textContent).toBe('Enhance');
+  const retry = screen.getByRole('button', { name: 'Couldn’t load history. Retry' });
+
+  options.missingHistory = false;
+  await act(async () => fireEvent.click(retry));
+  view.rerender(controls());
+  expect(screen.getByTestId('enhance-button').textContent).toContain('Enhanced');
+  expect(screen.getByRole('button', { name: 'History' })).toBeTruthy();
+});
+
+it('requires confirmation before Enhance can replace the note when history is unavailable', async () => {
+  const env = setup({ missingHistory: true });
+  const controls = () => (
+    <>
+      {env.result.current.enhance('workspace')}
+      {env.result.current.beforeEditor}
+    </>
+  );
+  await act(async () => {});
+  const view = render(controls());
+  const enhance = screen.getByTestId('enhance-button');
+  await act(async () => fireEvent.click(enhance));
+  view.rerender(controls());
+  expect(screen.getByRole('alertdialog', { name: 'Replace the current note?' })).toBeTruthy();
+  expect(env.handler.mock.calls.some(([req]) => req.method === 'POST')).toBe(false);
+  expect(env.apply).not.toHaveBeenCalled();
+
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })));
+  view.rerender(controls());
+  expect(env.result.current.versions.pending).toBeNull();
+  expect(env.handler.mock.calls.some(([req]) => req.method === 'POST')).toBe(false);
+
+  await act(async () => fireEvent.click(enhance));
+  view.rerender(controls());
+  await act(async () => fireEvent.click(screen.getByTestId('replace-confirm-action')));
+  expect(env.handler.mock.calls.filter(([req]) => req.method === 'POST')).toHaveLength(1);
+});
+
+it.each([false, true])(
+  'uses the recovered version’s template when starting Enhance (edited: %s)',
+  async (edited) => {
+    const options = { missingHistory: true, templateId: 'sales-discovery', edited };
+    const env = setup(options);
+    const controls = () => (
+      <>
+        {env.result.current.enhance('workspace')}
+        {env.result.current.beforeEditor}
+      </>
+    );
+    await act(async () => {});
+    const view = render(controls());
+    const enhance = screen.getByTestId('enhance-button');
+    expect(enhance.textContent).toBe('Enhance');
+
+    options.missingHistory = false;
+    await act(async () => fireEvent.click(enhance));
+    if (edited) {
+      expect(env.handler.mock.calls.some(([req]) => req.method === 'POST')).toBe(false);
+      view.rerender(controls());
+      await act(async () => fireEvent.click(screen.getByTestId('replace-confirm-action')));
+    }
+    expect(env.handler).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.objectContaining({ templateId: 'sales-discovery' }),
+      }),
+    );
+  },
+);
+
+it('does not start a guarded replacement if the initial save fails', async () => {
+  const env = setup({ missingHistory: true });
+  vi.mocked(env.host.settle).mockResolvedValueOnce(false);
+  const start = vi.fn();
+  await act(() => env.result.current.versions.guard('regenerate', start));
+  expect(start).not.toHaveBeenCalled();
+  expect(model.toast.error).toHaveBeenCalledWith(
+    'Your latest edits aren’t saved yet',
+    expect.anything(),
+  );
+});
 
 it('settles, captures the writer before POST and applies the completed body before offering Undo', async () => {
   const env = setup();

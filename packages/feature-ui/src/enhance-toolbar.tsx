@@ -11,6 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@oat/ui/components/alert-dialog';
+import { Spinner } from '@oat/ui/components/spinner';
 import { IconHistory } from '@tabler/icons-react';
 import { type ReactNode, useState } from 'react';
 import { toast } from 'sonner';
@@ -119,37 +120,61 @@ export function useEnhanceControls({
       }
     : null;
 
-  const enhanceButton = (workspaceId: string): ReactNode => (
-    <EnhanceButton
-      enhancement={enhancement}
-      workspaceId={workspaceId}
-      regenerate={Boolean(latest)}
-      currentTemplate={latest?.templateName}
-      size="sm"
-      onStart={(input) =>
-        void versions.guard('regenerate', () => {
-          toast.dismiss(versions.toastId);
-          // "Regenerate" repeats the newest version's template unless one was picked.
-          const templateId = input?.templateId ?? latest?.templateId ?? undefined;
-          void enhancement.start(templateId ? { ...input, templateId } : input);
-        })
-      }
-    />
-  );
+  const busy = enhancement.state.phase === 'starting' || enhancement.state.phase === 'streaming';
+  const showEnhance = versions.historyStatus !== 'loading' || Boolean(latest) || busy;
+  const enhanceButton = (workspaceId: string): ReactNode =>
+    showEnhance && (
+      <EnhanceButton
+        enhancement={enhancement}
+        workspaceId={workspaceId}
+        regenerate={Boolean(latest)}
+        currentTemplate={latest?.templateName}
+        size="sm"
+        onStart={(input) =>
+          void versions.guard('regenerate', (_baseVersion, fresh) => {
+            toast.dismiss(versions.toastId);
+            // "Regenerate" repeats the newest version's template unless one was picked.
+            const newest = fresh ? fresh.versions[0] : latest;
+            const templateId = input?.templateId ?? newest?.templateId ?? undefined;
+            void enhancement.start(templateId ? { ...input, templateId } : input);
+          })
+        }
+      />
+    );
 
-  const historyAction: ReactNode = hasHistory ? (
-    <Button
-      size="sm"
-      variant="ghost"
-      data-testid="history-button"
-      onClick={() =>
-        openHistory(latest ? { kind: 'version', id: latest.id } : { kind: 'original' })
-      }
-    >
-      <IconHistory data-icon="inline-start" />
-      History
-    </Button>
-  ) : null;
+  const historyAction: ReactNode =
+    versions.historyStatus === 'error' ? (
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label="Couldn’t load history. Retry"
+        onClick={versions.retry}
+      >
+        <IconHistory data-icon="inline-start" />
+        <span className="text-gray-900">Couldn’t load history</span>
+        <span className="ms-auto ps-2 text-gray-1000">Retry</span>
+      </Button>
+    ) : versions.historyStatus === 'loading' ? (
+      <div
+        role="status"
+        className="flex h-8 items-center gap-1 border border-transparent ps-2.5 pe-3 text-button-14 text-gray-900"
+      >
+        <Spinner aria-hidden />
+        Loading history…
+      </div>
+    ) : hasHistory ? (
+      <Button
+        size="sm"
+        variant="ghost"
+        data-testid="history-button"
+        onClick={() =>
+          openHistory(latest ? { kind: 'version', id: latest.id } : { kind: 'original' })
+        }
+      >
+        <IconHistory data-icon="inline-start" />
+        History
+      </Button>
+    ) : null;
 
   const dialogs: ReactNode = (
     <>

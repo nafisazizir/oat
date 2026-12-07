@@ -129,33 +129,40 @@ export function NotionExportButton({
   }
 
   const control = (
-    <div className="flex items-center gap-2" data-testid="notion-export">
+    <div className="contents" data-testid="notion-export">
       {exported?.url && (
-        <a
-          href={exported.url}
-          onClick={
-            openExternal
-              ? (event) => {
-                  event.preventDefault();
-                  if (exported.url) openExternal(exported.url);
-                }
-              : undefined
+        <Button
+          size="sm"
+          variant="ghost"
+          role="link"
+          nativeButton={false}
+          render={
+            <a
+              href={exported.url}
+              onClick={
+                openExternal
+                  ? (event) => {
+                      event.preventDefault();
+                      if (exported.url) openExternal(exported.url);
+                    }
+                  : undefined
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+            />
           }
-          target="_blank"
-          rel="noopener noreferrer"
           data-testid="notion-link"
           title={`Sent to Notion ${formatDay(exported.pushedAt)}`}
-          className="inline-flex items-center gap-0.5 rounded-sm text-label-13 text-gray-900 underline-offset-2 outline-none hover:text-gray-1000 hover:underline focus-visible:ring-3 focus-visible:ring-gray-600/50"
         >
+          <IconArrowUpRight aria-hidden data-icon="inline-start" />
           {exported.changedSince
             ? 'Notion copy is older'
             : `In Notion · ${formatDay(exported.pushedAt)}`}
-          <IconArrowUpRight aria-hidden className="size-3.5" />
-        </a>
+        </Button>
       )}
       <Button
         size="sm"
-        variant="secondary"
+        variant="ghost"
         onClick={() => void send()}
         disabled={sending}
         data-testid="notion-send"

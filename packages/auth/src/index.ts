@@ -49,7 +49,9 @@ export {
 } from './google-calendar.ts';
 export {
   changeMemberRole,
+  decodePendingInviteCursor,
   deleteWorkspace,
+  encodePendingInviteCursor,
   findInvite,
   findInviteByToken,
   findLiveWorkspace,
@@ -63,12 +65,17 @@ export {
   leaveWorkspace,
   listMembers,
   listPendingInvites,
+  listPendingInvitesPage,
+  MAX_PENDING_INVITES_PAGE_SIZE,
   NotFoundError,
+  PENDING_INVITES_PAGE_SIZE,
   removeMember,
   WORKSPACE_RESTORE_DAYS,
   type InviteDetails,
   type InviteState,
   type PendingInvite,
+  type PendingInviteCursor,
+  type PendingInvitesPage,
   type WorkspaceMember,
   type WorkspaceSummary,
 } from './members.ts';
