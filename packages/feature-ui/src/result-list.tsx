@@ -53,15 +53,18 @@ function WindowedList<T>(props: ResultListProps<T>) {
   return scroller ? <ElementList {...props} scroller={scroller} /> : <WindowList {...props} />;
 }
 
-/** Keeps the focused row mounted while it is scrolled away, so focus is never dropped. */
+/**
+ * Keeps the focused row and its neighbours mounted while scrolled away, so focus is never dropped and
+ * Tab / Shift+Tab still move to the adjacent result.
+ */
 function useFocusedRow() {
   const [focused, setFocused] = useState(-1);
   const rangeExtractor = useCallback(
     (range: Range) => {
       const indexes = defaultRangeExtractor(range);
-      return focused < 0 || indexes.includes(focused)
-        ? indexes
-        : [...indexes, focused].sort((a, b) => a - b);
+      if (focused < 0) return indexes;
+      const kept = [focused - 1, focused, focused + 1].filter((i) => i >= 0 && i < range.count);
+      return [...new Set([...indexes, ...kept])].sort((a, b) => a - b);
     },
     [focused],
   );

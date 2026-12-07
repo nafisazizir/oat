@@ -432,6 +432,14 @@ test('a windowed result list keeps Load more, announcements, Tab order and tabs 
       };
     });
   await notes.first().focus();
+  // Scrolled far from the focused row, Tab and Shift+Tab still move to its neighbours.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(rows.nth(2)).not.toHaveAttribute('aria-posinset', '3');
+  await page.keyboard.press('Tab');
+  expect((await focusedRow()).pos).toBe('2');
+  await page.keyboard.press('Shift+Tab');
+  expect((await focusedRow()).pos).toBe('1');
+
   const titles = new Set<string>();
   for (let pos = 1; pos <= 130; pos++) {
     if (pos > 1) await page.keyboard.press('Tab');
