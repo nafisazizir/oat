@@ -51,10 +51,15 @@ export type TaskItemDto = {
   };
 };
 
-/** Most items one list returns (newest meetings first); `truncated` says there were more. */
+/** Most items one page returns (newest meetings first). */
 export const TASK_LIST_LIMIT = 500;
 
-export type TaskListResponse = { items: TaskItemDto[]; truncated: boolean };
+export type TaskListResponse = {
+  items: TaskItemDto[];
+  truncated: boolean;
+  /** Pass as `cursor` with the same filters, or null when there is no next page. */
+  nextCursor: string | null;
+};
 
 /** `PATCH /api/tasks/:id`. */
 export type UpdateTaskInput = { done: boolean; baseVersion: number };
@@ -65,6 +70,7 @@ export type TaskListQuery = {
   due?: TaskDueFilter;
   today?: string;
   workspaceId?: string;
+  cursor?: string;
 };
 export type TaskAssigneesQuery = { documentId: string; q?: string };
 

@@ -1,5 +1,8 @@
 # Oat — Plan & Task Board
 
+- [x] Ninth scout finding 5: page My tasks past the 500-item cap.
+  [task](tasks/8.4-action-items.md#my-tasks-paging)
+
 - [ ] Ninth scout finding 11: load Profile once on cold Settings entry.
   [task](tasks/settings-profile-single-read.md)
 
@@ -150,12 +153,14 @@ Exit: create/edit pages and meeting notes on desktop and web; content syncs; Mar
 - [x] 3.2 JSON ↔ Markdown conversion with round-trip tests · deps: 3.1
 - [x] 3.3 Documents CRUD API + folders + sidebar tree · deps: 1.7, 3.1
   - Follow-up: [failed-save draft recovery across tabs, conflict review, and web navigation](tasks/3.3-documents.md#follow-up-failed-save-drafts).
+  - Follow-up: [coalesce local draft writes while typing](tasks/3.3-documents.md#follow-up-coalesced-draft-writes).
   - Follow-up: [page large web folders](tasks/folder-pagination.md).
 - [x] 3.4 Meeting note view: editor + collapsible transcript panel + meeting header (time, attendees) · deps: 2.5, 3.3
 - [x] 3.5 (incl. from 2.6 review: lost-ack false-conflict fix via sent-content hash; subtree backfill when a client first sees a document it gained access to; from 1.5 re-review: statement/idle timeouts vs xmin stalls, deletes on access loss) Desktop sync per D-19: outbox push w/ version acks, cursor pull, 409 → conflicted copy / full resync, SSE invalidation channel + poll backstop, offline property tests · deps: 2.6, 3.3
 - [x] 3.6 Full-text search: Postgres FTS (web/API) + desktop-local SQLite FTS5 (trigram) over notes and segments · deps: 3.3
   - Follow-up: [explain overlong search queries](tasks/3.6-search.md#follow-up-query-length-validation).
   - Follow-up: [keep Load more from skipping hits after a trash](tasks/3.6-search.md#follow-up-stable-load-more-pages).
+  - Follow-up: [Load more reaches matches past the first 1,000](tasks/3.6-search.md#follow-up-load-more-past-1000-notes).
 - [x] 3.7 Audio playback in meeting view: player (mic/system/mixed), click segment → seek, highlight segment while playing; "audio on another device" state · deps: 2.8, 3.4
 - [x] 3.8 Storage settings: retention policy (forever / N days / max GB), per-meeting delete, disk usage, show in Finder · deps: 2.8
 

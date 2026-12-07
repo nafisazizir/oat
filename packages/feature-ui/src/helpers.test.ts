@@ -31,7 +31,6 @@ describe('highlightParts', () => {
 
 describe('cursors', () => {
   const cursor = {
-    served: 40,
     asOf: 1_796_600_000_000,
     rank: 0.1234567890123456,
     updatedAt: '2026-12-07T09:37:00.123456Z',
@@ -46,18 +45,15 @@ describe('cursors', () => {
     }
   });
 
-  it('rejects junk, legacy offsets and cursors past the cap', () => {
+  it('rejects junk and legacy offsets', () => {
     const raw = (value: unknown) => btoa(JSON.stringify(value));
     expect(decodeSearchCursor('o40')).toBeNull();
     expect(decodeSearchCursor('%%%')).toBeNull();
     expect(decodeSearchCursor(raw('x'))).toBeNull();
-    expect(decodeSearchCursor(encodeSearchCursor({ ...cursor, served: 5000 }))).toBeNull();
     expect(
       decodeSearchCursor(encodeSearchCursor({ ...cursor, updatedAt: 'yesterday' })),
     ).toBeNull();
-    expect(
-      decodeSearchCursor(raw({ n: 20, t: 1, r: 'x', u: cursor.updatedAt, i: 'a' })),
-    ).toBeNull();
+    expect(decodeSearchCursor(raw({ t: 1, r: 'x', u: cursor.updatedAt, i: 'a' }))).toBeNull();
   });
 });
 

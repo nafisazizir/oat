@@ -66,10 +66,13 @@ test.beforeEach(async ({ page, baseURL }) => {
   await expect(page).toHaveURL(/\/home$/);
 });
 
-test('command palette separators do not break listbox accessibility', async ({ page }) => {
+test('command palette exposes a named combobox and accessible listbox', async ({ page }) => {
   await page.keyboard.press('Control+k');
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('dialog', { name: 'Command palette' });
   await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByRole('combobox', { name: 'Search notes, transcripts and commands', exact: true }),
+  ).toBeVisible();
   await expect(dialog.locator('[cmdk-separator]')).toHaveAttribute('aria-hidden', 'true');
   const { violations } = await new AxeBuilder({ page })
     .include('[role=dialog]')
@@ -204,6 +207,10 @@ test('⌘K finds notes and transcript lines; Enter opens the hit; /search has ta
   await expect(notes.first()).toContainText('less & ships');
   await expect(notes.first().locator('b')).toHaveCount(0);
   // The best hit is selected: Enter opens it.
+  await expect(notes.first()).toHaveAttribute('data-selected', 'true');
+  await page.keyboard.press('ArrowDown');
+  await expect(notes.nth(1)).toHaveAttribute('data-selected', 'true');
+  await page.keyboard.press('ArrowUp');
   await expect(notes.first()).toHaveAttribute('data-selected', 'true');
   await evidence(page, 'palette-results');
   await verifyFeatureSurface(page, 'search-dialog');

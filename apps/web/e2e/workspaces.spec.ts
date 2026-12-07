@@ -254,7 +254,20 @@ test('wrong account, revoked invite, leave and delete', async ({ browser }) => {
   // Switching account signs out (a POST from the no-referrer page) and returns to the invite.
   const stranger = await newUser(browser, 'stranger');
   await stranger.page.goto(link);
-  await stranger.page.getByRole('button', { name: 'Sign in with a different account' }).click();
+  const switchAccount = stranger.page.getByRole('button', {
+    name: 'Sign in with a different account',
+  });
+  // A failed sign-out keeps the invite open and says so, instead of bouncing back as the same account.
+  await stranger.page.route('**/api/auth/sign-out', (route) => route.fulfill({ status: 503 }));
+  await switchAccount.click();
+  await expect(stranger.page.getByTestId('invite-card').getByRole('alert')).toHaveText(
+    'Couldn’t sign out. Try again.',
+  );
+  await expect(stranger.page).toHaveURL(link);
+  await expect(stranger.page.getByTestId('invite-wrong-account')).toContainText(target);
+  await expect(switchAccount).toBeEnabled();
+  await stranger.page.unroute('**/api/auth/sign-out');
+  await switchAccount.click();
   await stranger.page.waitForURL(/\/sign-in\?next=%2Finvite%2F/);
   await expect(stranger.page.getByLabel('Work email')).toBeVisible();
   await stranger.context.close();

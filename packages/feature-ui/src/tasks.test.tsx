@@ -58,9 +58,13 @@ function setup(
 }
 
 describe('TasksView', () => {
-  it('renders grouped tasks, owner and due badges, truncation and block links through the host Link', async () => {
+  it('renders grouped tasks, owner and due badges, paging and block links through the host Link', async () => {
     const env = setup(async () =>
-      json({ items: [item(), item('t2'), item('t3', 'd2')], truncated: true }),
+      json({
+        items: [item(), item('t2'), item('t3', 'd2')],
+        truncated: true,
+        nextCursor: 'page-2',
+      }),
     );
     const Link: LinkComponent = (props) => <a {...props} data-host-link />;
     env.value.Link = Link;
@@ -75,13 +79,94 @@ describe('TasksView', () => {
     const link = screen.getByRole('link', { name: 'Do t1' });
     expect(link.getAttribute('href')).toBe('/d/d1?block=block-t1');
     expect(link.hasAttribute('data-host-link')).toBe(true);
-    expect(screen.getByTestId('tasks-truncated')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Load more tasks' })).toBeTruthy();
     expect(env.transport).toHaveBeenCalledWith(
       expect.objectContaining({
         path: '/api/tasks',
         query: expect.objectContaining({ ...filters, workspaceId: 'w', today: localDay() }),
       }),
     );
+  });
+
+  it('retries the same cursor and appends rows to the existing group without losing a tick', async () => {
+    let continuationRequests = 0;
+    const env = setup(async (request) => {
+      if (request.method === 'PATCH') return json({ id: 't1', done: true, documentVersion: 4 });
+      if (request.query?.cursor === 'page-2') {
+        if (++continuationRequests === 1) return json({}, 500);
+        return json({ items: [item(), item('t2')], truncated: false, nextCursor: null });
+      }
+      return json({ items: [item()], truncated: true, nextCursor: 'page-2' });
+    });
+    render(<TasksView value={filters} onChange={vi.fn()} />, env);
+    const checkbox = await screen.findByRole('checkbox');
+    await userEvent.click(checkbox);
+    await waitFor(() => expect(checkbox.hasAttribute('data-disabled')).toBe(false));
+    const loadMore = screen.getByRole('button', { name: 'Load more tasks' });
+    await userEvent.click(loadMore);
+    await screen.findByText('Couldn’t load more tasks. Try again.');
+    expect(screen.getAllByTestId('task-row')).toHaveLength(1);
+    await userEvent.click(loadMore);
+    await screen.findByText('Do t2');
+    expect(continuationRequests).toBe(2);
+    expect(checkbox.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getAllByTestId('task-row')).toHaveLength(2);
+    expect(screen.getAllByTestId('task-group')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Load more tasks' })).toBeNull();
+  });
+
+  it('can load more Open tasks after dismissing the only visible task', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const env = setup(async (request) => {
+        if (request.method === 'PATCH') return json({ id: 't1', done: true, documentVersion: 4 });
+        if (request.query?.cursor === 'page-2') {
+          return json({ items: [item('t2')], truncated: false, nextCursor: null });
+        }
+        return json({ items: [item()], truncated: true, nextCursor: 'page-2' });
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<TasksView value={filters} onChange={vi.fn()} />, env);
+      await user.click(await screen.findByRole('checkbox'));
+      await screen.findByRole('button', { name: /Undo/i });
+      await act(async () => {
+        vi.advanceTimersByTime(COMPLETED_TASK_UNDO_MS);
+      });
+      expect(screen.queryByTestId('task-row')).toBeNull();
+      expect(screen.queryByTestId('tasks-empty')).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Load more tasks' }));
+      expect(await screen.findByText('Do t2')).toBeTruthy();
+      expect(screen.queryByText('Do t1')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('aborts a pending continuation and starts over when the filter changes', async () => {
+    let finish!: (response: OatResponse) => void;
+    const env = setup(async (request) => {
+      if (request.query?.cursor) return new Promise((resolve) => (finish = resolve));
+      if (request.query?.view === 'created')
+        return json({ items: [item('created')], truncated: false, nextCursor: null });
+      return json({ items: [item()], truncated: true, nextCursor: 'page-2' });
+    });
+    const onChange = vi.fn();
+    const { rerender } = render(<TasksView value={filters} onChange={onChange} />, env);
+    await userEvent.click(await screen.findByRole('button', { name: 'Load more tasks' }));
+    const request = env.transport.mock.calls.at(-1)?.[0];
+    expect(request?.query?.cursor).toBe('page-2');
+    expect((screen.getByRole('button', { name: 'Loading…' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+
+    rerender(<TasksView value={{ ...filters, view: 'created' }} onChange={onChange} />);
+    await screen.findByText('Do created');
+    expect(request?.signal?.aborted).toBe(true);
+    expect(env.transport.mock.calls.at(-1)?.[0].query?.cursor).toBeUndefined();
+    await act(async () =>
+      finish(json({ items: [item('old')], truncated: false, nextCursor: null })),
+    );
+    expect(screen.queryByText('Do old')).toBeNull();
   });
 
   it('reports controlled filter changes and refetches only when the host updates value', async () => {
