@@ -631,3 +631,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   still checked by the server.
 - 2026-12-07 · [Name Trash Restore buttons](tasks/trash-restore-names.md)
   · Local Chromium verified note-specific accessible names and keyboard focus moving to the next or previous Restore button, then Close when the last row is restored.
+- 2026-12-07 · [Dismiss the mobile sidebar after navigation](tasks/mobile-sidebar-navigation.md)
+  · Tapping a note in the drawer now reveals it once navigation commits. Verified in light and dark
+  touch Chromium; the desktop web comparison is pixel-identical.

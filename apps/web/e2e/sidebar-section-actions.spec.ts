@@ -1,5 +1,7 @@
 import { devices } from '@playwright/test';
 
+import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
+import { apiCreateDocument } from './docs-helpers';
 import { expect, test } from './fixtures';
 
 const { defaultBrowserType: _browser, ...phone } = devices['Pixel 7'];
@@ -34,6 +36,39 @@ test.describe('touch sidebar', () => {
     }
     await newChat.tap();
     await expect(page).toHaveURL(/\/assistant$/);
+    await expect(sidebar).toBeHidden();
+  });
+
+  test('selecting a note dismisses the drawer and exposes the note', async ({
+    browser,
+    baseURL,
+    page,
+  }) => {
+    const seedPage = await browser.newPage({
+      baseURL,
+      storageState: SIGNED_OUT,
+      viewport: { width: 1280, height: 800 },
+      isMobile: false,
+    });
+    await seedPage.goto('/sign-in');
+    await signInWithMagicLink(seedPage, uniqueAddress('sidebar-note'), baseURL!);
+    const note = await apiCreateDocument(seedPage, { title: 'Project review notes' });
+    await page.context().clearCookies();
+    await page.context().addCookies(await seedPage.context().cookies());
+    await seedPage.close();
+
+    await page.goto('/home');
+    await page.getByTestId('sidebar-trigger').tap();
+    const sidebar = page.getByRole('dialog', { name: 'Sidebar' });
+    await expect(sidebar).toBeVisible();
+
+    await sidebar.getByRole('link', { name: note.title, exact: true }).tap();
+
+    await expect(page).toHaveURL(`/d/${note.id}`);
+    const title = page.getByTestId('document-title');
+    await expect(title).toHaveValue(note.title);
+    await expect(sidebar).toBeHidden();
+    await title.tap({ trial: true });
   });
 });
 
