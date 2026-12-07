@@ -1,5 +1,8 @@
 # Oat — Plan & Task Board
 
+- [ ] Twelfth scout finding 5: keep an approved Assistant suggestion closed after a failed refresh.
+  [task](tasks/assistant-proposal-refresh.md)
+
 - [ ] Tenth scout finding 4: load folder matches only when searching the command palette.
   [task](tasks/palette-folder-search.md)
 

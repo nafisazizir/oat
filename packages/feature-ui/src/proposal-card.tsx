@@ -36,22 +36,30 @@ export function ProposalCard({
   const integration = useAssistantIntegration();
   const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // Rejecting changes nothing in the note, so it shows at once; a failure puts the buttons back.
-  const [optimistic, setOptimistic] = useState<ChatProposal['status'] | null>(null);
+  const [decisionStatus, setDecisionStatus] = useState<ChatProposal['status'] | null>(null);
+  const [refreshStatus, setRefreshStatus] = useState<'idle' | 'error' | 'loading'>('idle');
   const title = session.sources.documents[proposal.documentId]?.title;
-  const status = optimistic ?? proposal.status;
+  const status = proposal.status === 'pending' ? (decisionStatus ?? 'pending') : proposal.status;
+
+  async function retryRefresh() {
+    setRefreshStatus('loading');
+    setRefreshStatus((await session.refresh(messageId)) ? 'idle' : 'error');
+  }
 
   async function decide(decision: 'approve' | 'reject') {
     const threadId = session.threadId();
     if (!threadId || busy) return;
     setBusy(decision);
     setNotice(null);
-    if (decision === 'reject') setOptimistic('rejected');
+    if (decision === 'reject') setDecisionStatus('rejected');
     let application: ProposalApplication | null = null;
+    let decided = false;
     try {
       if (decision === 'approve')
         application = (await integration.prepareProposal?.(proposal)) ?? null;
       const result = await client.chat.decideProposal(threadId, proposal.id, { decision });
+      decided = true;
+      setDecisionStatus(result.proposal.status);
       if (decision === 'approve') {
         if (application && result.document) {
           await application.applied(result);
@@ -68,7 +76,7 @@ export function ProposalCard({
       }
     } catch (error) {
       if (decision === 'reject') {
-        setOptimistic(null);
+        setDecisionStatus(null);
         if (!isApiError(error, 'proposal_closed')) {
           notify.error('Couldn’t reject the change', {
             description: isApiError(error) ? error.message : 'Something went wrong. Try again.',
@@ -83,8 +91,7 @@ export function ProposalCard({
       }
     } finally {
       application?.release();
-      await session.refresh(messageId);
-      setOptimistic(null);
+      if (!(await session.refresh(messageId)) && decided) setRefreshStatus('error');
       setBusy(null);
     }
   }
@@ -169,6 +176,24 @@ export function ProposalCard({
             </AlertAction>
           )}
         </Alert>
+      )}
+
+      {refreshStatus !== 'idle' && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p role="status" className="text-copy-13 text-gray-900">
+            {refreshStatus === 'error'
+              ? 'Couldn’t refresh this suggestion.'
+              : 'Refreshing suggestion…'}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={refreshStatus === 'loading'}
+            onClick={() => void retryRefresh()}
+          >
+            Retry refresh
+          </Button>
+        </div>
       )}
 
       {notice && (

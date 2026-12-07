@@ -572,3 +572,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Use enhanced version after a concurrent edit](tasks/4.4-enhance.md#follow-up-use-enhanced-version-after-a-concurrent-edit)
   · The action restores the run's output on the note's current version instead of autosaving on a stale one, so
   it no longer fails with 409 and the note it replaces is kept in Note history.
+- 2026-12-07 · [Assistant proposal refresh](tasks/assistant-proposal-refresh.md) · An applied edit stays
+  closed after a failed message read; retry refreshes the saved message without resending approval.
+  Verified the regression in the feature UI suite and Chromium.
