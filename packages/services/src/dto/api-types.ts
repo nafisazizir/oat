@@ -79,6 +79,7 @@ export type SidebarShellPage = {
 };
 export type FolderContentsPage = { nodes: SidebarNode[]; nextCursor: string | null };
 export type FolderContents = FolderContentsPage & { folder: FolderSummary };
+export const MAX_FOLDER_CHILDREN_PAGES = 10;
 export const SIDEBAR_ID_BATCH_SIZE = 24;
 export type SidebarPageQuery = {
   workspaceId: string;

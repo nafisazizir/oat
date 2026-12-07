@@ -227,6 +227,7 @@ Exit: create/edit pages and meeting notes on desktop and web; content syncs; Mar
   - Follow-up: [failed-save draft recovery across tabs, conflict review, and web navigation](tasks/3.3-documents.md#follow-up-failed-save-drafts).
   - Follow-up: [coalesce local draft writes while typing](tasks/3.3-documents.md#follow-up-coalesced-draft-writes).
   - Follow-up: [page large web folders](tasks/folder-pagination.md).
+  - Follow-up: [batch refreshes of already-loaded web folder pages](tasks/folder-rename-replay.md) (scout batch 15, finding 3).
 - [x] 3.4 Meeting note view: editor + collapsible transcript panel + meeting header (time, attendees) · deps: 2.5, 3.3
 - [x] 3.5 (incl. from 2.6 review: lost-ack false-conflict fix via sent-content hash; subtree backfill when a client first sees a document it gained access to; from 1.5 re-review: statement/idle timeouts vs xmin stalls, deletes on access loss) Desktop sync per D-19: outbox push w/ version acks, cursor pull, 409 → conflicted copy / full resync, SSE invalidation channel + poll backstop, offline property tests · deps: 2.6, 3.3
 - [x] 3.6 Full-text search: Postgres FTS (web/API) + desktop-local SQLite FTS5 (trigram) over notes and segments · deps: 3.3

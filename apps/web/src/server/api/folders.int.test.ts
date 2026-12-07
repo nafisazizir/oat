@@ -199,13 +199,22 @@ describe('folders', () => {
         createdAt,
       },
     ]);
-    const read = (as: TestUser | null, id: string, cursor: string | null = null) =>
-      call<FolderContentsPage>(
+    const read = (
+      as: TestUser | null,
+      id: string,
+      cursor: string | null = null,
+      pages?: string,
+    ) => {
+      const query = new URLSearchParams();
+      if (cursor !== null) query.set('cursor', cursor);
+      if (pages !== undefined) query.set('pages', pages);
+      return call<FolderContentsPage>(
         h.api.folderChildren.GET,
         'GET',
-        `/api/folders/${id}/children${cursor === null ? '' : `?cursor=${encodeURIComponent(cursor)}`}`,
+        `/api/folders/${id}/children?${query}`,
         { as, params: { id } },
       );
+    };
     const first = await read(member, parent.id);
     expect(first.status).toBe(200);
     expect(first.body.nodes.map(({ id }) => id)).toEqual(folders.slice(0, 24));
@@ -218,6 +227,23 @@ describe('folders', () => {
     const last = await read(member, parent.id, second.body.nextCursor);
     expect(last.body.nodes.map(({ id }) => id)).toEqual([...notes.slice(23), 'page-note-own']);
     expect(last.body.nextCursor).toBeNull();
+
+    const batched = await read(member, parent.id, first.body.nextCursor, '2');
+    expect(batched.status).toBe(200);
+    expect(batched.body.nodes).toEqual([...second.body.nodes, ...last.body.nodes]);
+    expect(batched.body.nextCursor).toBeNull();
+    const prefix = await read(member, parent.id, null, '2');
+    expect(prefix.body.nodes.map(({ id }) => id)).toEqual([
+      ...folders.filter((_, i) => i !== 23),
+      ...notes.slice(0, 24),
+    ]);
+    expect(
+      (await read(member, parent.id, prefix.body.nextCursor)).body.nodes.map(({ id }) => id),
+    ).toEqual([...notes.slice(24), 'page-note-own']);
+    for (const invalid of ['0', '1.5', '11', 'no']) {
+      expect((await read(member, parent.id, null, invalid)).status).toBe(400);
+    }
+    expect((await read(member, secret.id, first.body.nextCursor, '2')).status).toBe(404);
 
     expect((await read(member, folders[0]!)).body.nodes.map(({ id }) => id)).toEqual([
       'page-note-grandchild',

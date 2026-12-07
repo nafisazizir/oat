@@ -531,6 +531,62 @@ test('pages folder contents, keeps nested folders and hides private folders from
   }
 });
 
+test('refreshes loaded folder pages in one request after renaming the folder', async ({ page }) => {
+  // Isolate the rename's own route refresh from the independent live-sync refresh.
+  await page.addInitScript(() =>
+    Object.defineProperty(window, 'EventSource', { value: undefined }),
+  );
+  const folder = await apiCreateFolder(page, { name: 'Planning archive' });
+  const db = createDb(readFileSync(databaseUrlFile(new URL(page.url()).port), 'utf8'));
+  try {
+    await db.insert(document).values(
+      Array.from({ length: 121 }, (_, i) => ({
+        workspaceId: folder.workspaceId,
+        ownerId: folder.ownerId,
+        folderId: folder.id,
+        kind: 'page' as const,
+        title: `Archive note ${i + 1}`,
+        createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)),
+      })),
+    );
+  } finally {
+    await db.$client.end();
+  }
+
+  const childRequests: URL[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === `/api/folders/${folder.id}/children`) childRequests.push(url);
+  });
+  await page.goto(`/d/${folder.id}`);
+  const main = page.getByRole('main');
+  const rows = main.getByTestId('folder-contents').getByRole('listitem');
+  const more = main.getByRole('button', { name: 'Load more' });
+  await expect(rows).toHaveCount(24);
+  for (let count = 48; count <= 120; count += 24) {
+    await more.click();
+    await expect(rows).toHaveCount(count);
+  }
+  expect(childRequests).toHaveLength(4);
+  childRequests.length = 0;
+
+  await rowAction(page, folder.name, 'Rename');
+  const input = page.getByRole('textbox', { name: `Rename ${folder.name}` });
+  await input.fill('Renamed archive');
+  await input.press('Enter');
+  await expect(main.getByRole('heading', { name: 'Renamed archive' })).toBeVisible();
+  await expect(more).toBeEnabled();
+  await expect(rows).toHaveCount(120);
+  await expect(rows.last()).toContainText('Archive note 120');
+  expect(childRequests).toHaveLength(1);
+  expect(childRequests[0]!.searchParams.get('pages')).toBe('4');
+
+  await more.click();
+  await expect(rows).toHaveCount(121);
+  await expect(rows.last()).toContainText('Archive note 121');
+  await expect(more).toHaveCount(0);
+});
+
 test('creates a page, writes with the slash menu, and it persists across a reload', async ({
   page,
 }) => {
