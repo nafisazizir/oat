@@ -14,6 +14,7 @@ import {
 import type { JSONContent } from '@oat/editor';
 import { syncActionItems } from '@oat/indexing';
 import { asc, eq } from 'drizzle-orm';
+import { z } from 'zod';
 
 import {
   TASK_LIST_LIMIT,
@@ -26,7 +27,7 @@ import {
 } from './dto/tasks.ts';
 
 import type { Actor } from './actor.ts';
-import { ApiError, notFound } from './errors.ts';
+import { ApiError, badRequest, notFound } from './errors.ts';
 import { updateDocument } from './documents.ts';
 import { requireMember } from './folders.ts';
 
@@ -45,7 +46,29 @@ export type ListTasksInput = {
   due: ActionItemDueFilter;
   /** The user's local day (`YYYY-MM-DD`) for the due filters and "overdue". */
   today: string;
+  cursor?: string;
 };
+
+const CursorId = z
+  .string()
+  .min(1)
+  .max(100)
+  .refine((value) => !value.includes('\0'));
+const TaskCursor = z.tuple([
+  z.iso.datetime({ precision: 6 }).refine((value) => !value.startsWith('0000')),
+  CursorId,
+  z.number().int().min(0).max(2_147_483_647),
+  CursorId,
+]);
+
+function decodeCursor(cursor: string): z.infer<typeof TaskCursor> {
+  try {
+    if (cursor.length <= 1024) return TaskCursor.parse(JSON.parse(cursor));
+  } catch {
+    // Malformed cursor.
+  }
+  throw badRequest('Invalid task cursor.');
+}
 
 async function emailOf(db: Db, userId: string): Promise<string | null> {
   const [row] = await db.select({ email: user.email }).from(user).where(eq(user.id, userId));
@@ -58,6 +81,7 @@ export async function listTasks(
   input: ListTasksInput,
 ): Promise<TaskListResponse> {
   if (input.workspaceId) requireMember(actor, input.workspaceId);
+  const after = input.cursor === undefined ? undefined : decodeCursor(input.cursor);
   const workspaceIds = input.workspaceId ? [input.workspaceId] : [...actor.ctx.memberships.keys()];
   const email = await emailOf(db, actor.userId);
   const rows = await listActionItems(db, {
@@ -69,13 +93,14 @@ export async function listTasks(
     status: input.status,
     due: input.due,
     today: input.today,
+    ...(after ? { after } : {}),
   });
   const mine = (ownerUserId: string | null, ownerEmail: string | null) =>
     ownerUserId === actor.userId ||
     (!ownerUserId && !!email && ownerEmail?.toLowerCase() === email.toLowerCase());
   const truncated = rows.length > TASK_LIST_LIMIT;
-  const items: TaskItemDto[] = rows
-    .slice(0, TASK_LIST_LIMIT)
+  const page = rows.slice(0, TASK_LIST_LIMIT);
+  const items: TaskItemDto[] = page
     .filter((row) => canReadDocument(actor.ctx, row.document))
     .map((row) => ({
       id: row.id,
@@ -101,7 +126,12 @@ export async function listTasks(
         canEdit: canEditDocument(actor.ctx, row.document),
       },
     }));
-  return { items, truncated };
+  const last = page.at(-1);
+  const nextCursor =
+    truncated && last
+      ? JSON.stringify([last.cursorTime, last.document.id, last.ordinal, last.id])
+      : null;
+  return { items, truncated, nextCursor };
 }
 
 /** Sets `checked` on the task item with `blockId`; `undefined` when the document has no such item. */

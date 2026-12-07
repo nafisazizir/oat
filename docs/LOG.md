@@ -547,16 +547,24 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   The 500-message fixture dropped from 814,448 to 81,842 decoded bytes on open.
 - 2026-12-05 · [Copy the full transcript](tasks/full-transcript-copy.md) · Chromium copied all
   5,001 initial-window and 5,002 centered-window segments without changing the reader window.
+- 2026-12-06 · [Coalesced draft writes](tasks/3.3-documents.md#follow-up-coalesced-draft-writes) ·
+  Note edits no longer write a full draft per keystroke. Editor tests cover the checkpoint cadence
+  and restoring newer edits across page hide, visibility change, and unmount after a failed save.
 - 2026-12-06 · [Shift+Tab dismissal](tasks/3.1-editor.md#follow-up-shifttab-dismissal) · Keyboard-only
   Chromium tests reproduced block and mention insertion; the shared popup now dismisses without
   accepting the option or changing the note.
 - 2026-12-06 · [Settings Profile single read](tasks/settings-profile-single-read.md) · Ready for
   review: cold production Chromium loads completed one Profile GET instead of two on all six
   trials; save, vocabulary validation and Try again still worked.
+- 2026-12-06 · [Page My tasks](tasks/8.4-action-items.md#my-tasks-paging) · Keep the 500-task page
+  size and use a cursor to reach later tasks without changing filters.
 - 2026-12-07 · [Stable search pages](tasks/3.6-search.md#follow-up-stable-load-more-pages) · Load more
   continues after the previous page's last hit instead of an offset, so trashing a result on screen
   no longer skips the next matching note or transcript line.
+- 2026-12-07 · [Search past 1,000 notes](tasks/3.6-search.md#follow-up-load-more-past-1000-notes) · Load more
+  no longer stops at 1,020 notes with that shown as the full count; the 1,000-row cap left over from
+  offset paging is gone.
 - 2026-12-07 · [Retry enhancement history](tasks/4.5-regenerate-versions.md#follow-up-enhancement-history-load-failure) ·
   A failed history load offers a retry; Enhance asks before replacing the note if history still
-  can't be checked. Local Chromium recovered
-  Enhanced and History by retrying after an isolated HTTP 503; native macOS/Electron was not tested.
+  can't be checked. Local Chromium recovered Enhanced and History by retrying after an isolated
+  HTTP 503; native macOS/Electron was not tested.

@@ -32,6 +32,8 @@ export type SaveDocument = (
 export const SAVE_DEBOUNCE_MS = 400;
 /** …but never longer than this after the first unsaved change (task 3.3: autosave ≤ 1 s). */
 export const SAVE_MAX_WAIT_MS = 1000;
+/** Checkpoint during continuous typing without serializing the whole draft on each edit. */
+const DRAFT_CHECKPOINT_MS = 250;
 /** Retry delay after a network or server error. */
 const RETRY_MS = 4000;
 /** Consecutive 409s we re-send on top of the server copy before giving up (see `canRebase`). */
@@ -147,6 +149,7 @@ export function useAutosave({
   const rebases = useRef(0);
   const firstDirtyAt = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const stopped = useRef(false);
   const unmounted = useRef(false);
   const callbacks = useRef({ onSaved, onResolved, onExternalChange, onRestore });
@@ -165,6 +168,8 @@ export function useAutosave({
   }, []);
 
   const persist = useCallback(() => {
+    clearTimeout(draftTimer.current);
+    draftTimer.current = undefined;
     try {
       const storage = window.localStorage;
       const patch = ownPatch.current;
@@ -186,6 +191,10 @@ export function useAutosave({
       // Storage can be disabled or full; keep the draft in the editor and still warn on exit.
     }
   }, [draftPrefix]);
+
+  const flushDraft = useCallback(() => {
+    if (draftTimer.current !== undefined) persist();
+  }, [persist]);
 
   const retireRecoveredDrafts = useCallback((keep: Patch = {}) => {
     try {
@@ -267,6 +276,7 @@ export function useAutosave({
   const flush = useCallback(
     async (options: { keepalive?: boolean } = {}) => {
       clearTimeout(timer.current);
+      flushDraft();
       if (inFlight.current || stopped.current || !pending.current) return;
       const patch = pending.current;
       pending.current = null;
@@ -342,6 +352,7 @@ export function useAutosave({
             sendNext = true;
           } else if (isApiError(err, 'stale_version')) {
             const unsaved = keepUnsaved(pending, { ...patch, ...recovery.current.conflict });
+            flushDraft();
             stopped.current = true;
             setConflict({ local: { ...sentBase, ...unsaved }, remote: server ?? null });
             setError(null);
@@ -370,6 +381,7 @@ export function useAutosave({
       id,
       client,
       save,
+      flushDraft,
       persist,
       adoptServer,
       finishRecovery,
@@ -400,7 +412,7 @@ export function useAutosave({
       pending.current = { ...pending.current, ...patch };
       ownPatch.current = { ...ownPatch.current, ...patch };
       editedAt.current = Date.now();
-      persist();
+      draftTimer.current ??= setTimeout(persist, DRAFT_CHECKPOINT_MS);
       setState('pending');
       if (!inFlight.current) schedule();
     },
@@ -454,6 +466,7 @@ export function useAutosave({
     const listener = (event: Event) => {
       const detail = (event as CustomEvent<DocumentChangedDetail>).detail;
       if (stopped.current || detail.id !== id || detail.version <= versionRef.current) return;
+      flushDraft();
       versionRef.current = detail.version;
       base.current = { ...base.current, title: detail.title };
       if (pending.current?.title === undefined && inFlight.current?.patch.title === undefined) {
@@ -462,28 +475,31 @@ export function useAutosave({
     };
     window.addEventListener(DOCUMENT_CHANGED_EVENT, listener);
     return () => window.removeEventListener(DOCUMENT_CHANGED_EVENT, listener);
-  }, [id]);
+  }, [id, flushDraft]);
 
   // Leaving: warn while something is unsaved; flush when the tab is hidden or the editor unmounts.
   useEffect(() => {
     unmounted.current = false;
     const beforeUnload = (event: BeforeUnloadEvent) => {
+      flushDraft();
       if (pending.current || inFlight.current) event.preventDefault();
     };
     const hidden = () => {
       if (document.visibilityState === 'hidden') void flush({ keepalive: true });
     };
     window.addEventListener('beforeunload', beforeUnload);
+    window.addEventListener('pagehide', flushDraft);
     document.addEventListener('visibilitychange', hidden);
     return () => {
       window.removeEventListener('beforeunload', beforeUnload);
+      window.removeEventListener('pagehide', flushDraft);
       document.removeEventListener('visibilitychange', hidden);
       // One last best-effort save; no timed retries once the editor is gone.
       void flush({ keepalive: true });
       unmounted.current = true;
       clearTimeout(timer.current);
     };
-  }, [flush]);
+  }, [flush, flushDraft]);
 
   const retry = useCallback(() => void flush(), [flush]);
 
@@ -492,6 +508,7 @@ export function useAutosave({
    * enhancing). `false` if edits are still unsaved after a few attempts or saving stopped (conflict).
    */
   const settle = useCallback(async (): Promise<boolean> => {
+    flushDraft();
     for (let attempt = 0; attempt < 10; attempt++) {
       if (stopped.current) return false;
       if (!pending.current && !inFlight.current) return true;
@@ -503,7 +520,7 @@ export function useAutosave({
       }
     }
     return false;
-  }, [flush]);
+  }, [flush, flushDraft]);
 
   useEffect(() => {
     if (registerNavigationGuard) {

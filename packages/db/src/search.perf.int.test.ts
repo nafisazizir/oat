@@ -159,6 +159,11 @@ it.skipIf(!RUN)(
     const rare = VOCAB[1234]!;
     const scope = { userId: me };
     const afterPage2 = (await searchDocuments(db, scope, 'meeting', { limit: 40 })).next!;
+    let after1000 = afterPage2;
+    for (let served = 40; served < 1000; served += 40) {
+      after1000 = (await searchDocuments(db, scope, 'meeting', { limit: 40, after: after1000 }))
+        .next!;
+    }
     const cases: Array<[string, () => Promise<{ items: unknown[] }>]> = [
       ['docs: common word "budget"', () => searchDocuments(db, scope, 'budget', { limit: 20 })],
       [
@@ -172,6 +177,10 @@ it.skipIf(!RUN)(
       [
         'docs: page 3 of "meeting"',
         () => searchDocuments(db, scope, 'meeting', { limit: 20, after: afterPage2 }),
+      ],
+      [
+        'docs: page after 1,000 hits of "meeting"',
+        () => searchDocuments(db, scope, 'meeting', { limit: 20, after: after1000 }),
       ],
       ['segments: common word', () => searchSegments(db, scope, 'roadmap', { limit: 20 })],
       ['segments: 2-char prefix "lo"', () => searchSegments(db, scope, 'lo', { limit: 20 })],

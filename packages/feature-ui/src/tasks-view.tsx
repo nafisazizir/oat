@@ -33,7 +33,6 @@ import { featureListClass, featureRowClass } from './list-styles';
 import {
   groupByDocument,
   TASK_DUE_FILTERS,
-  TASK_LIST_LIMIT,
   TASK_STATUSES,
   TASK_VIEW_LABELS,
   TASK_VIEWS,
@@ -227,7 +226,7 @@ export function TasksView({
     }
   }
 
-  const items = (state.data?.items ?? []).filter((item) => !current.dismissed.has(item.id));
+  const items = (state.items ?? []).filter((item) => !current.dismissed.has(item.id));
   const groups = groupByDocument(items);
 
   // The view switcher is a real tab list: the task list below is its panel.
@@ -259,7 +258,7 @@ export function TasksView({
         )}
         {state.status === 'loading' && !state.data ? (
           <TasksSkeleton />
-        ) : groups.length === 0 ? (
+        ) : groups.length === 0 && !state.nextCursor ? (
           state.status !== 'error' && (
             <EmptyState
               data-testid="tasks-empty"
@@ -325,11 +324,21 @@ export function TasksView({
                 </ul>
               </section>
             ))}
-            {state.data?.truncated && (
-              <p className="text-copy-13 text-gray-900" role="status" data-testid="tasks-truncated">
-                Showing the first {TASK_LIST_LIMIT} tasks, newest meetings first. Narrow the filters
-                to see the rest.
-              </p>
+            {state.nextCursor && (
+              <div className="flex flex-col items-center gap-2">
+                {state.more === 'error' && (
+                  <p role="alert" className="text-copy-13 text-gray-900">
+                    Couldn’t load more tasks. Try again.
+                  </p>
+                )}
+                <Button
+                  variant="outline"
+                  disabled={state.status !== 'done' || state.more === 'loading'}
+                  onClick={state.loadMore}
+                >
+                  {state.more === 'loading' ? 'Loading…' : 'Load more tasks'}
+                </Button>
+              </div>
             )}
           </div>
         )}
