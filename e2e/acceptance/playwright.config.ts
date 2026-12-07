@@ -4,7 +4,7 @@ import { defineConfig } from '@playwright/test';
  * The v1 acceptance journey (9.4, SPEC §9): one user signs up on the web, records a fixture meeting in the
  * built desktop app (FileSource, never real capture), the post-meeting pipeline enhances it and sends it to
  * the Notion mock, it is shared by link, a teammate is invited and reads it, the assistant answers with
- * citations, search finds it, and playback seeks. `pnpm --filter @oat/acceptance acceptance` (also the
+ * citations, and search finds it. `pnpm --filter @oat/acceptance acceptance` (also the
  * `acceptance` step of `pnpm run ci`) builds the desktop app first.
  *
  * Same server as the desktop e2e: apps/web's `e2e/web-server.ts` (`next dev` on a throwaway database, an

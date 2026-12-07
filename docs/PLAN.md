@@ -3,11 +3,13 @@
 - [ ] Twelfth scout finding 5: keep an approved Assistant suggestion closed after a failed refresh.
   [task](tasks/assistant-proposal-refresh.md)
 
-- [ ] Sixteenth scout finding 2: update the open web Search page after choosing Search all results.
-  [task](tasks/search-same-route.md)
-
+- [ ] Fifteenth scout finding 5: remove stale Desktop playback tests and docs.
+  [task](tasks/desktop-stale-playback.md)
 - [ ] Thirteenth scout finding 8: name each Trash Restore button by its note and preserve keyboard focus.
   [task](tasks/trash-restore-names.md)
+
+- [ ] Sixteenth scout finding 2: update the open web Search page after choosing Search all results.
+  [task](tasks/search-same-route.md)
 
 - [ ] Fifteenth scout finding 1: keep Desktop meeting edits when a local save fails during navigation.
   [task](tasks/desktop-meeting-save-recovery.md)
