@@ -600,3 +600,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   450 to 160 ms (4x CPU throttle); rows are memoized and both tab panels stay mounted.
 - 2026-12-07 · [Retry failed Desktop page loads](tasks/desktop-detail-retry.md)
   · A regular page detail 5xx now offers an in-place Retry; 403 and 404 do not.
+- 2026-12-07 · [Template preview wrapping](tasks/template-preview-wrap.md) · In local Chromium at
+  320px, opening the literal prompt keeps the page at 320px wide instead of 641px in both themes.
+  The 1280px desktop preview is pixel-identical for the same template.
