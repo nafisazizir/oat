@@ -1,4 +1,5 @@
 import type { SyncDocumentRow } from '@oat/core';
+import { bridgeContract } from '@oat/core/bridge';
 import { LocalStore } from '@oat/local-store';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -103,6 +104,29 @@ beforeEach(() => {
 afterEach(() => store.close());
 
 describe('MeetingNotes', () => {
+  it('preserves cached folder IDs through the meetings:list bridge', () => {
+    store.applyPull(
+      {
+        changes: [
+          {
+            op: 'upsert',
+            table: 'document',
+            row: serverDoc({ id: 'filed', folderId: 'folder', visibility: 'workspace' }),
+          },
+        ],
+        cursor: 'filed',
+        hasMore: false,
+        workspaceIds: ['ws'],
+      },
+      'c',
+    );
+    const { notes: summaries } = bridgeContract.invoke['meetings:list'].response.parse({
+      notes: notes.list('ws'),
+    });
+    expect(summaries.find(({ documentId }) => documentId === 'filed')?.folderId).toBe('folder');
+    expect(summaries.find(({ documentId }) => documentId === 'd1')?.folderId).toBeNull();
+  });
+
   it('lists scoped notes without changing pending, visibility or unscoped reads', () => {
     store.applyPull(
       {

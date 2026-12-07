@@ -44,7 +44,7 @@ export function mergeLocalNotes(shell: ShellData, notes: readonly MeetingNoteSum
       title: n.title,
       kind: 'meeting',
       visibility: n.visibility,
-      parentId: null,
+      parentId: n.folderId ?? null,
       ownerId: n.ownerId,
       updatedAt: n.endedAt ?? n.startedAt ?? n.createdAt,
       access: { edit: n.ownerId === shell.user.id, delete: n.ownerId === shell.user.id },

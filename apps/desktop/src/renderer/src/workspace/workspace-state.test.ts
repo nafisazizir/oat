@@ -241,6 +241,13 @@ describe('desktop local shell data', () => {
       expect(mergeLocalNotes(shell, []).documents).toEqual([]);
     },
   );
+  it('preserves the parent of a cached note missing from the loaded sidebar pages', () => {
+    const merged = mergeLocalNotes(shell, [{ ...note, folderId: 'unopened-folder' }]);
+    expect(merged.documents).toEqual([
+      expect.objectContaining({ id: 'local', parentId: 'unopened-folder' }),
+    ]);
+  });
+
   it('does not duplicate server notes or resurrect a trashed note', () => {
     const node = mergeLocalNotes(shell, [note]).documents[0]!;
     expect(mergeLocalNotes({ ...shell, documents: [node] }, [note]).documents).toEqual([node]);

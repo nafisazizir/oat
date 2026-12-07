@@ -138,6 +138,7 @@ export type LocalParticipant = SyncParticipantRow;
 export interface LocalMeetingNote {
   documentId: string;
   workspaceId: string;
+  folderId: string | null;
   ownerId: string;
   title: string;
   visibility: DocumentVisibility;
@@ -420,7 +421,7 @@ export class LocalStore {
    */
   meetingNotes(limit = 500, workspaceId?: string): LocalMeetingNote[] {
     return this.#all(
-      `SELECT d.id AS document_id, d.workspace_id, d.owner_id, d.title, d.visibility, d.created_at,
+      `SELECT d.id AS document_id, d.workspace_id, d.folder_id, d.owner_id, d.title, d.visibility, d.created_at,
               d.updated_at, m.id AS meeting_id, m.started_at, m.ended_at
        FROM document d LEFT JOIN meeting m ON m.document_id = d.id
        WHERE d.kind = 'meeting' AND d.deleted_at IS NULL${workspaceId === undefined ? '' : ' AND d.workspace_id = ?'}
@@ -430,6 +431,7 @@ export class LocalStore {
     ).map((r) => ({
       documentId: String(r.document_id),
       workspaceId: String(r.workspace_id),
+      folderId: str(r.folder_id),
       ownerId: String(r.owner_id),
       title: String(r.title),
       visibility: r.visibility as DocumentVisibility,
