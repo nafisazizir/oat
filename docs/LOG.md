@@ -611,3 +611,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   The 1280px desktop preview is pixel-identical for the same template.
 - 2026-12-07 · [Retry a failed first Trash load](tasks/trash-first-load-retry.md)
   · Trash offers in-place recovery for the initial read; continued loading and Restore are unchanged.
+- 2026-12-07 · [Hide obsolete Calendar event choices](tasks/calendar-stale-events.md)
+  · Reopening the event menu shows Loading until the latest choices arrive; link eligibility is
+  still checked by the server.
