@@ -3,6 +3,9 @@
 - [ ] Eleventh scout finding 2: prevent stale Copy during a share link reset.
   [task](tasks/share-reset-copy.md)
 
+- [ ] Thirteenth scout finding 4: keep the template prompt preview within the viewport.
+  [task](tasks/template-preview-wrap.md)
+
 - [ ] Tenth scout finding 4: load folder matches only when searching the command palette.
   [task](tasks/palette-folder-search.md)
 

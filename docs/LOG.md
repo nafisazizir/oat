@@ -593,3 +593,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Responsive large search](tasks/3.6-search.md#follow-up-responsive-search-with-a-thousand-loaded-results) ·
   with about 1,000 loaded results, typing drops from 296 to 80 ms per keystroke and Load more from about
   450 to 160 ms (4x CPU throttle); rows are memoized and both tab panels stay mounted.
+- 2026-12-07 · [Template preview wrapping](tasks/template-preview-wrap.md) · In local Chromium at
+  320px, opening the literal prompt keeps the page at 320px wide instead of 641px in both themes.
+  The 1280px desktop preview is pixel-identical for the same template.
