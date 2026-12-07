@@ -8,7 +8,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@oat/ui/components/dialog';
-import { Spinner } from '@oat/ui/components/spinner';
 import { EmptyState } from './page';
 import {
   Item,
@@ -19,13 +18,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from '@oat/ui/components/item';
-import {
-  IconArrowBackUp,
-  IconFileText,
-  IconNotes,
-  IconRefresh,
-  IconTrash,
-} from '@tabler/icons-react';
+import { IconArrowBackUp, IconFileText, IconNotes, IconTrash } from '@tabler/icons-react';
 import { useWorkspaceHost } from './host';
 import { useState } from 'react';
 
@@ -77,23 +70,17 @@ export function TrashDialog({
         ) : trashStatus === 'loading' ? (
           <p role="status">Loading trash…</p>
         ) : trashStatus === 'error' || retrying ? (
-          <div className="flex items-center justify-between gap-3">
-            <p role="alert" className="text-copy-14 text-red-900">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p role="alert" className="text-copy-13 text-gray-900">
               Couldn’t load trash.
             </p>
             <Button
-              variant="secondary"
               size="sm"
-              className="min-w-28"
+              variant="secondary"
               disabled={retrying}
               focusableWhenDisabled
               onClick={retryTrash}
             >
-              {retrying ? (
-                <Spinner data-icon="inline-start" aria-hidden />
-              ) : (
-                <IconRefresh data-icon="inline-start" />
-              )}
               {retrying ? 'Retrying…' : 'Retry'}
             </Button>
           </div>

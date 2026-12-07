@@ -32,8 +32,9 @@ Run the [factory fast gates](../../.agent/FACTORY.md#3-global-gates-every-task).
 
 ## Design notes
 
-Use the shared secondary Retry button from the Share dialog pattern. It stays focusable with its
-busy label and spinner during a retry. Retry uses the same scoped, abortable Trash read session.
+Use the muted inline load-failure row and plain small secondary Retry from the Assistant refresh
+pattern. Home Calendar uses the same button. The button stays focusable with its busy label during
+a retry, which uses the same scoped, abortable Trash read session.
 
 ## Evidence
 
