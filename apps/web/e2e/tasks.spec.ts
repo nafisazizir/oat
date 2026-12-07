@@ -237,10 +237,11 @@ test('assign + date a task, enhance, find it in My tasks, tick it there → the 
   await evidence(page, 'my-tasks');
   await verifyFeatureSurface(page, 'tasks');
 
-  // Tick it here → its note is updated.
+  // Tick it here → its note is updated, and Undo is offered while the note link remains clickable.
   await row.getByRole('checkbox').check();
   await expect(row).toHaveAttribute('data-done', 'true');
   await expect(row.getByRole('checkbox')).toBeEnabled();
+  await expect(row.getByTestId('task-undo')).toBeVisible();
   await evidence(page, 'my-tasks-done');
 
   // The link jumps to the block in the note, which shows it done.
@@ -391,4 +392,78 @@ test('the My tasks toolbar fits narrow phone viewports', async ({ page }) => {
     expect.soft(scroll, `toolbar at ${width}px`).toBeLessThanOrEqual(client);
     expect.soft(controlsFit, `controls inside the toolbar at ${width}px`).toBe(true);
   }
+});
+
+test('completing a task in Open offers Undo then removes it; All keeps completed rows', async ({
+  page,
+}) => {
+  const doc = await apiCreateDocument(page, { title: unique('Open filter check') });
+  const updated = await apiUpdateDocument(page, doc.id, {
+    baseVersion: doc.version,
+    contentJson: {
+      type: 'doc',
+      content: [
+        {
+          type: 'taskList',
+          content: [
+            {
+              type: 'taskItem',
+              attrs: { checked: false },
+              content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Send follow-up' }] }],
+            },
+            {
+              type: 'taskItem',
+              attrs: { checked: false },
+              content: [
+                { type: 'paragraph', content: [{ type: 'text', text: 'Confirm next steps' }] },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  });
+  expect(updated.status(), await updated.text()).toBe(200);
+  const port = new URL(page.url()).port || '80';
+  const db = createDb(readFileSync(databaseUrlFile(port), 'utf8').trim(), { max: 1 });
+  try {
+    await syncActionItems(db, doc.id);
+  } finally {
+    await db.$client.end();
+  }
+
+  await page.goto('/tasks?view=created&status=open');
+  const firstRow = page.getByTestId('task-row').filter({ hasText: 'Send follow-up' });
+  const secondRow = page.getByTestId('task-row').filter({ hasText: 'Confirm next steps' });
+  await expect(firstRow).toBeVisible();
+  await expect(secondRow).toBeVisible();
+
+  // Clicking Undo within the undo window cancels removal and persists open.
+  await firstRow.getByRole('checkbox').check();
+  await expect(firstRow).toHaveAttribute('data-done', 'true');
+  await expect(firstRow.getByTestId('task-undo')).toBeVisible();
+  await firstRow.getByTestId('task-undo').click();
+  await expect(firstRow).not.toHaveAttribute('data-done', 'true');
+  await expect(firstRow.getByTestId('task-undo')).toHaveCount(0);
+  await page.waitForTimeout(4_500);
+  await expect(firstRow).toBeVisible();
+
+  // Completing without Undo removes the row from Open after the undo window.
+  await firstRow.getByRole('checkbox').check();
+  await expect(firstRow.getByTestId('task-undo')).toBeVisible();
+  await expect(firstRow).toHaveCount(0, { timeout: 8_000 });
+  await expect(secondRow).toBeVisible();
+
+  // Under All, completing a task keeps it in the list without Undo or removal.
+  await page.goto('/tasks?view=created&status=all');
+  await expect(firstRow).toHaveAttribute('data-done', 'true');
+  await secondRow.getByRole('checkbox').check();
+  await expect(secondRow).toHaveAttribute('data-done', 'true');
+  await expect(secondRow.getByTestId('task-undo')).toHaveCount(0);
+  await page.waitForTimeout(4_500);
+  await expect(secondRow).toBeVisible();
+
+  // Returning to Open shows the empty state since both tasks are done.
+  await page.goto('/tasks?view=created&status=open');
+  await expect(page.getByTestId('tasks-empty')).toBeVisible();
 });

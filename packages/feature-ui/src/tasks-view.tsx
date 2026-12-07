@@ -26,7 +26,7 @@ import {
   IconFileText,
   IconNotes,
 } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { formatDay } from './format';
 import { featureListClass, featureRowClass } from './list-styles';
@@ -92,6 +92,25 @@ const EMPTY: Record<TaskView, { title: string; description: string }> = {
  */
 export type TaskFilters = { view: TaskView; status: TaskStatus; due: TaskDueFilter };
 
+/** How long a newly completed task stays visible in the Open list with an Undo action. */
+export const COMPLETED_TASK_UNDO_MS = 4_000;
+
+type TaskOverrides = {
+  key: unknown;
+  done: Map<string, boolean>;
+  versions: Map<string, number>;
+  undoing: Set<string>;
+  dismissed: Set<string>;
+};
+
+const emptyOverrides = (key: unknown): TaskOverrides => ({
+  key,
+  done: new Map(),
+  versions: new Map(),
+  undoing: new Set(),
+  dismissed: new Set(),
+});
+
 export function TasksView({
   value,
   onChange,
@@ -105,42 +124,100 @@ export function TasksView({
   const [attempt, setAttempt] = useState(0);
   const state = useTasks({ view, status, due, today, workspaceId }, attempt);
 
-  // Optimistic ticks and versions written since the list loaded (cleared when it reloads).
-  const [overrides, setOverrides] = useState<{
-    key: unknown;
-    done: Map<string, boolean>;
-    versions: Map<string, number>;
-  }>({ key: state.data, done: new Map(), versions: new Map() });
-  const current =
-    overrides.key === state.data
-      ? overrides
-      : { key: state.data, done: new Map(), versions: new Map() };
+  // Optimistic ticks, versions, and post-completion undo/dismissal state since the list loaded
+  // (cleared when it reloads or filters change).
+  const [overrides, setOverrides] = useState<TaskOverrides>(() => emptyOverrides(state.data));
+  const current = overrides.key === state.data ? overrides : emptyOverrides(state.data);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
 
-  const patch = (fn: (o: typeof current) => void) => {
+  const dismissTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const dataRef = useRef(state.data);
+  const statusRef = useRef(status);
+
+  useEffect(() => {
+    dataRef.current = state.data;
+    statusRef.current = status;
+    const timers = dismissTimers.current;
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+    };
+  }, [state.data, status]);
+
+  const cancelDismiss = (id: string) => {
+    const timer = dismissTimers.current.get(id);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      dismissTimers.current.delete(id);
+    }
+  };
+
+  const patch = (key: unknown, fn: (o: TaskOverrides) => void) => {
+    if (dataRef.current !== key) return;
     setOverrides((previous) => {
-      const base = previous.key === current.key ? previous : current;
-      const next = { key: current.key, done: new Map(base.done), versions: new Map(base.versions) };
+      const base = previous.key === key ? previous : emptyOverrides(key);
+      const next: TaskOverrides = {
+        key,
+        done: new Map(base.done),
+        versions: new Map(base.versions),
+        undoing: new Set(base.undoing),
+        dismissed: new Set(base.dismissed),
+      };
       fn(next);
       return next;
     });
   };
 
+  const scheduleDismiss = (id: string, key: unknown) => {
+    cancelDismiss(id);
+    patch(key, (o) => {
+      o.undoing.add(id);
+      o.dismissed.delete(id);
+    });
+    const timer = setTimeout(() => {
+      dismissTimers.current.delete(id);
+      patch(key, (o) => {
+        o.undoing.delete(id);
+        o.dismissed.add(id);
+      });
+    }, COMPLETED_TASK_UNDO_MS);
+    dismissTimers.current.set(id, timer);
+  };
+
   async function toggle(item: TaskItemDto, done: boolean) {
+    const key = state.data;
     const version = current.versions.get(item.document.id) ?? item.document.version;
-    patch((o) => o.done.set(item.id, done));
+    const previousDone = current.done.get(item.id) ?? item.done;
+    cancelDismiss(item.id);
+    patch(key, (o) => {
+      o.done.set(item.id, done);
+      o.undoing.delete(item.id);
+    });
     setPending((p) => new Set(p).add(item.id));
     try {
       const result = await setDoneRetryingOnce(client.tasks.update, item.id, done, version);
-      patch((o) => {
+      if (dataRef.current !== key) return;
+      patch(key, (o) => {
         o.done.set(item.id, done);
         o.versions.set(item.document.id, result.documentVersion);
       });
+      if (statusRef.current === 'open' && done) {
+        scheduleDismiss(item.id, key);
+      }
     } catch (error) {
-      patch((o) => o.done.delete(item.id));
+      if (dataRef.current === key) {
+        patch(key, (o) => {
+          if (previousDone === item.done) o.done.delete(item.id);
+          else o.done.set(item.id, previousDone);
+        });
+      }
       const failure = toggleFailure(error);
       notify.error('Couldn’t update the task', { description: failure.description });
-      if (failure.reload) setAttempt((n) => n + 1);
+      if (failure.reload) {
+        setAttempt((n) => n + 1);
+      } else if (dataRef.current === key && statusRef.current === 'open' && previousDone) {
+        scheduleDismiss(item.id, key);
+      }
     } finally {
       setPending((p) => {
         const next = new Set(p);
@@ -150,7 +227,7 @@ export function TasksView({
     }
   }
 
-  const items = state.data?.items ?? [];
+  const items = (state.data?.items ?? []).filter((item) => !current.dismissed.has(item.id));
   const groups = groupByDocument(items);
 
   // The view switcher is a real tab list: the task list below is its panel.
@@ -240,6 +317,7 @@ export function TasksView({
                       item={item}
                       done={current.done.get(item.id) ?? item.done}
                       busy={pending.has(item.id)}
+                      undoing={current.undoing.has(item.id)}
                       today={today}
                       onToggle={(done) => void toggle(item, done)}
                     />
@@ -271,12 +349,14 @@ function TaskRow({
   item,
   done,
   busy,
+  undoing,
   today,
   onToggle,
 }: {
   item: TaskItemDto;
   done: boolean;
   busy: boolean;
+  undoing: boolean;
   today: string;
   onToggle: (done: boolean) => void;
 }) {
@@ -303,34 +383,49 @@ function TaskRow({
             {item.text}
           </TargetLink>
         </ItemContent>
-        {(item.owner || item.due) && (
+        {(undoing || item.owner || item.due) && (
           <ItemActions className="h-6 gap-1.5">
-            {item.owner && (
-              <Badge
-                variant="secondary"
-                className="h-6 max-w-40 gap-1.5 ps-0.5"
-                title={item.owner.email ?? item.owner.name}
-                data-testid="task-owner"
+            {undoing ? (
+              <Button
+                variant="outline"
+                size="xs"
+                disabled={busy}
+                onClick={() => onToggle(false)}
+                aria-label={`Undo completing “${item.text}”`}
+                data-testid="task-undo"
               >
-                <Avatar aria-hidden className="size-5">
-                  <AvatarFallback className="bg-gray-300 text-label-12 text-gray-1000">
-                    {initials(item.owner.name)}
-                  </AvatarFallback>
-                </Avatar>
-                <span className="truncate">{item.owner.isMe ? 'You' : item.owner.name}</span>
-              </Badge>
-            )}
-            {item.due && (
-              <Badge
-                variant={state === 'overdue' ? 'destructive' : 'secondary'}
-                className={cn('h-6', state === 'today' && 'bg-amber-200 text-amber-1000')}
-                title={`Due ${item.due}`}
-                data-testid="task-due"
-                data-state={state}
-              >
-                <IconCalendar data-icon="inline-start" aria-hidden />
-                {formatDue(item.due, today)}
-              </Badge>
+                Undo
+              </Button>
+            ) : (
+              <>
+                {item.owner && (
+                  <Badge
+                    variant="secondary"
+                    className="h-6 max-w-40 gap-1.5 ps-0.5"
+                    title={item.owner.email ?? item.owner.name}
+                    data-testid="task-owner"
+                  >
+                    <Avatar aria-hidden className="size-5">
+                      <AvatarFallback className="bg-gray-300 text-label-12 text-gray-1000">
+                        {initials(item.owner.name)}
+                      </AvatarFallback>
+                    </Avatar>
+                    <span className="truncate">{item.owner.isMe ? 'You' : item.owner.name}</span>
+                  </Badge>
+                )}
+                {item.due && (
+                  <Badge
+                    variant={state === 'overdue' ? 'destructive' : 'secondary'}
+                    className={cn('h-6', state === 'today' && 'bg-amber-200 text-amber-1000')}
+                    title={`Due ${item.due}`}
+                    data-testid="task-due"
+                    data-state={state}
+                  >
+                    <IconCalendar data-icon="inline-start" aria-hidden />
+                    {formatDue(item.due, today)}
+                  </Badge>
+                )}
+              </>
             )}
           </ItemActions>
         )}
