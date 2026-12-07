@@ -38,6 +38,7 @@ import { toast } from 'sonner';
 
 import { useShellData } from './shell-data';
 import { OfflineState } from './offline-state';
+import { announceDocumentAccessChange } from './document-events';
 import type { DocumentSharing, UpdateSharingInput } from '@oat/services/dto/api-types';
 
 type Option = { value: DocumentVisibility; label: string; detail: string };
@@ -158,7 +159,9 @@ export function ShareDialog({ documentId }: { documentId: string }) {
       const seq = ++latest.current;
       setSharing({ ...sharing, ...optimistic });
       try {
-        settle(seq, await send(input));
+        const next = await send(input);
+        settle(seq, next);
+        if (input.visibility !== undefined) announceDocumentAccessChange(next.workspace.id);
         host.refresh();
       } catch (error) {
         settle(seq);

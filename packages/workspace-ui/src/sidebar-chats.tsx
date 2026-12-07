@@ -20,6 +20,7 @@ import {
 import { IconChevronRight, IconDots, IconMessageCircle, IconPlus } from '@tabler/icons-react';
 import { useWorkspaceHost } from './host';
 import { useShellData } from './shell-data';
+import { DOCUMENT_ACCESS_CHANGED_EVENT, type DocumentAccessChangedDetail } from './document-events';
 
 const RECENT_LIMIT = 5;
 
@@ -55,13 +56,17 @@ export function ChatsSection() {
         },
       );
     };
-    const onSaved = (event: Event) => {
-      if ((event as CustomEvent<ChatSavedDetail>).detail.workspaceId === workspace.id) refresh();
+    const onChange = (event: Event) => {
+      const { workspaceId } = (event as CustomEvent<ChatSavedDetail | DocumentAccessChangedDetail>)
+        .detail;
+      if (workspaceId === workspace.id) refresh();
     };
-    window.addEventListener(CHAT_SAVED_EVENT, onSaved);
+    window.addEventListener(CHAT_SAVED_EVENT, onChange);
+    window.addEventListener(DOCUMENT_ACCESS_CHANGED_EVENT, onChange);
     refresh();
     return () => {
-      window.removeEventListener(CHAT_SAVED_EVENT, onSaved);
+      window.removeEventListener(CHAT_SAVED_EVENT, onChange);
+      window.removeEventListener(DOCUMENT_ACCESS_CHANGED_EVENT, onChange);
       request?.abort();
     };
   }, [client, workspace.id, online]);

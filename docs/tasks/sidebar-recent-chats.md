@@ -18,7 +18,7 @@ paging.
 - The sidebar shows up to five recent conversations, newest first. Expanded **View all** appears
   only when there are older conversations; the collapsed shortcut stays available.
 - Home → note → Settings → Home does not reread the sidebar list. Saving or continuing a
-  conversation refreshes the recent list in that workspace.
+  conversation, or changing a note's access, refreshes the recent list in that workspace.
 - The full conversation list still pages past 100 and opens an older chat.
 
 ## Verification
@@ -33,6 +33,9 @@ The sidebar requests `limit=5` on mount, workspace changes and reconnects. The c
 existing cursor to indicate an older page; callers that omit the limit still receive up to 100
 summaries. The shared Assistant announces a workspace-scoped event after it reads back a saved turn,
 so both web and desktop sidebars update without depending on route changes.
+Confirmed tree mutations that can change document access (trash, restore, permanent delete,
+folder delete and moves that make notes private) and sharing visibility updates also invalidate the
+list. Ordinary edits, folder moves that preserve visibility and link rotation do not change chat access.
 
 ## Benchmark
 
