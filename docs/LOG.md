@@ -611,8 +611,14 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   The 1280px desktop preview is pixel-identical for the same template.
 - 2026-12-07 · [Retry a failed first Trash load](tasks/trash-first-load-retry.md)
   · Trash offers in-place recovery for the initial read; continued loading and Restore are unchanged.
+- 2026-12-07 · [Load finished Desktop transcripts on demand](tasks/desktop-lazy-transcript.md)
+  · The 2,400-line Chromium fixture made zero stored transcript requests while closed (down from one,
+  459,370 JSON bytes); first open, reopen, live streaming and citation focus verified.
 - 2026-12-07 · [Windowed search results](tasks/3.6-search.md#follow-up-windowed-full-search-results) ·
   with about 1,000 loaded results, the slowest 5% of scroll frames drop from 200 to 34-50 ms (4x CPU
   throttle); lists past 100 rows mount only the rows near the viewport.
+- 2026-12-07 · [Hide obsolete Calendar event choices](tasks/calendar-stale-events.md)
+  · Reopening the event menu shows Loading until the latest choices arrive; link eligibility is
+  still checked by the server.
 - 2026-12-07 · [Name Trash Restore buttons](tasks/trash-restore-names.md)
   · Local Chromium verified note-specific accessible names and keyboard focus moving to the next or previous Restore button, then Close when the last row is restored.

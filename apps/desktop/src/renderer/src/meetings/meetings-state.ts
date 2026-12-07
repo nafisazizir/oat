@@ -9,7 +9,7 @@ import type {
   StoredSegment,
   TranscriptBackfillStatus,
 } from '@oat/core/bridge';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { bridge, call } from '../bridge.ts';
 
@@ -147,32 +147,40 @@ export interface StoredTranscript {
 }
 
 /**
- * The note's stored transcript. While the note is being recorded the live transcript has everything new, so
- * this is loaded once when it opens and not on every change (`refresh: false`).
+ * Read only when enabled and reuse the last request across panel toggles. While recording, live
+ * updates provide new lines, so the stored transcript is read once (`refresh: false`).
  */
-export function useStoredTranscript(documentId: string | null, refresh: boolean): StoredTranscript {
+export function useStoredTranscript(
+  documentId: string | null,
+  enabled: boolean,
+  refresh: boolean,
+): StoredTranscript {
   const v = useMeetingsVersion();
+  const request = useRef<{ id: string; key: number; result: Promise<StoredTranscript> } | null>(
+    null,
+  );
   const [state, setState] = useState<{ id: string | null; t: StoredTranscript }>({
     id: null,
     t: { segments: [], loaded: false, failed: false },
   });
   const key = refresh ? v : -1;
   useEffect(() => {
-    if (!documentId) return;
-    let live = true;
-    call('meeting:transcript', { documentId })
-      .then(
-        (r) =>
-          live &&
-          setState({ id: documentId, t: { segments: r.segments, loaded: true, failed: false } }),
-      )
-      .catch(
-        () => live && setState({ id: documentId, t: { segments: [], loaded: true, failed: true } }),
+    if (!documentId || !enabled) return;
+    if (request.current?.id !== documentId || request.current.key !== key) {
+      const result = call('meeting:transcript', { documentId }).then(
+        ({ segments }) => ({ segments, loaded: true, failed: false }),
+        () => ({ segments: [], loaded: true, failed: true }),
       );
+      request.current = { id: documentId, key, result };
+    }
+    let live = true;
+    void request.current.result.then((t) => {
+      if (live) setState({ id: documentId, t });
+    });
     return () => {
       live = false;
     };
-  }, [documentId, key]);
+  }, [documentId, enabled, key]);
   return state.id === documentId ? state.t : { segments: [], loaded: !documentId, failed: false };
 }
 
