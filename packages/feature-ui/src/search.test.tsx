@@ -176,9 +176,15 @@ describe('SearchDialog', () => {
       },
     ]);
     render(<SearchDialog open onOpenChange={vi.fn()} />, { wrapper: wrap(value) });
+    const status = screen.getByRole('status');
+    expect(status.getAttribute('aria-live')).toBe('polite');
+    expect(status.getAttribute('aria-atomic')).toBe('true');
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'missing' } });
+    expect(status.textContent).toBe('Searching…');
     expect(await screen.findByText('No notes or transcripts match “missing”.')).toBeTruthy();
     expect(screen.getByText('Search all results for “missing”')).toBeTruthy();
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status.textContent).toBe('No notes or transcripts match.');
   });
 
   it('shows search errors and keeps search-all available', async () => {
@@ -336,7 +342,7 @@ describe('SearchDialog', () => {
 
     fireEvent.change(input, { target: { value: 'zzzxxyy' } });
     expect(screen.queryByTestId('search-result-note')).toBeNull();
-    expect(screen.getByText('Searching…')).toBeTruthy();
+    expect(screen.getByText('Searching…', { selector: '[aria-hidden="true"]' })).toBeTruthy();
     expect(
       screen
         .getByRole('option', { name: 'Search all results for “zzzxxyy”' })
@@ -553,6 +559,11 @@ describe('SearchView', () => {
     render(<View />, { wrapper: wrap(adapter([{ id: 'server', search }])) });
     await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(screen.getAllByTestId('search-page-note')).toHaveLength(2));
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('1 more note loaded. 2 notes shown.');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'New query' } });
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status.textContent).toBe('Searching…');
     expect(search).toHaveBeenLastCalledWith(
       'Found',
       expect.objectContaining({ cursor: 'o20', type: 'notes' }),
@@ -560,17 +571,24 @@ describe('SearchView', () => {
   });
 
   it('dedupes repeated pages and replaces a cached note with its later server result and count', async () => {
-    const search = vi.fn(async (_q, options) => ({
-      query: 'Found',
-      notes: {
-        items: [
-          options.cursor
-            ? { ...hit, title: 'Server cached', titleHtml: 'Server cached' }
-            : { ...hit, id: 'first', titleHtml: 'First server' },
-        ],
-        nextCursor: options.cursor === 'o40' ? null : options.cursor ? 'o40' : 'o20',
-      },
-    }));
+    let releasePage!: () => void;
+    const pagePending = new Promise<void>((resolve) => {
+      releasePage = resolve;
+    });
+    const search = vi.fn(async (_q, options) => {
+      if (options.cursor === 'o20') await pagePending;
+      return {
+        query: 'Found',
+        notes: {
+          items: [
+            options.cursor
+              ? { ...hit, title: 'Server cached', titleHtml: 'Server cached' }
+              : { ...hit, id: 'first', titleHtml: 'First server' },
+          ],
+          nextCursor: options.cursor === 'o40' ? null : options.cursor ? 'o40' : 'o20',
+        },
+      };
+    });
     const local: SearchSource = {
       id: 'local',
       search: async () => ({
@@ -591,8 +609,14 @@ describe('SearchView', () => {
       },
     );
     await screen.findByText('Cached local');
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('2 notes shown.');
     await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(status.textContent).toBe('Loading more notes…');
+    releasePage();
     await screen.findByText('Server cached');
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status.textContent).toBe('2 notes shown.');
     expect(screen.queryByText('Cached local')).toBeNull();
     expect(screen.queryByText('Stale local')).toBeNull();
     expect(screen.getAllByTestId('search-page-note')).toHaveLength(2);
@@ -616,6 +640,7 @@ describe('SearchView', () => {
     await waitFor(() =>
       expect(value.notify.error).toHaveBeenCalledWith('Couldn’t load more results.'),
     );
+    expect(screen.getByRole('status').textContent).toBe('1 note shown.');
     expect(screen.getAllByTestId('search-page-note')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Load more' }).hasAttribute('disabled')).toBe(false);
   });

@@ -33,7 +33,7 @@ export function DocumentEditorSurface({
 }) {
   const { doc, title, autosave, editorRef, setContent, setUpdatedAt, editable, trashed } =
     usePageEditor();
-  const { settle: save, adopt, currentVersion, queue } = autosave;
+  const { settle: save, adopt, currentVersion } = autosave;
   const settle = useCallback(async () => {
     if (!(await save())) return false;
     await beforeNetwork?.();
@@ -53,15 +53,8 @@ export function DocumentEditorSurface({
       settle,
       currentVersion,
       prepareApply: () => show,
-      async useBody(contentJson) {
-        if (!(await settle())) throw new Error('Your latest edits aren’t saved yet.');
-        setContent(contentJson);
-        queue({ contentJson });
-        if (!(await save()))
-          throw new Error('Couldn’t save the enhanced version. Your edits are kept here.');
-      },
     }),
-    [settle, currentVersion, queue, save, show, setContent],
+    [settle, currentVersion, show],
   );
   useRegisterOpenDocument(doc.id, {
     settle,

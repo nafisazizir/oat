@@ -113,6 +113,25 @@ test('the palette explains a long paste and accepts a shorter query', async ({ p
   expect(queries).toEqual(['word']);
 });
 
+test('the palette announces settled matches and empty results', async ({ page }) => {
+  const word = uniqueWord();
+  await apiCreateDocument(page, { title: `Notes ${word}` });
+  await page.keyboard.press('ControlOrMeta+k');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  const input = palette.getByRole('combobox');
+  const status = palette.getByRole('status');
+  await expect(input).toBeFocused();
+  await input.fill(word);
+  await expect(palette.getByTestId('search-result-note')).toHaveCount(1);
+  await expect(status).toHaveText('1 note shown.');
+  await input.fill(`${word}missing`);
+  await expect(palette.getByText(`No notes or transcripts match “${word}missing”.`)).toBeVisible();
+  await expect(status).toHaveText('No notes or transcripts match.');
+  await expect(input).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(palette).toBeHidden();
+});
+
 test('⌘K reopens the command palette while the exit animation is running', async ({ page }) => {
   const pauseExit = await page.addStyleTag({
     content:
@@ -261,7 +280,8 @@ test('⌘K finds notes and transcript lines; Enter opens the hit; /search has ta
     'true',
   );
   await main.getByRole('searchbox').fill(`${word}nothing`);
-  await expect(main.getByText(/No transcript lines match/)).toBeVisible();
+  await expect(main.getByRole('heading', { name: /No transcript lines match/ })).toBeVisible();
+  await expect(main.getByRole('status')).toHaveText('No transcript lines match.');
   await main.getByRole('searchbox').fill('');
   await expect(main.getByText('Search your workspace')).toBeVisible();
   await evidence(page, 'search-page-empty');
@@ -325,18 +345,27 @@ test('switching URL tabs retains loaded pages without refetching the first page'
   await page.goto(`/search?q=${word}`);
   const main = page.getByRole('main');
   const notes = main.getByTestId('search-page-note');
+  const status = main.getByRole('status');
   await expect(notes).toHaveCount(2);
-  await main.getByRole('button', { name: 'Load more' }).click();
+  await expect(status).toHaveText('2 notes shown.');
+  await main.getByRole('button', { name: 'Load more' }).press('Enter');
   await expect(notes).toHaveCount(3);
+  await expect(status).toHaveText('1 more note loaded. 3 notes shown.');
   await expect(main.getByRole('button', { name: 'Load more' })).toHaveCount(0);
-  await main.getByRole('tab', { name: /Transcripts/ }).click();
+  const notesTab = main.getByRole('tab', { name: /Notes/ });
+  const transcriptsTab = main.getByRole('tab', { name: /Transcripts/ });
+  await notesTab.press('ArrowRight');
+  await expect(transcriptsTab).toBeFocused();
   await expect(page).toHaveURL(/tab=transcripts/);
   await page.clock.runFor(300);
   await expect(main.getByTestId('search-page-transcript')).toHaveCount(1);
-  await main.getByRole('tab', { name: /Notes/ }).click();
+  await expect(status).toHaveText('1 transcript line shown.');
+  await transcriptsTab.press('ArrowLeft');
+  await expect(notesTab).toBeFocused();
   await expect(page).toHaveURL(new RegExp(`/search\\?q=${word}$`));
   await page.clock.runFor(300);
   await expect(notes).toHaveCount(3);
+  await expect(status).toHaveText('3 notes shown.');
   await expect(notes.last()).toContainText(`Extra ${word}`);
   expect(requests).toEqual(['first', 'next']);
 });

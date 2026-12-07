@@ -24,7 +24,7 @@ import {
 } from '@tabler/icons-react';
 import { useCallback, useState, type ComponentProps } from 'react';
 
-import { formatTimestamp } from './helpers';
+import { formatTimestamp, searchResultCount } from './helpers';
 import { Highlight } from './highlight';
 import { useFolderSearch } from './use-folder-search';
 import { useSearch } from './use-search';
@@ -217,6 +217,15 @@ export function SearchDialog({
 
   const searching = search.status === 'loading' || folders.searching;
   const noMatches = search.status === 'done' && notes.length === 0 && transcripts.length === 0;
+  const offline = search.status === 'done' && search.offline;
+  let status = searching ? 'Searching…' : '';
+  if (search.status === 'done') {
+    const counts = [
+      notes.length && searchResultCount(notes.length, 'notes'),
+      transcripts.length && searchResultCount(transcripts.length, 'transcripts'),
+    ].filter(Boolean);
+    status = noMatches ? 'No notes or transcripts match.' : `${counts.join(' and ')} shown.`;
+  }
 
   return (
     <CommandDialog
@@ -242,6 +251,10 @@ export function SearchDialog({
           value={query}
           onValueChange={setQuery}
         />
+        <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {offline && 'Offline — showing notes on this device. '}
+          {status}
+        </p>
         <CommandList className="max-h-[min(28rem,60vh)]">
           {search.status === 'validation' ? (
             <p role="alert" className="px-3 py-2 text-copy-14 text-red-900">
@@ -255,8 +268,8 @@ export function SearchDialog({
             </>
           ) : (
             <>
-              {'offline' in search && search.offline && (
-                <p role="status" className="px-3 py-2 text-copy-13 text-gray-900">
+              {offline && (
+                <p aria-hidden className="px-3 py-2 text-copy-13 text-gray-900">
                   Offline — showing notes on this device
                 </p>
               )}
@@ -331,7 +344,7 @@ export function SearchDialog({
               <CommandGroup heading={notes.length || transcripts.length ? undefined : 'Search'}>
                 {searching && (
                   <div
-                    role="status"
+                    aria-hidden
                     className="flex items-center gap-2 px-2 py-1.5 text-label-14 text-gray-900"
                   >
                     <Spinner />
