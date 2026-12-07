@@ -129,7 +129,7 @@ export const meetingInvokeChannels = {
   },
   /** Meeting notes on this Mac, newest first. */
   'meetings:list': {
-    request: z.undefined(),
+    request: z.strictObject({ workspaceId: z.string().min(1).max(100) }).optional(),
     response: z.object({ notes: z.array(meetingNoteSummarySchema).max(500) }),
   },
   /** One note by document or by meeting id (the recording's); `null` when it isn't on this Mac. */

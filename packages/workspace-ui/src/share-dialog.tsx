@@ -85,7 +85,9 @@ export function ShareDialog({ documentId }: { documentId: string }) {
   const host = useWorkspaceHost();
   const currentUserId = useShellData().user.id;
   const [open, setOpen] = useState(false);
-  const [sharing, setSharing] = useState<DocumentSharing | null>(null);
+  const [sharingSettings, setSharing] = useState<DocumentSharing | null>(null);
+  const [sharingReady, setSharingReady] = useState(false);
+  const sharing = sharingReady ? sharingSettings : null;
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [rotating, setRotating] = useState(false);
@@ -124,6 +126,7 @@ export function ShareDialog({ documentId }: { documentId: string }) {
       if (retryButton.current === document.activeElement) doneButton.current?.focus();
       confirmed.current = next;
       setSharing(next);
+      setSharingReady(true);
       setLoadError(null);
     } catch (error) {
       if (attempt !== loadAttempt.current) return;
@@ -138,6 +141,7 @@ export function ShareDialog({ documentId }: { documentId: string }) {
     setOpen(next);
     if (!next) {
       loadAttempt.current++;
+      setSharingReady(false);
       return;
     }
     if (!host.online) return;

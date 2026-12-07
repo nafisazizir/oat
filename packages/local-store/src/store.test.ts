@@ -518,6 +518,38 @@ describe('pull scope', () => {
 });
 
 describe('meeting notes (3.4)', () => {
+  it('limits meeting notes after filtering to the requested workspace', () => {
+    const older = Array.from({ length: 12 }, (_, i) => serverDoc({ id: `a-${i}` }));
+    const newer = Array.from({ length: 500 }, (_, i) =>
+      serverDoc({
+        id: `b-${i}`,
+        workspaceId: 'other',
+        createdAt: '2026-11-15T10:00:00.000Z',
+      }),
+    );
+    store.applyPull(
+      page(
+        [
+          { op: 'upsert', table: 'workspace', row: { id: 'ws', name: 'A', role: 'owner' } },
+          { op: 'upsert', table: 'workspace', row: { id: 'other', name: 'B', role: 'owner' } },
+          ...[...older, ...newer].map((row) => ({
+            op: 'upsert' as const,
+            table: 'document' as const,
+            row,
+          })),
+        ],
+        { workspaceIds: ['ws', 'other'] },
+      ),
+      null,
+    );
+
+    const scoped = store.meetingNotes(undefined, 'ws');
+    expect(scoped.filter((note) => note.workspaceId === 'ws')).toHaveLength(12);
+    expect(scoped).toHaveLength(12);
+    expect(store.meetingNotes(1, 'ws').map((note) => note.documentId)).toEqual(['a-9']);
+    expect(store.meetingNotes().map((note) => note.workspaceId)).toEqual(Array(500).fill('other'));
+  });
+
   it('lists live meeting documents newest first, with or without a meeting row', () => {
     withWorkspace();
     meeting('m1', 'd1');
