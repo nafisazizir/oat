@@ -9,7 +9,7 @@ const STEPS: { icon: Icon; title: string; body: string }[] = [
   {
     icon: IconMicrophone,
     title: 'Start recording when the call begins',
-    body: 'Press New meeting note, pick the meeting under Upcoming, or say yes when Oat notices a call and asks “Start notes?”.',
+    body: 'Press New note, or click Start notes when Oat notices a call. You can also open a meeting under Coming up to start recording from its note.',
   },
   {
     icon: IconNotes,
