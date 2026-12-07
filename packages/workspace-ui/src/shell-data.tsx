@@ -14,6 +14,7 @@ import type { DocumentNode, ShellData } from './tree';
 
 import { applyTreeOps, type TreeOp } from './optimistic-tree';
 import { useTrashPages, type LoadTrash } from './use-trash-pages';
+import { announceDocumentAccessChange } from './document-events';
 
 type Pending = { key: number; op: TreeOp; confirmedFor: ShellData | null };
 type Retained = { node: DocumentNode; checkedFor: ShellData };
@@ -129,6 +130,15 @@ export function ShellDataProvider({
           setPending((prev) => prev.map((p) => (p.key === key ? { ...p, confirmedFor } : p)));
           if (op.type === 'restore' || op.type === 'deleteForever') {
             forget(trashKey(startedFor), op.id);
+          }
+          if (
+            op.type === 'trash' ||
+            op.type === 'restore' ||
+            op.type === 'deleteForever' ||
+            op.type === 'deleteFolder' ||
+            (op.type === 'move' && op.visibility !== undefined)
+          ) {
+            announceDocumentAccessChange(startedFor.workspace.id);
           }
           if (!loadSidebarNodes || !sameWorkspace(startedFor, confirmedFor)) return;
           if (node) {

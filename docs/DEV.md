@@ -466,12 +466,10 @@ writes `out/` (`out/main` ESM, `out/preload/index.cjs`, `out/renderer`). Run the
   like the audio index); the sweeper runs on launch, after each recording and every 6 h, and never deletes the
   active recording or audio from the last hour. `storage:audio-status` gives the meeting view's "Audio
   deleted" / "Audio on another device" hint. Details: `docs/tasks/3.8-storage-settings.md`.
-- **Playback (3.7).** A recorded note's transcript panel has a player (play/pause, Me / Them / Both, 1–2×,
-  scrubber over the meeting's recording sessions; Space, ←/→). `playback:open` mints an `oat-audio://<token>/`
-  URL; main serves `<mic|system|mix>.wav` — the signed-in account's Opus parts decoded on the fly onto the
-  meeting clock, with range requests — so `currentTime` is the transcript's time: clicking a line seeks there
-  and the line under the playhead is highlighted. Deleted / other-device / no-audio states come from 3.8's
-  status. Details: `docs/tasks/3.7-playback.md`.
+- **Playback (3.7).** The desktop meeting view has no player: #47 removed it on purpose, so a recorded
+  note's transcript panel shows the transcript only. Main still serves the audio: `playback:open` mints an
+  `oat-audio://<token>/` URL for `<mic|system|mix>.wav` — the signed-in account's Opus parts decoded on the fly
+  onto the meeting clock, with range requests. Details of the original player: `docs/tasks/3.7-playback.md`.
 - **Packaging (9.1).** `src/build/fuses.ts` (`OAT_FUSES`, `applyFuses`) holds the fuse settings to flip on
   the packaged binary: no run-as-node, no `NODE_OPTIONS`/`--inspect`, asar-only + integrity, cookie
   encryption.
@@ -480,7 +478,7 @@ writes `out/` (`out/main` ESM, `out/preload/index.cjs`, `out/renderer`). Run the
   the app with a temp profile against `next dev` on a throwaway database (apps/web's `e2e/web-server.ts`,
   `E2E_PORT`, default 3100). `shell.openExternal` is stubbed and deep links are delivered by emitting
   `open-url`, so no browser opens and nothing is registered with the OS. The web half of sign-in runs in
-  Chromium. `E2E_SCREENSHOTS=1` writes `docs/tasks/evidence/1.8/`, `2.5/`, `2.6/`, `3.5/`, `3.7/`, `3.8/`, `7.3/`, `7.5/` and `9.2/` (screenshots, `cold-start.json`, `latency.json`, `sync.json`, `playback.json`, `storage.json`). `e2e/a11y.spec.ts` (9.3b) walks every
+  Chromium. `E2E_SCREENSHOTS=1` writes `docs/tasks/evidence/1.8/`, `2.5/`, `2.6/`, `3.5/`, `3.8/`, `7.3/`, `7.5/` and `9.2/` (screenshots, `cold-start.json`, `latency.json`, `sync.json`, `storage.json`). `e2e/a11y.spec.ts` (9.3b) walks every
   renderer screen and runs axe-core in light and dark (0 serious/critical); with `E2E_SCREENSHOTS=1` it also writes
   the desktop design sweep to `docs/tasks/evidence/9.2/sweep/after/` (`E2E_SWEEP_DIR` overrides). Other
   platforms skip it.
@@ -720,7 +718,7 @@ the live transcript (me/them), a typed note, the fixture ends → sync → post-
 Notion) → the enhanced note on the web and back on the desktop → the Notion mock received the page → share by
 link, a stranger reads it → the note's assistant answers with a transcript citation that jumps there → web ⌘K
 and the desktop's local search find it → a teammate invited to a team workspace signs up, accepts and reads the
-note through the link → desktop playback: clicking a transcript line seeks the audio there.
+note through the link.
 
 ```bash
 pnpm dev:up
@@ -735,7 +733,7 @@ pnpm run ci --only acceptance                         # the CI step (free port, 
   `OAT_AUDIO_SOURCE=file:standup-short`, and `OAT_END_GRACE_MS=0` so the stopped meeting ends at once (7.5).
 - **Timings vs SPEC §8** are printed (`[acceptance] …`) and written to `e2e/acceptance/test-results/acceptance-timings.json`
   (git-ignored): cold start, first-segment latency per voice, transcript word recall, sync drain, pipeline
-  (stop → completed, enhance/index/Notion step times), chat answer, search, playback seek error. Cold start
+  (stop → completed, enhance/index/Notion step times), chat answer, search. Cold start
   (< 2 s) and first-segment latency (< 1.5 s) are asserted.
 - macOS only (Electron + Keychain); elsewhere the test skips and the CI step reports `skip`.
 
