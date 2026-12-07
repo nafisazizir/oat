@@ -1,19 +1,28 @@
 # Oat — Plan & Task Board
 
-- [ ] Eleventh scout finding 2: prevent stale Copy during a share link reset.
-  [task](tasks/share-reset-copy.md)
+- [ ] Twelfth scout finding 5: keep an approved Assistant suggestion closed after a failed refresh.
+  [task](tasks/assistant-proposal-refresh.md)
 
 - [ ] Thirteenth scout finding 3: bound the Move to picker and search folder paths on demand.
   [task](tasks/move-folder-destinations.md)
 
+- [ ] Eleventh scout finding 2: prevent stale Copy during a share link reset.
+  [task](tasks/share-reset-copy.md)
+
 - [ ] Twelfth scout finding 7: retry a Desktop page load after a temporary server error.
   [task](tasks/desktop-detail-retry.md)
+
+- [ ] Thirteenth scout finding 4: keep the template prompt preview within the viewport.
+  [task](tasks/template-preview-wrap.md)
 
 - [ ] Tenth scout finding 4: load folder matches only when searching the command palette.
   [task](tasks/palette-folder-search.md)
 
 - [ ] Twelfth scout finding 6: keep unsent questions when the note Ask dock closes.
   [task](tasks/ask-dock-draft.md)
+
+- [ ] Twelfth scout finding 10: remove the unused desktop meeting list.
+  [task](tasks/remove-meeting-list.md)
 
 - [x] Ninth scout finding 5: page My tasks past the 500-item cap.
   [task](tasks/8.4-action-items.md#my-tasks-paging)
