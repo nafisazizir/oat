@@ -19,7 +19,7 @@ import {
 import type { JSONContent } from '@oat/editor';
 import { syncActionItems } from '@oat/indexing';
 import { createTestDatabase, type TestDatabase } from '@oat/testkit';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { ApiErrorBody } from '@/lib/api-types';
@@ -259,6 +259,51 @@ describe('GET /api/tasks', () => {
     expect((await list(null, 'view=all')).status).toBe(401);
     expect((await list(users.bob.id, 'view=everything')).status).toBe(400);
     expect((await list(users.bob.id, 'today=tomorrow')).status).toBe(400);
+  });
+
+  it('reaches all 505 matching tasks in order without duplicates', async () => {
+    const blockIds = Array.from({ length: 505 }, (_, i) => `launch-${i + 1}`);
+    const documentId = await addDoc({
+      ownerId: users.alice.id,
+      visibility: 'private',
+      title: 'Launch checklist',
+      content: body(
+        ...blockIds.map((id) =>
+          task(id, id, {
+            owner: { name: 'alice', userId: users.alice.id },
+            due: '2000-01-01',
+          }),
+        ),
+      ),
+    });
+    try {
+      await db
+        .update(document)
+        .set({ createdAt: sql`'2026-11-22T12:00:00.000001Z'::timestamptz` })
+        .where(eq(document.id, documentId));
+      const query = `view=created&status=open&due=overdue&today=2000-01-02&workspaceId=${team}`;
+      const first = await list(users.alice.id, query);
+      expect(first.status).toBe(200);
+      expect(first.body.items.map((item) => item.blockId)).toEqual(blockIds.slice(0, 500));
+      const { nextCursor } = first.body;
+      expect(nextCursor, 'the first 500 tasks must link to the remaining five').toEqual(
+        expect.any(String),
+      );
+
+      const nextQuery = `${query}&cursor=${encodeURIComponent(nextCursor!)}`;
+      const second = await list(users.alice.id, nextQuery);
+      expect(second.status).toBe(200);
+      expect(second.body.nextCursor).toBeNull();
+      const all = [...first.body.items, ...second.body.items];
+      expect(all.map((item) => item.blockId)).toEqual(blockIds);
+      expect(new Set(all.map((item) => item.id)).size).toBe(505);
+      expect(
+        (await list(users.bob.id, nextQuery.replace('view=created', 'view=all'))).body.items,
+      ).toEqual([]);
+      expect((await list(users.alice.id, `${query}&cursor=invalid`)).status).toBe(400);
+    } finally {
+      await db.delete(document).where(eq(document.id, documentId));
+    }
   });
 });
 
