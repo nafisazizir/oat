@@ -5,10 +5,12 @@ import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { cache } from 'react';
 
-import { PageContainer, SectionHeading } from '@/components/page';
+import { PageContainer } from '@/components/page';
 import { formatDate } from '@/lib/format';
 import { getDb } from '@/server/db';
-import { loadSharedDocument, type SharedTranscriptLine } from '@/server/sharing';
+import { loadSharedDocument } from '@/server/sharing';
+
+import { SharedTranscript } from './shared-transcript';
 
 type Props = { params: Promise<{ token: string }> };
 
@@ -38,14 +40,6 @@ function duration(start: Date | null, end: Date | null): string | null {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return m ? `${h} h ${m} min` : `${h} h`;
-}
-
-function offset(ms: number): string {
-  const total = Math.floor(ms / 1000);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = String(total % 60).padStart(2, '0');
-  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
 }
 
 /**
@@ -96,46 +90,9 @@ export default async function SharePage({ params }: Props) {
         dangerouslySetInnerHTML={{ __html: shared.html }}
       />
 
-      {shared.transcript && <Transcript lines={shared.transcript} />}
-    </PageContainer>
-  );
-}
-
-function Transcript({ lines }: { lines: SharedTranscriptLine[] }) {
-  return (
-    <section
-      aria-labelledby="transcript-heading"
-      className="flex flex-col gap-4 border-t border-gray-alpha-400 pt-8"
-      data-testid="shared-transcript"
-    >
-      <SectionHeading>
-        <span id="transcript-heading">Transcript</span>
-      </SectionHeading>
-      {lines.length === 0 ? (
-        <p className="text-copy-14 text-gray-900">No transcript was recorded.</p>
-      ) : (
-        <ol className="flex flex-col gap-3">
-          {lines.map((line, index) => (
-            <li key={index} className="grid grid-cols-[3.5rem_1fr] gap-x-3">
-              <span className="pt-px text-copy-13-mono text-gray-900 tabular-nums">
-                {offset(line.startMs)}
-              </span>
-              <div className="flex flex-col gap-0.5">
-                <span
-                  className={
-                    line.source === 'mic'
-                      ? 'text-label-12 text-gray-1000'
-                      : 'text-label-12 text-gray-900'
-                  }
-                >
-                  {line.speaker}
-                </span>
-                <p className="text-copy-14 text-gray-1000">{line.text}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
+      {shared.transcript && (
+        <SharedTranscript key={token} token={token} initial={shared.transcript} />
       )}
-    </section>
+    </PageContainer>
   );
 }

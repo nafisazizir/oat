@@ -1,11 +1,13 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 
+import { createDb, meeting, transcriptSegment } from '@oat/db';
 import type { Browser, Locator, Page, Route } from '@playwright/test';
 
+import type { DocumentSharing, UpdateSharingInput } from '../src/lib/api-types';
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
 import { apiCreateDocument, apiUpdateDocument } from './docs-helpers';
 import { expect, hydrationAware, test } from './fixtures';
-import { EVIDENCE_5_3 } from './paths';
+import { databaseUrlFile, EVIDENCE_5_3 } from './paths';
 
 /**
  * Task 5.3 in the browser: share a note by link from the document page, open the link in a fresh browser
@@ -344,6 +346,131 @@ test('meeting notes: the transcript toggle (off by default) appears for link sha
   await page.keyboard.press('Escape');
   const again = await openShare(page);
   await expect(again.getByTestId('share-transcript')).toBeChecked();
+});
+
+test('anonymous readers can reach transcript line 5,001 in bounded pages', async ({
+  page,
+  browser,
+  baseURL,
+}, testInfo) => {
+  const doc = await apiCreateDocument(page, { title: 'Lakeside clinic rollout', kind: 'meeting' });
+  const db = createDb(readFileSync(databaseUrlFile(new URL(baseURL!).port), 'utf8').trim(), {
+    max: 1,
+  });
+  const total = 5_001;
+  const pageSize = 500;
+  const lastText = 'I’ll send the updated clinic checklist to the pilot team tomorrow.';
+  const lines = Array.from({ length: total }, (_, i) => {
+    const n = i + 1;
+    const text =
+      n === total
+        ? lastText
+        : n === total - 1
+          ? 'That confirms the Lakeside clinic dates. Thanks, everyone.'
+          : `Follow-up ${n}: confirm the handoff with the clinic team.`;
+    return { n, text };
+  });
+  try {
+    const [recording] = await db
+      .insert(meeting)
+      .values({
+        documentId: doc.id,
+        startedAt: new Date('2026-11-12T15:00:00Z'),
+        endedAt: new Date('2026-11-12T17:00:00Z'),
+      })
+      .returning({ id: meeting.id });
+    const rows = lines.map(({ n, text }) => ({
+      id: `${doc.id}-${String(n).padStart(4, '0')}`,
+      meetingId: recording!.id,
+      source: n % 2 === 0 ? ('mic' as const) : ('system' as const),
+      speakerLabel: n % 2 === 0 ? 'Riley' : 'Dana',
+      startMs: Math.floor(n / 2) * 2_000,
+      endMs: Math.floor(n / 2) * 2_000 + 500,
+      text,
+    }));
+    for (let i = 0; i < rows.length; i += 1_000) {
+      await db.insert(transcriptSegment).values(rows.slice(i, i + 1_000));
+    }
+    await db.insert(transcriptSegment).values({
+      ...rows[0]!,
+      id: `${doc.id}-draft`,
+      isFinal: false,
+      text: 'Unfinished words',
+    });
+  } finally {
+    await db.$client.end();
+  }
+
+  async function share(data: UpdateSharingInput) {
+    const res = await page.request.patch(`/api/documents/${doc.id}/share`, {
+      data,
+      headers: { origin: baseURL! },
+    });
+    expect(res.status()).toBe(200);
+    return (await res.json()) as DocumentSharing;
+  }
+
+  const { sharePath } = await share({ visibility: 'link', shareTranscript: true });
+  const anon = await stranger(browser);
+  const initial = await anon.page.goto(new URL(sharePath!, baseURL).href);
+  expect(initial?.status()).toBe(200);
+  const transcript = anon.page.getByTestId('shared-transcript');
+  const items = transcript.getByRole('listitem');
+  const more = transcript.getByRole('button', { name: 'Load more transcript' });
+  const initialBytes = (await initial!.body()).byteLength;
+  console.log(
+    `Public transcript initial response: ${await items.count()} rows, ${initialBytes} decoded bytes`,
+  );
+  await expect(transcript.getByText(lastText)).toHaveCount(0);
+  await expect(more).toBeVisible();
+  await expect(items).toHaveCount(pageSize);
+  expect(initialBytes).toBeLessThan(500_000);
+
+  const pageBytes: number[] = [];
+  let continuationUrl = '';
+  for (let loaded = pageSize; loaded < total; loaded += pageSize) {
+    const [response] = await Promise.all([
+      anon.page.waitForResponse((res) => new URL(res.url()).pathname === `${sharePath}/transcript`),
+      more.click(),
+    ]);
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['referrer-policy']).toBe('no-referrer');
+    continuationUrl ||= response.url();
+    const bytes = (await response.body()).byteLength;
+    pageBytes.push(bytes);
+    expect(bytes).toBeLessThan(100_000);
+    expect(await response.text()).not.toContain(doc.id);
+    await expect(items).toHaveCount(Math.min(total, loaded + pageSize));
+    await expect(items.nth(loaded)).toBeFocused();
+  }
+  console.log(`Public transcript continuation decoded bytes: ${pageBytes.join(', ')}`);
+  await expect(transcript.getByText(lastText)).toBeVisible();
+  await expect(more).toHaveCount(0);
+  expect(await items.locator('p').allTextContents()).toEqual(lines.map(({ text }) => text));
+  if (process.env.E2E_SCREENSHOTS) {
+    await transcript.getByText(lastText).scrollIntoViewIfNeeded();
+    await anon.page.screenshot({
+      path: testInfo.outputPath('public-transcript-line-5001.png'),
+      style: 'nextjs-portal { display: none !important; }',
+    });
+  }
+
+  const malformed = new URL(continuationUrl);
+  malformed.searchParams.set('cursor', 'invalid');
+  expect((await anon.context.request.get(malformed.href)).status()).toBe(404);
+  await share({ shareTranscript: false });
+  expect((await anon.context.request.get(continuationUrl)).status()).toBe(404);
+  expect((await anon.page.reload())?.status()).toBe(200);
+  await expect(transcript).toHaveCount(0);
+  const rotated = await share({ shareTranscript: true, rotateLink: true });
+  expect((await anon.context.request.get(continuationUrl)).status()).toBe(404);
+  await share({ visibility: 'workspace' });
+  const disabled = new URL(continuationUrl);
+  disabled.pathname = `${rotated.sharePath}/transcript`;
+  expect((await anon.context.request.get(disabled.href)).status()).toBe(404);
+  expect(anon.errors).toEqual([]);
+  await anon.context.close();
 });
 
 test.describe('optimistic sharing', () => {

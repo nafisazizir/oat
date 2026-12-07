@@ -4,7 +4,7 @@
  * PUBLIC refuses an anonymous caller). Test-only, no dependencies. Keys as in `authz-markers.ts`.
  */
 
-/** No authorization by design. */
+/** No session required by design. */
 export const PUBLIC: Readonly<Record<string, string>> = {
   'GET /api/health': 'Liveness probe; returns only version and database status.',
   'GET /api/auth/[...all]':
@@ -18,6 +18,8 @@ export const PUBLIC: Readonly<Record<string, string>> = {
   'POST /api/settings/consent/browser':
     'Public to the system browser; same-origin confirmation consumes the single-use desktop ticket.',
   'GET /api/settings/consent/done': 'Static browser handoff result; no privileged data or action.',
+  'GET /share/[token]/transcript':
+    'Requires an active public share token and transcript opt-in, not a viewer session.',
 };
 
 /**

@@ -84,7 +84,7 @@ export function clientIp(request: Request, options: { trustProxyHeaders: boolean
   return lastHop(h.get('x-forwarded-for')) ?? 'unknown';
 }
 
-const TOKEN_SEGMENT = /^\/share\/([A-Za-z0-9_-]{1,128})\/?$/;
+const TOKEN_SEGMENT = /^\/share\/([A-Za-z0-9_-]{1,128})(?:\/transcript)?\/?$/;
 
 function tooMany(retryAfter: number): NextResponse {
   return new NextResponse('Too many requests. Try again in a minute.', {
