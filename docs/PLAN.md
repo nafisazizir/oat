@@ -12,8 +12,8 @@
 - [ ] Fourteenth scout finding 3: refresh the Notion copy age after saving a note.
   [task](tasks/notion-copy-age-refresh.md)
 
-- [ ] Fourteenth scout finding 7: confirm Notion updates without naming the default destination.
-  [task](tasks/notion-update-toast.md)
+- [ ] Thirteenth scout finding 6: stop sending unused section instructions to the web Templates gallery.
+  [task](tasks/template-gallery-summary.md)
 
 - [ ] Eleventh scout finding 2: prevent stale Copy during a share link reset.
   [task](tasks/share-reset-copy.md)
@@ -41,6 +41,9 @@
 
 - [ ] Twelfth scout finding 10: remove the unused desktop meeting list.
   [task](tasks/remove-meeting-list.md)
+
+- [ ] Fourteenth scout finding 7: confirm Notion updates without naming the default destination.
+  [task](tasks/notion-update-toast.md)
 
 - [ ] Fourteenth scout finding 2: roll back Desktop Auto-stop when its settings write fails.
   [task](tasks/desktop-auto-stop-save.md)

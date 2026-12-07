@@ -49,3 +49,12 @@ export type TemplateList = {
   /** Whether the caller may create templates in the workspace. */
   canCreate: boolean;
 };
+
+export type TemplateSummary = Pick<TemplateDto, 'id' | 'name' | 'instructions' | 'isBuiltin'> & {
+  sections: Pick<TemplateSection, 'heading'>[];
+};
+
+export type TemplateGalleryList = Omit<TemplateList, 'builtins' | 'custom'> & {
+  builtins: TemplateSummary[];
+  custom: TemplateSummary[];
+};
