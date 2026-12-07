@@ -119,10 +119,11 @@ export function useEnhanceControls({
         currentTemplate={latest?.templateName}
         size="sm"
         onStart={(input) =>
-          void versions.guard('regenerate', () => {
+          void versions.guard('regenerate', (fresh) => {
             toast.dismiss(versions.toastId);
             // "Regenerate" repeats the newest version's template unless one was picked.
-            const templateId = input?.templateId ?? latest?.templateId ?? undefined;
+            const newest = fresh ? fresh.versions[0] : latest;
+            const templateId = input?.templateId ?? newest?.templateId ?? undefined;
             void enhancement.start(templateId ? { ...input, templateId } : input);
           })
         }

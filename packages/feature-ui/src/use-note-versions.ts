@@ -117,15 +117,15 @@ export function useNoteVersions({
    * the user confirms. A failed save blocks the replacement before the history check.
    */
   const guard = useCallback(
-    async (kind: ReplaceKind, action: () => void) => {
+    async (kind: ReplaceKind, action: (history: EnhancementVersionList | null) => void) => {
       // An "Undo"/"Redo" offered for an earlier state must not linger over this one.
       toast.dismiss(toastId);
       setChecking(true);
       try {
         if (!(await settle())) throw new Error('Try again once they are saved.');
         const fresh = await refresh();
-        if (fresh && !fresh.body.edited) return action();
-        setPending({ kind, unchecked: !fresh, run: action });
+        if (fresh && !fresh.body.edited) return action(fresh);
+        setPending({ kind, unchecked: !fresh, run: () => action(fresh) });
       } catch (error) {
         toast.error('Your latest edits aren’t saved yet', {
           id: toastId,

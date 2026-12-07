@@ -59,7 +59,13 @@ const event = (type: string, value: unknown, id = '1') =>
   `id: ${id}\nevent: ${type}\ndata: ${JSON.stringify(value)}\n\n`;
 
 function setup(
-  options: { applied?: boolean; settle?: boolean; edited?: boolean; missingHistory?: boolean } = {},
+  options: {
+    applied?: boolean;
+    settle?: boolean;
+    edited?: boolean;
+    missingHistory?: boolean;
+    templateId?: string;
+  } = {},
 ) {
   const apply = vi.fn(async () => {});
   const host: DocumentWriteAdapter = {
@@ -86,7 +92,7 @@ function setup(
       return options.missingHistory
         ? json({ error: { code: 'not_found', message: 'Missing' } }, 404)
         : json({
-            versions: [run],
+            versions: [{ ...run, templateId: options.templateId ?? run.templateId }],
             snapshots: [],
             body: { version: 2, edited: options.edited ?? false },
           });
@@ -155,6 +161,38 @@ it('requires confirmation before Enhance can replace the note when history is un
   await act(async () => fireEvent.click(screen.getByTestId('replace-confirm-action')));
   expect(env.handler.mock.calls.filter(([req]) => req.method === 'POST')).toHaveLength(1);
 });
+
+it.each([false, true])(
+  'uses the recovered version’s template when starting Enhance (edited: %s)',
+  async (edited) => {
+    const options = { missingHistory: true, templateId: 'sales-discovery', edited };
+    const env = setup(options);
+    const controls = () => (
+      <>
+        {env.result.current.enhance('workspace')}
+        {env.result.current.beforeEditor}
+      </>
+    );
+    await act(async () => {});
+    const view = render(controls());
+    const enhance = screen.getByTestId('enhance-button');
+    expect(enhance.textContent).toBe('Enhance');
+
+    options.missingHistory = false;
+    await act(async () => fireEvent.click(enhance));
+    if (edited) {
+      expect(env.handler.mock.calls.some(([req]) => req.method === 'POST')).toBe(false);
+      view.rerender(controls());
+      await act(async () => fireEvent.click(screen.getByTestId('replace-confirm-action')));
+    }
+    expect(env.handler).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.objectContaining({ templateId: 'sales-discovery' }),
+      }),
+    );
+  },
+);
 
 it('does not start a guarded replacement if the initial save fails', async () => {
   const env = setup({ missingHistory: true });
