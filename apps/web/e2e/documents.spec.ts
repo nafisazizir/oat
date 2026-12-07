@@ -161,12 +161,13 @@ test('searches unloaded folders without fetching the workspace folder tree on op
   page,
 }) => {
   const first = await apiCreateFolder(page, { name: 'First folder' });
-  const hiddenId = 'hidden-palette-folder';
+  const folderId = (index: number) => `${first.workspaceId}-palette-folder-${index}`;
+  const hiddenId = folderId(24);
   const db = createDb(readFileSync(databaseUrlFile(new URL(page.url()).port), 'utf8').trim());
   try {
     await db.insert(folderTable).values(
       Array.from({ length: 25 }, (_, i) => ({
-        id: i === 24 ? hiddenId : `palette-folder-${i}`,
+        id: folderId(i),
         workspaceId: first.workspaceId,
         ownerId: first.ownerId,
         name:
@@ -213,7 +214,9 @@ test('searches unloaded folders without fetching the workspace folder tree on op
   await expect(
     palette.getByRole('option', { name: 'Quarterly project', exact: true, selected: true }),
   ).toBeVisible();
-  await expect(palette.getByRole('status')).toHaveCount(0);
+  await expect(palette.getByRole('listbox').getByText('Searching…', { exact: true })).toHaveCount(
+    0,
+  );
   await input.press('ArrowDown');
   await expect(
     palette.getByRole('option', { name: 'Quarterly project archive', exact: true, selected: true }),
@@ -226,7 +229,7 @@ test('searches unloaded folders without fetching the workspace folder tree on op
   expect(folderReads).toHaveLength(1);
   expect(folderReads[0]).toMatchObject({
     path: '/api/folders/search',
-    body: { q: 'Quarterly project', excludeIds: expect.arrayContaining(['palette-folder-23']) },
+    body: { q: 'Quarterly project', excludeIds: expect.arrayContaining([folderId(23)]) },
   });
   expect(folderReads[0]!.body?.excludeIds).not.toContain(hiddenId);
 });
