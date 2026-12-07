@@ -6,6 +6,9 @@
 - [ ] Sixteenth scout finding 4: keep transcript excerpts visible beside long speaker labels.
   [task](tasks/search-speaker-label.md)
 
+- [x] Sixteenth scout finding 5: keep long URLs in public transcripts within the phone viewport.
+  [task](tasks/public-transcript-wrap.md)
+
 - [ ] Fifteenth scout finding 5: remove stale Desktop playback tests and docs.
   [task](tasks/desktop-stale-playback.md)
 

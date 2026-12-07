@@ -657,3 +657,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Give phone transcript excerpts the full line](tasks/search-speaker-label.md)
   · Stacking the timestamp and speaker above the match gives both excerpts 220px at 320px,
   versus 0px and 141px on main. The 1280px layout stays inline.
+- 2026-12-07 · [Wrap long URLs in public transcripts](tasks/public-transcript-wrap.md) · At 320px
+  and 390px in Chromium, the signed-out share page fits the phone viewport with the complete URL
+  still visible in the transcript.
