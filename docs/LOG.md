@@ -614,3 +614,5 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Windowed search results](tasks/3.6-search.md#follow-up-windowed-full-search-results) ·
   with about 1,000 loaded results, the slowest 5% of scroll frames drop from 200 to 34-50 ms (4x CPU
   throttle); lists past 100 rows mount only the rows near the viewport.
+- 2026-12-07 · [Notion update toast](tasks/notion-update-toast.md) · Notion updates confirm the
+  original page without naming the default destination; first sends still show their destination.
