@@ -100,6 +100,16 @@ export function SettingsShell({
   children,
 }: ShellProps) {
   const [query, setQuery] = useState('');
+  const activeDevice = active in settingsPaths ? null : (active as DeviceSection);
+  // Mount each device panel lazily on first visit, then keep it mounted so edits and loaded state survive switches.
+  const [visitedDevicePanels, setVisitedDevicePanels] = useState<DeviceSection[]>(() =>
+    activeDevice && devicePanels?.[activeDevice] ? [activeDevice] : [],
+  );
+  if (activeDevice && devicePanels?.[activeDevice] && !visitedDevicePanels.includes(activeDevice)) {
+    setVisitedDevicePanels((prev) =>
+      prev.includes(activeDevice) ? prev : [...prev, activeDevice],
+    );
+  }
   const terms = query.trim().toLowerCase().split(/\s+/);
   const available = groups.map(({ label, ids }) => ({
     label,
@@ -168,11 +178,16 @@ export function SettingsShell({
       <SettingsResourceCache>
         {active in settingsPaths ? children : null}
         {devicePanels &&
-          Object.entries(devicePanels).map(([id, panel]) => (
-            <div key={id} hidden={id !== active}>
-              {panel}
-            </div>
-          ))}
+          Object.entries(devicePanels).map(([id, panel]) => {
+            if (!panel) return null;
+            const section = id as DeviceSection;
+            if (section !== active && !visitedDevicePanels.includes(section)) return null;
+            return (
+              <div key={id} hidden={id !== active}>
+                {panel}
+              </div>
+            );
+          })}
       </SettingsResourceCache>
     </SettingsLayout>
   );
