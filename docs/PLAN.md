@@ -36,6 +36,9 @@
 - [ ] Thirteenth scout finding 7: retry a failed first Trash load without reopening the dialog.
   [task](tasks/trash-first-load-retry.md)
 
+- [ ] Fourteenth scout finding 1: preserve a workspace rename when saving only its icon.
+  [task](tasks/workspace-icon-save.md)
+
 - [ ] Twelfth scout finding 7: retry a Desktop page load after a temporary server error.
   [task](tasks/desktop-detail-retry.md)
 
