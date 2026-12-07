@@ -589,6 +589,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   unsent text on close and reopen, including follow-ups to saved conversations. New chat still clears it.
 - 2026-12-07 · [Page long public transcripts](tasks/5.3-sharing.md#follow-up-page-long-public-transcripts)
   · Anonymous readers can load the rest of an opted-in transcript beyond line 5,000 without downloading it all at once.
+- 2026-12-07 · [Assistant proposal refresh](tasks/assistant-proposal-refresh.md) · An applied edit stays
+  closed after a failed message read; retry refreshes the saved message without resending approval.
+  Verified the regression in the feature UI suite and Chromium.
 - 2026-12-07 · [Reduce Motion for spinners](tasks/spinner-reduced-motion.md) · Local Chromium
   showed a stationary palette loader under Reduce Motion in light and dark; the released search
   still returned its result. Toast and desktop sync loaders now use the same shared spinner.
@@ -601,3 +604,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   · Storage changes invalidate the dry run and any open confirmation. The immediate sweep cannot
   exceed the authorized estimate. Verified with renderer and storage regressions plus fixture-only
   Chromium runs in light and dark.
+- 2026-12-07 · [Template preview wrapping](tasks/template-preview-wrap.md) · In local Chromium at
+  320px, opening the literal prompt keeps the page at 320px wide instead of 641px in both themes.
+  The 1280px desktop preview is pixel-identical for the same template.

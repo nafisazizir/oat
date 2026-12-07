@@ -1195,6 +1195,52 @@ describe('ChatSession transport and navigation', () => {
 });
 
 describe('proposal decisions', () => {
+  it('keeps an approved proposal closed when its saved message cannot be refreshed', async () => {
+    let reads = 0;
+    const env = setup(async (request) => {
+      if (request.method === 'POST') {
+        return json({
+          proposal: { ...proposal, status: 'applied' },
+          document: { id: 'd1', version: 4 },
+        });
+      }
+      if (++reads === 1) return json({ error: { message: 'Service unavailable' } }, 503);
+      return json({ ...detail('applied'), sources: { ...sources, documents: {} } });
+    });
+    render(
+      <ChatSession
+        {...sessionProps}
+        threadId="th1"
+        initialMessages={messages}
+        initialSources={sources}
+      />,
+      env,
+    );
+    const card = screen.getByTestId('proposal-card');
+    await userEvent.click(within(card).getByRole('button', { name: 'Approve' }));
+
+    expect(env.value.notify.success).toHaveBeenCalledWith('Change applied', expect.anything());
+    expect(env.transport).toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'GET', query: { messageId: messages[1]!.id } }),
+    );
+    expect(card.getAttribute('data-status')).toBe('applied');
+    expect(within(card).queryByRole('button', { name: /Approve|Reject/ })).toBeNull();
+
+    expect(await within(card).findByRole('status')).toHaveProperty(
+      'textContent',
+      'The latest details for this edit couldn’t be loaded.',
+    );
+    await userEvent.click(within(card).getByRole('button', { name: 'Retry' }));
+    expect(await within(card).findByText('A note you can’t open anymore')).toBeTruthy();
+    expect(within(card).queryByRole('status')).toBeNull();
+    expect(card.getAttribute('data-status')).toBe('applied');
+    expect(env.transport.mock.calls.map(([request]) => request.method)).toEqual([
+      'POST',
+      'GET',
+      'GET',
+    ]);
+  });
+
   it('refreshes an approved proposal without losing a rejected follow-up', async () => {
     let status: ChatProposal['status'] = 'pending';
     const env = setup(async (request) => {
