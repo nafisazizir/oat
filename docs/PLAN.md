@@ -3,6 +3,9 @@
 - [ ] Eleventh scout finding 2: prevent stale Copy during a share link reset.
   [task](tasks/share-reset-copy.md)
 
+- [ ] Twelfth scout finding 10: remove the unused desktop meeting list.
+  [task](tasks/remove-meeting-list.md)
+
 - [ ] Tenth scout finding 4: load folder matches only when searching the command palette.
   [task](tasks/palette-folder-search.md)
 

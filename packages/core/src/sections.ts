@@ -11,8 +11,6 @@ import type { DocumentVisibility } from './types.ts';
 
 export type SidebarSection = 'private' | 'shared';
 
-export const SIDEBAR_SECTIONS: readonly SidebarSection[] = ['private', 'shared'];
-
 /** What the sidebar says for each section. An empty section is just its label. */
 export const SECTION_INFO: Readonly<Record<SidebarSection, { label: string }>> = {
   private: { label: 'Private' },
@@ -28,16 +26,6 @@ export interface SectionItem {
 /** Private = mine and `private`. Everything else I can read is Shared. */
 export function sidebarSection(item: SectionItem, userId: string): SidebarSection {
   return item.visibility === 'private' && item.ownerId === userId ? 'private' : 'shared';
-}
-
-/** `items` split by section, each keeping the order it came in. */
-export function splitSections<T extends SectionItem>(
-  items: readonly T[],
-  userId: string,
-): Record<SidebarSection, T[]> {
-  const sections: Record<SidebarSection, T[]> = { private: [], shared: [] };
-  for (const item of items) sections[sidebarSection(item, userId)].push(item);
-  return sections;
 }
 
 /** A section item that sits in a tree (`parentId` = containing folder, `null` = top level). */

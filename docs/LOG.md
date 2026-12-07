@@ -583,3 +583,5 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Reduce Motion for spinners](tasks/spinner-reduced-motion.md) · Local Chromium
   showed a stationary palette loader under Reduce Motion in light and dark; the released search
   still returned its result. Toast and desktop sync loaders now use the same shared spinner.
+- 2026-12-07 · [Remove unused desktop meeting list](tasks/remove-meeting-list.md) · No runtime
+  callers. Chromium rendered identical Home and sidebar screens before and after.

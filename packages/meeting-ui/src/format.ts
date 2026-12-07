@@ -216,23 +216,6 @@ export function attendeesLabel(
   return `${firstName(a)}, ${firstName(b)} +${participants.length - 2}`;
 }
 
-/** Short date for lists: "3:04 PM" today, "Nov 14" this year, "Nov 14, 2025" before. */
-export function shortWhen(iso: string | null, now: number): string {
-  if (!iso) return '';
-  const at = Date.parse(iso);
-  if (!Number.isFinite(at)) return '';
-  const d = new Date(at);
-  const today = new Date(now);
-  if (d.toDateString() === today.toDateString()) {
-    return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(d);
-  }
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    ...(d.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }),
-  }).format(d);
-}
-
 /** A side panel width kept within `[min, max]` (and a sane default for garbage). */
 export function clampWidth(value: number, min: number, max: number, fallback: number): number {
   if (!Number.isFinite(value)) return fallback;
