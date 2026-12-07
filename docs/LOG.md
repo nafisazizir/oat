@@ -598,8 +598,13 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Responsive large search](tasks/3.6-search.md#follow-up-responsive-search-with-a-thousand-loaded-results) ·
   with about 1,000 loaded results, typing drops from 296 to 80 ms per keystroke and Load more from about
   450 to 160 ms (4x CPU throttle); rows are memoized and both tab panels stay mounted.
+- 2026-12-07 · [Remove unused desktop meeting list](tasks/remove-meeting-list.md) · No runtime
+  callers. Chromium rendered identical Home and sidebar screens before and after.
 - 2026-12-07 · [Retry failed Desktop page loads](tasks/desktop-detail-retry.md)
   · A regular page detail 5xx now offers an in-place Retry; 403 and 404 do not.
+- 2026-12-07 · [Template preview wrapping](tasks/template-preview-wrap.md) · In local Chromium at
+  320px, opening the literal prompt keeps the page at 320px wide instead of 641px in both themes.
+  The 1280px desktop preview is pixel-identical for the same template.
 - 2026-12-07 · [Windowed search results](tasks/3.6-search.md#follow-up-windowed-full-search-results) ·
   with about 1,000 loaded results, the slowest 5% of scroll frames drop from 200 to 34-50 ms (4x CPU
   throttle); lists past 100 rows mount only the rows near the viewport.

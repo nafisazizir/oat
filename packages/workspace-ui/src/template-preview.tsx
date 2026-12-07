@@ -22,7 +22,10 @@ export function TemplatePreview({
   className?: string;
 }) {
   return (
-    <div className={cn('flex flex-col gap-4', className)} data-testid="template-preview">
+    <div
+      className={cn('flex flex-col gap-4 wrap-anywhere', className)}
+      data-testid="template-preview"
+    >
       <article className="flex flex-col gap-6 rounded-xl border border-gray-alpha-400 p-6 sm:p-8">
         <header className="flex flex-col gap-1">
           <p className="text-label-12 text-gray-900">Enhanced notes · {name || 'Untitled'}</p>
