@@ -3,9 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   SECTION_INFO,
   sectionTree,
-  SIDEBAR_SECTIONS,
   sidebarSection,
-  splitSections,
   visibilityBadge,
   visibilityLabel,
 } from './sections.ts';
@@ -32,33 +30,6 @@ describe('sidebarSection', () => {
 
   it('never files someone else’s private item under my Private', () => {
     expect(sidebarSection(item('a', 'private', 'other'), ME)).toBe('shared');
-  });
-});
-
-describe('splitSections', () => {
-  it('splits a list in two and keeps its order', () => {
-    const items = [
-      item('1', 'private'),
-      item('2', 'workspace'),
-      item('3', 'private'),
-      item('4', 'link', 'other'),
-    ];
-    const split = splitSections(items, ME);
-    expect(split.private.map((i) => i.id)).toEqual(['1', '3']);
-    expect(split.shared.map((i) => i.id)).toEqual(['2', '4']);
-  });
-
-  it('an item changes section when its visibility changes, and only then', () => {
-    const before = splitSections([item('1', 'private')], ME);
-    expect(before.private).toHaveLength(1);
-    const after = splitSections([item('1', 'workspace')], ME);
-    expect(after.private).toHaveLength(0);
-    expect(after.shared.map((i) => i.id)).toEqual(['1']);
-    expect(splitSections([item('1', 'private')], ME).private).toHaveLength(1);
-  });
-
-  it('gives empty sections for an empty list', () => {
-    expect(splitSections([], ME)).toEqual({ private: [], shared: [] });
   });
 });
 
@@ -94,7 +65,9 @@ describe('sectionTree', () => {
   });
 
   it('every item is in exactly one section', () => {
-    const all = SIDEBAR_SECTIONS.flatMap((s) => sectionTree(items, s, ME).items.map((i) => i.id));
+    const all = (['private', 'shared'] as const).flatMap((s) =>
+      sectionTree(items, s, ME).items.map((i) => i.id),
+    );
     expect(all.toSorted()).toEqual(items.map((i) => i.id).toSorted());
   });
 });
@@ -127,6 +100,7 @@ describe('visibilityBadge', () => {
 
 describe('SECTION_INFO', () => {
   it('names both sections', () => {
-    expect(SIDEBAR_SECTIONS.map((s) => SECTION_INFO[s].label)).toEqual(['Private', 'Shared']);
+    expect(SECTION_INFO.private.label).toBe('Private');
+    expect(SECTION_INFO.shared.label).toBe('Shared');
   });
 });
