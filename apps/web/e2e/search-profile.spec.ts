@@ -1,13 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 
-import { createDb, document as documentTable, newId } from '@oat/db';
 import type { CDPSession, Page } from '@playwright/test';
-import { eq } from 'drizzle-orm';
 
-import { apiCreateDocument } from './docs-helpers';
 import { expect, test } from './fixtures';
-import { databaseUrlFile } from './paths';
+import { seedMatchingNotes } from './search-helpers';
 
 /**
  * Opt-in profile of the /search page at 20 and ~1,000 loaded notes (batch 10 finding 7): input
@@ -18,28 +14,6 @@ import { databaseUrlFile } from './paths';
 const TOTAL = 1040;
 const RATES = [4, 6];
 const SAMPLES = 8;
-
-async function seed(page: Page, word: string) {
-  const first = await apiCreateDocument(page, { title: `Same needle 0` });
-  const port = new URL(page.url()).port || '80';
-  const db = createDb(readFileSync(databaseUrlFile(port), 'utf8').trim(), { max: 1 });
-  try {
-    const [row] = await db.select().from(documentTable).where(eq(documentTable.id, first.id));
-    await db.insert(documentTable).values(
-      Array.from({ length: TOTAL - 1 }, (_, i) => ({
-        id: newId(),
-        workspaceId: row!.workspaceId,
-        ownerId: row!.ownerId,
-        kind: 'page' as const,
-        title: `Same needle ${i + 1}`,
-        contentMd: `Notes about the ${word} common phrase, with a second sentence for the snippet.`,
-        visibility: 'private' as const,
-      })),
-    );
-  } finally {
-    await db.$client.end();
-  }
-}
 
 type ProfileWindow = Window & {
   __ev: { interactionId: number; duration: number }[];
@@ -59,6 +33,15 @@ async function interaction(page: Page, act: () => Promise<void>) {
     (window as unknown as ProfileWindow).__ev.filter((e) => e.interactionId).map((e) => e.duration),
   );
   return Math.max(16, ...durations);
+}
+
+/** Loaded rows, read from the Notes tab's count: a windowed list mounts only the rows in view. */
+async function loaded(page: Page) {
+  const label = await page
+    .getByRole('main')
+    .getByRole('tab', { name: /^Notes/ })
+    .textContent();
+  return Number(label?.match(/\d+/)?.[0] ?? 0);
 }
 
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
@@ -111,6 +94,7 @@ async function measure(page: Page, cdp: CDPSession, rows: number) {
   const out: Record<string, unknown> = {
     rows,
     domNodes: await page.evaluate(() => document.getElementsByTagName('*').length),
+    mountedRows: await notes.count(),
   };
   for (const rate of RATES) {
     await cdp.send('Emulation.setCPUThrottlingRate', { rate });
@@ -120,13 +104,13 @@ async function measure(page: Page, cdp: CDPSession, rows: number) {
     for (let i = 0; i < SAMPLES; i++) {
       keys.push(await interaction(page, () => page.keyboard.press(i % 2 ? 'Backspace' : 'Space')));
     }
-    await expect(notes).toHaveCount(rows);
+    await expect.poll(() => loaded(page)).toBe(rows);
     const tabs: number[] = [];
     for (let i = 0; i < 4; i++) {
       const name = i % 2 ? /^Notes/ : /^Transcripts/;
       tabs.push(await interaction(page, () => page.getByRole('tab', { name }).click()));
     }
-    await expect(notes).toHaveCount(rows);
+    await expect.poll(() => loaded(page)).toBe(rows);
     const focus: number[] = [];
     await notes.first().focus();
     for (let i = 0; i < SAMPLES; i++) {
@@ -151,7 +135,7 @@ test('profile full search at 20 and ~1,000 loaded rows', async ({ page }) => {
   await page.setViewportSize({ width: 1360, height: 860 });
   const word = `zq${randomBytes(4).toString('hex')}`;
   await page.goto('/');
-  await seed(page, word);
+  await seedMatchingNotes(page, word, TOTAL - 1);
   await page.addInitScript(() => {
     const w = window as unknown as ProfileWindow;
     w.__ev = [];
@@ -169,26 +153,25 @@ test('profile full search at 20 and ~1,000 loaded rows', async ({ page }) => {
   await page.goto(`/search?q=${word}`);
   const cdp = await page.context().newCDPSession(page);
   const main = page.getByRole('main');
-  const notes = main.getByTestId('search-page-note');
-  await expect(notes).toHaveCount(20);
+  await expect.poll(() => loaded(page)).toBe(20);
   const results: Record<string, unknown>[] = [await measure(page, cdp, 20)];
 
   const more = main.getByRole('button', { name: 'Load more' });
   const loadMore: Array<{ rows: number; rate: number; ms: number }> = [];
   for (let i = 0; i < 60 && (await more.count()); i++) {
-    const before = await notes.count();
+    const before = await loaded(page);
     const throttled = before === 20 || before >= 980;
     if (throttled) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     const ms = await interaction(page, async () => {
       await more.click();
-      await expect.poll(() => notes.count()).toBeGreaterThan(before);
+      await expect.poll(() => loaded(page)).toBeGreaterThan(before);
     });
     if (throttled) {
       loadMore.push({ rows: before, rate: 4, ms });
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     }
   }
-  const rows = await notes.count();
+  const rows = await loaded(page);
   await main.getByRole('tab', { name: /^Notes/ }).scrollIntoViewIfNeeded();
   results.push(await measure(page, cdp, rows));
   const out = { total: TOTAL, results, loadMore };
