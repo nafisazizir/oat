@@ -31,9 +31,10 @@ type OptimisticTree = {
   /** Some op is still waiting for the server. */
   saving: boolean;
   requestTrash(open: boolean): void;
+  retryTrash(): void;
   loadMoreTrash(): void;
   trashRows: readonly DocumentNode[];
-  trashStatus: 'loading' | 'error' | 'ready';
+  trashStatus: 'loading' | 'error' | 'retrying' | 'ready';
   hasMoreTrash: boolean;
   moreTrashStatus: 'idle' | 'loading' | 'error';
 };
@@ -65,6 +66,7 @@ export function ShellDataProvider({
   const {
     nodes: trashNodes,
     requestTrash,
+    retryTrash,
     loadMoreTrash,
     trashStatus,
     hasMoreTrash,
@@ -178,6 +180,7 @@ export function ShellDataProvider({
       apply,
       saving,
       requestTrash,
+      retryTrash,
       loadMoreTrash,
       trashRows,
       trashStatus,
@@ -188,6 +191,7 @@ export function ShellDataProvider({
       apply,
       saving,
       requestTrash,
+      retryTrash,
       loadMoreTrash,
       trashRows,
       trashStatus,

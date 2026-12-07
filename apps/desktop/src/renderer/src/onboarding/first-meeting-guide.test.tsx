@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PromptBanner } from '../calendar/prompt-banner.tsx';
-import { NewMeetingButton } from '../meetings/meeting-list.tsx';
+import { NewMeetingButton } from '../meetings/new-meeting-button.tsx';
 import { FirstMeetingGuide } from './first-meeting-guide.tsx';
 
 vi.mock('../bridge.ts', () => ({

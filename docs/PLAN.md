@@ -9,6 +9,9 @@
 - [ ] Twelfth scout finding 9: load only recent Chats in the sidebar.
   [task](tasks/sidebar-recent-chats.md)
 
+- [ ] Thirteenth scout finding 7: retry a failed first Trash load without reopening the dialog.
+  [task](tasks/trash-first-load-retry.md)
+
 - [ ] Twelfth scout finding 7: retry a Desktop page load after a temporary server error.
   [task](tasks/desktop-detail-retry.md)
 
@@ -20,6 +23,9 @@
 
 - [ ] Twelfth scout finding 6: keep unsent questions when the note Ask dock closes.
   [task](tasks/ask-dock-draft.md)
+
+- [ ] Twelfth scout finding 10: remove the unused desktop meeting list.
+  [task](tasks/remove-meeting-list.md)
 
 - [x] Ninth scout finding 5: page My tasks past the 500-item cap.
   [task](tasks/8.4-action-items.md#my-tasks-paging)
@@ -195,6 +201,7 @@ Exit: create/edit pages and meeting notes on desktop and web; content syncs; Mar
   - Follow-up: [responsive search with a thousand loaded results](tasks/3.6-search.md#follow-up-responsive-search-with-a-thousand-loaded-results).
 - [x] 3.7 Audio playback in meeting view: player (mic/system/mixed), click segment → seek, highlight segment while playing; "audio on another device" state · deps: 2.8, 3.4
 - [x] 3.8 Storage settings: retention policy (forever / N days / max GB), per-meeting delete, disk usage, show in Finder · deps: 2.8
+  - Follow-up: [Confirm audio cap deletions against a fresh estimate](tasks/3.8-storage-settings.md#follow-up-confirm-audio-cap-deletions-against-a-fresh-estimate).
 
 - [x] 3.9 Desktop workspace switcher — record meetings into team workspaces (found by 9.4) · deps: 9.2, 5.1, 2.6
 

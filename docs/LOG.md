@@ -598,11 +598,19 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Responsive large search](tasks/3.6-search.md#follow-up-responsive-search-with-a-thousand-loaded-results) ·
   with about 1,000 loaded results, typing drops from 296 to 80 ms per keystroke and Load more from about
   450 to 160 ms (4x CPU throttle); rows are memoized and both tab panels stay mounted.
+- 2026-12-07 · [Remove unused desktop meeting list](tasks/remove-meeting-list.md) · No runtime
+  callers. Chromium rendered identical Home and sidebar screens before and after.
 - 2026-12-07 · [Retry failed Desktop page loads](tasks/desktop-detail-retry.md)
   · A regular page detail 5xx now offers an in-place Retry; 403 and 404 do not.
+- 2026-12-07 · [Audio cap confirmation](tasks/3.8-storage-settings.md#follow-up-confirm-audio-cap-deletions-against-a-fresh-estimate)
+  · Storage changes invalidate the dry run and any open confirmation. The immediate sweep cannot
+  exceed the authorized estimate. Verified with renderer and storage regressions plus fixture-only
+  Chromium runs in light and dark.
 - 2026-12-07 · [Template preview wrapping](tasks/template-preview-wrap.md) · In local Chromium at
   320px, opening the literal prompt keeps the page at 320px wide instead of 641px in both themes.
   The 1280px desktop preview is pixel-identical for the same template.
+- 2026-12-07 · [Retry a failed first Trash load](tasks/trash-first-load-retry.md)
+  · Trash offers in-place recovery for the initial read; continued loading and Restore are unchanged.
 - 2026-12-07 · [Sidebar recent chats](tasks/sidebar-recent-chats.md) · The sidebar requests five
   chats and refreshes after a save or a document access change instead of on route changes.
   The 105-chat browser benchmark cut the initial decoded payload from 23,092 to 1,242 bytes and

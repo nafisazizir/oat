@@ -688,6 +688,30 @@ describe('shared workspace shell', () => {
     expect(restore).toHaveBeenCalledWith('t');
     await waitFor(() => expect(screen.queryByTestId('trash-item')).toBeNull());
   });
+  it('retries a failed first Trash page without reopening the dialog', async () => {
+    type TrashPage = Awaited<ReturnType<LoadTrash>>;
+    let recover!: (page: TrashPage) => void;
+    const recovered = new Promise<TrashPage>((resolve) => {
+      recover = resolve;
+    });
+    const loadTrash = vi
+      .fn<LoadTrash>()
+      .mockRejectedValueOnce(new Error('try again'))
+      .mockReturnValueOnce(recovered);
+    const { user } = setup({ ...data, trash: [] }, false, 'web', {}, loadTrash);
+    await user.click(screen.getByRole('button', { name: 'Open trash' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect((await dialog.findByRole('alert')).textContent).toContain('Couldn’t load trash');
+    await user.click(dialog.getByRole('button', { name: 'Retry' }));
+    const pending = dialog.getByRole('button', { name: 'Retrying…' });
+    expect(document.activeElement).toBe(pending);
+    await user.keyboard('{Enter}');
+    expect(loadTrash).toHaveBeenCalledTimes(2);
+    recover({ nodes: [...data.trash], nextCursor: null });
+    expect(await dialog.findByRole('link', { name: 'Deleted page' })).toBeTruthy();
+    expect(loadTrash.mock.calls.map(([cursor]) => cursor)).toEqual([null, null]);
+    expect(loadTrash.mock.calls[0]?.[1]).toBe(loadTrash.mock.calls[1]?.[1]);
+  });
   it('keeps loaded rows on failure, retries the cursor and preserves pages across a restore refresh', async () => {
     const older = { ...data.trash[0]!, id: 'older', title: 'Older deleted page' };
     const loadTrash = vi

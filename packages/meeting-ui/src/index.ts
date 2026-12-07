@@ -18,7 +18,6 @@ export {
   scheduleLabel,
   type MeetingWhen,
   type Participant,
-  shortWhen,
   speakerOf,
   startsGroup,
   type TranscriptItem,

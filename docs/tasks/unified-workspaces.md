@@ -328,8 +328,8 @@ What was decided, and what a reviewer needs to know.
 
 **The split** (`packages/core/src/sections.ts`, unit tests `sections.test.ts`; shared by web and desktop)
 - `sidebarSection(item, userId)`: **Private** = `visibility === 'private'` **and** `ownerId === userId`;
-  everything else the viewer can read is **Shared**. `splitSections` (flat lists, desktop), `sectionTree`
-  (tree: a section's items and its top level), `SECTION_INFO` (labels + empty-state lines), `visibilityLabel`
+  everything else the viewer can read is **Shared**. `sectionTree` (a section's items and its top level),
+  `SECTION_INFO` (labels), `visibilityLabel`
   / `visibilityBadge` (wording). Display only: nothing here authorises a read and `permissions.ts` is
   untouched. A private item that is not the viewer's is never filed under Private.
 - Decided: the split is **per item**, not per top-level ancestor. My private page inside a shared folder is a
@@ -340,8 +340,8 @@ What was decided, and what a reviewer needs to know.
 - Web: `lib/tree.ts` (`areaOf`, `sectionOf`, `rootsOf` take the user id), `page-tree.tsx`. A note changes
   section without reload because the Share dialog already refreshes the shell data. Dropping a row on the
   other section's label is still refused (now: "To change who can see it, open it and use Share").
-- Desktop: `MeetingNoteSummary` gained `ownerId`; `MeetingList` renders the two sections from
-  `splitSections`; a change arriving by sync re-renders it (`meetings:changed`). `MeetingNotes.list()` also
+- Desktop: `MeetingNoteSummary` gained `ownerId`. The shared sidebar tree now renders both sections;
+  the original desktop-only list and its tests were [retired](remove-meeting-list.md). `MeetingNotes.list()`
   drops a private note that isn't mine should one ever be in the local store (sync never sends one).
 - New notes are Private everywhere — verified, no change needed: web "New note" and the `+` of Private, web
   calendar notes (`calendar-notes.ts`), sync push (`push.ts`), desktop `createMeeting` (recordings and
