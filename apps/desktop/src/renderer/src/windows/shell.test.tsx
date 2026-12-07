@@ -858,7 +858,7 @@ describe('desktop shell', () => {
           (req as OatRequest | undefined)?.path === '/api/folders',
       ).length;
     const bootCalls = folderTreeCalls();
-    expect(bootCalls).toBe(1);
+    expect(bootCalls).toBe(0);
 
     await userEvent.click(folderLink);
     expect(await screen.findByRole('heading', { name: 'Projects' })).toBeTruthy();

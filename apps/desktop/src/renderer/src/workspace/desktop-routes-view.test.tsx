@@ -2,23 +2,26 @@
 import { OatApiError } from '@oat/client';
 import type * as WorkspaceUi from '@oat/workspace-ui';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DesktopRoutesView } from './desktop-routes-view';
 
 const model = vi.hoisted(() => ({
   get: vi.fn(),
   folderTree: vi.fn(),
+  folderChildren: vi.fn(),
   list: vi.fn(),
   refresh: vi.fn(),
   navigate: vi.fn(),
   call: vi.fn(),
   online: true,
   documents: [] as WorkspaceUi.DocumentNode[],
-  shellFolderViewProps: [] as { folder: unknown }[],
 }));
 vi.mock('../bridge', () => ({ call: model.call }));
 vi.mock('../lib/api', () => ({
-  api: { documents: { get: model.get }, folders: { tree: model.folderTree } },
+  api: {
+    documents: { get: model.get },
+    folders: { tree: model.folderTree, children: model.folderChildren },
+  },
   apiTransport: vi.fn(),
 }));
 vi.mock('@oat/workspace-ui', async (original) => ({
@@ -37,28 +40,6 @@ vi.mock('@oat/workspace-ui', async (original) => ({
     workspaces: [{ id: 'w', name: 'Workspace', members: 1, role: 'owner' }],
     canJoin: false,
   }),
-  ShellFolderView: ({
-    folder,
-  }: {
-    folder: { id: string; name: string; visibility: string; access: { edit: boolean } };
-  }) => {
-    model.shellFolderViewProps.push({ folder });
-    const children = model.documents.filter((node) => node.parentId === folder.id);
-    return (
-      <section data-testid="shell-folder-view" data-edit={String(folder.access.edit)}>
-        <h1>{folder.name}</h1>
-        {children.length === 0 ? (
-          <p>This folder is empty</p>
-        ) : (
-          <ul>
-            {children.map((child) => (
-              <li key={child.id}>{child.title}</li>
-            ))}
-          </ul>
-        )}
-      </section>
-    );
-  },
   JoinWorkspace: ({
     email,
     onHome,
@@ -87,6 +68,31 @@ vi.mock('@oat/workspace-ui', async (original) => ({
     </>
   ),
 }));
+vi.mock('@oat/workspace-ui/paged-folder-view', () => ({
+  PagedFolderView: ({
+    folder,
+    initial,
+  }: {
+    folder: { id: string; name: string; visibility: string; access: { edit: boolean } };
+    initial: { nodes: WorkspaceUi.DocumentNode[] };
+  }) => {
+    const children = initial.nodes;
+    return (
+      <section data-testid="shell-folder-view" data-edit={String(folder.access.edit)}>
+        <h1>{folder.name}</h1>
+        {children.length === 0 ? (
+          <p>This folder is empty</p>
+        ) : (
+          <ul>
+            {children.map((child) => (
+              <li key={child.id}>{child.title}</li>
+            ))}
+          </ul>
+        )}
+      </section>
+    );
+  },
+}));
 vi.mock('./page-assistant', () => ({
   AssistantPageEditor: () => (
     <div className="oat-editor">
@@ -95,6 +101,17 @@ vi.mock('./page-assistant', () => ({
     </div>
   ),
 }));
+beforeEach(() => {
+  model.folderChildren.mockReset().mockImplementation(async (id: string) => {
+    const node = model.documents.find((doc) => doc.id === id && doc.kind === 'folder');
+    if (!node) throw new Error('Folder not found');
+    return {
+      folder: { ...node, name: node.title, workspaceId: 'w' },
+      nodes: model.documents.filter((doc) => doc.parentId === id),
+      nextCursor: null,
+    };
+  });
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -103,7 +120,6 @@ afterEach(() => {
   model.folderTree.mockReset();
   model.online = true;
   model.documents = [];
-  model.shellFolderViewProps = [];
 });
 
 it('consumes document query.block after loading and refocuses on same-page citation changes', async () => {
@@ -246,7 +262,7 @@ it('retains invitations during account switching and clears them on decline with
   expect(model.call.mock.calls).toEqual([['auth:sign-out'], ['navigation:clear']]);
 });
 
-it('renders empty and non-empty folders from shell data across repeated opens without refetching the tree', () => {
+it('loads a bounded page across repeated folder opens without refetching the tree', async () => {
   model.documents = [
     {
       id: 'folder-empty',
@@ -286,7 +302,7 @@ it('renders empty and non-empty folders from shell data across repeated opens wi
       meeting={<div data-testid="home-view" />}
     />,
   );
-  expect(screen.getByRole('heading', { name: 'Clinic resources' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Clinic resources' })).toBeTruthy();
   expect(screen.getByText('This folder is empty')).toBeTruthy();
 
   rerender(
@@ -303,7 +319,7 @@ it('renders empty and non-empty folders from shell data across repeated opens wi
       meeting={<div data-testid="home-view" />}
     />,
   );
-  expect(screen.getByRole('heading', { name: 'Clinic resources' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Clinic resources' })).toBeTruthy();
   const firstScrollContainer = container.querySelector('[data-selectable]');
   expect(firstScrollContainer).toBeTruthy();
 
@@ -314,10 +330,15 @@ it('renders empty and non-empty folders from shell data across repeated opens wi
       meeting={<div data-testid="home-view" />}
     />,
   );
-  expect(screen.getByRole('heading', { name: 'Team notes' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Team notes' })).toBeTruthy();
   expect(screen.getByText('Sprint plan')).toBeTruthy();
   expect(container.querySelector('[data-selectable]')).not.toBe(firstScrollContainer);
   expect(model.folderTree).not.toHaveBeenCalled();
+  expect(model.folderChildren.mock.calls).toEqual([
+    ['folder-empty'],
+    ['folder-empty'],
+    ['folder-full'],
+  ]);
   expect(model.get).not.toHaveBeenCalled();
 });
 
@@ -337,7 +358,7 @@ it('reflects shell folder renames, permission changes, offline state, and deleti
   const { rerender } = render(
     <DesktopRoutesView route={{ view: 'document', id: 'folder-1' }} notes={[]} meeting={null} />,
   );
-  expect(screen.getByTestId('shell-folder-view').getAttribute('data-edit')).toBe('true');
+  expect((await screen.findByTestId('shell-folder-view')).getAttribute('data-edit')).toBe('true');
 
   model.documents = [
     {
