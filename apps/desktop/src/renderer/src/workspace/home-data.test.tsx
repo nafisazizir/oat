@@ -10,6 +10,8 @@ const model = vi.hoisted(() => ({
   load: vi.fn(),
   call: vi.fn(),
   trashByIds: vi.fn(),
+  homePage: vi.fn(),
+  sidebarPage: vi.fn(),
   joinable: vi.fn(),
   subscribe: vi.fn(() => () => {}),
   online: true,
@@ -24,7 +26,11 @@ vi.mock('../bridge', () => ({
   bridge: () => ({ subscribe: model.subscribe }),
 }));
 vi.mock('../lib/api', () => ({
-  api: { documents: { trashByIds: model.trashByIds }, workspaces: { joinable: model.joinable } },
+  api: {
+    documents: { trashByIds: model.trashByIds, homePage: model.homePage },
+    workspaces: { joinable: model.joinable },
+    sidebar: { page: model.sidebarPage },
+  },
 }));
 vi.mock('./api-status', () => ({ useApiOnline: () => model.online }));
 const user: DesktopUser = { id: 'u', name: 'Ada', email: 'ada@test.dev' };
@@ -42,22 +48,24 @@ const pending: MeetingNoteSummary = {
   createdAt: '2026-11-21T10:00:00Z',
   pending: true,
 };
+const page = {
+  id: 'page',
+  title: 'Server page',
+  kind: 'page',
+  updatedAt: pending.createdAt,
+  parentId: null,
+  folderId: null,
+  visibility: 'private',
+  ownerId: 'u',
+  access: { edit: true, delete: true },
+};
 const server = {
   user: { ...user, image: null },
   workspace,
   workspaces: [workspace],
-  documents: [
-    {
-      id: 'page',
-      title: 'Server page',
-      kind: 'page',
-      updatedAt: pending.createdAt,
-      parentId: null,
-      visibility: 'private',
-      ownerId: 'u',
-      access: { edit: true, delete: true },
-    },
-  ],
+  documents: [page],
+  homePage: { documents: [page], nextOffset: null },
+  sidebarOffsets: { private: null, shared: null },
   trash: [],
   canJoin: false,
 };
@@ -66,6 +74,8 @@ beforeEach(() => {
   model.joinable.mockReset().mockResolvedValue({ invites: [], workspaces: [] });
   model.trashByIds.mockReset().mockResolvedValue([]);
   mockMeetingNotes([]);
+  model.homePage.mockReset();
+  model.sidebarPage.mockReset().mockResolvedValue({ nodes: [], nextOffset: null });
   model.online = true;
 });
 afterEach(cleanup);
@@ -276,4 +286,67 @@ it('recognizes the previously opened trashed meeting when navigating back offlin
   expect(result.current.data.trash).toContainEqual(
     expect.objectContaining({ id: 'first-meeting', kind: 'meeting' }),
   );
+});
+
+it('bounds Home, retries a failed continuation, and loads sidebar pages independently', async () => {
+  const documents = Array.from({ length: 25 }, (_, i) => ({
+    ...page,
+    id: `note-${i}`,
+    updatedAt: new Date(Date.parse(pending.createdAt) - i * 60_000).toISOString(),
+  }));
+  model.load.mockResolvedValue({
+    ...server,
+    homePage: { documents: documents.slice(0, 24), nextOffset: 24 },
+    sidebarOffsets: { private: 24, shared: null },
+  });
+  model.homePage.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({
+    documents: [documents[24]],
+    nextOffset: null,
+  });
+  mockMeetingNotes([pending]);
+  const { result } = renderHook(() => useDesktopShellData(user, snapshot, null, 0));
+  await waitFor(() => expect(result.current.home.documents).toHaveLength(24));
+  expect(result.current.home.hasMore).toBe(true);
+  expect(model.homePage).not.toHaveBeenCalled();
+  await act(async () => result.current.pagination?.loadMore('private', null));
+  expect(model.sidebarPage).toHaveBeenCalledWith(
+    { area: 'private', parentId: null, offset: 24, workspaceId: 'w' },
+    { signal: expect.any(AbortSignal) },
+  );
+  expect(model.homePage).not.toHaveBeenCalled();
+  await act(async () => result.current.home.loadMore());
+  expect(result.current.home.moreError).toBe(true);
+  expect(result.current.home.documents).toHaveLength(24);
+  await act(async () => result.current.home.loadMore());
+  expect(model.homePage).toHaveBeenLastCalledWith(
+    { workspaceId: 'w', offset: 24 },
+    { signal: expect.any(AbortSignal) },
+  );
+  expect(result.current.home.documents.map(({ id }) => id)).toEqual([
+    documents[0]!.id,
+    pending.documentId,
+    ...documents.slice(1).map(({ id }) => id),
+  ]);
+  expect(result.current.home.hasMore).toBe(false);
+});
+
+it('shows older saved notes on demand without an API call when offline', async () => {
+  model.online = false;
+  model.load.mockRejectedValue(new Error('offline'));
+  const notes = Array.from({ length: 25 }, (_, i) => ({
+    ...pending,
+    documentId: `cached-${i}`,
+    pending: false,
+  }));
+  mockMeetingNotes(notes);
+  const { result } = renderHook(() => useDesktopShellData(user, snapshot, null, 0));
+  await waitFor(() => expect(result.current.home.documents).toHaveLength(24));
+  await waitFor(() => expect(result.current.home.error).toContain('Couldn’t load notes'));
+  expect(result.current.home.documents).toHaveLength(24);
+  act(() => {
+    void result.current.home.loadMore();
+  });
+  expect(result.current.home.documents).toHaveLength(25);
+  expect(result.current.home.hasMore).toBe(false);
+  expect(model.homePage).not.toHaveBeenCalled();
 });

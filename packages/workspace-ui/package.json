@@ -20,6 +20,7 @@
     "./page-editor": "./src/page-editor.tsx",
     "./share-dialog": "./src/share-dialog.tsx",
     "./folder-view": "./src/folder-view.tsx",
+    "./paged-folder-view": "./src/paged-folder-view.tsx",
     "./page": "./src/page.tsx",
     "./templates-gallery": "./src/templates-gallery.tsx",
     "./template-view": "./src/template-view.tsx",
