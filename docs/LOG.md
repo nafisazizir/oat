@@ -597,3 +597,5 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   450 to 160 ms (4x CPU throttle); rows are memoized and both tab panels stay mounted.
 - 2026-12-07 · [Retry failed Desktop page loads](tasks/desktop-detail-retry.md)
   · A regular page detail 5xx now offers an in-place Retry; 403 and 404 do not.
+- 2026-12-07 · [Name Trash Restore buttons](tasks/trash-restore-names.md)
+  · Local Chromium verified note-specific accessible names and keyboard focus moving to the next or previous Restore button, then Close when the last row is restored.

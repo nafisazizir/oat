@@ -20,7 +20,7 @@ import {
 } from '@oat/ui/components/item';
 import { IconArrowBackUp, IconFileText, IconNotes, IconTrash } from '@tabler/icons-react';
 import { useWorkspaceHost } from './host';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { type DocumentNode, titleOf } from './tree';
 
@@ -53,9 +53,24 @@ export function TrashDialog({
     moreTrashStatus,
   } = useOptimisticTree();
   const { online } = useWorkspaceHost();
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  function moveRestoreFocus(button: HTMLButtonElement) {
+    const content = contentRef.current;
+    if (!content || button !== button.ownerDocument.activeElement) return;
+    const buttons = Array.from(content.querySelectorAll<HTMLButtonElement>('[data-trash-restore]'));
+    const index = buttons.indexOf(button);
+    const target =
+      buttons[index + 1] ??
+      buttons[index - 1] ??
+      content.querySelector<HTMLButtonElement>('[data-slot="dialog-close"]');
+    target?.focus();
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        ref={contentRef}
         data-testid="trash-dialog"
         className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg"
       >
@@ -82,7 +97,12 @@ export function TrashDialog({
             {trash.length > 0 && (
               <ItemGroup className="-mx-2 max-h-96 min-h-0 gap-0.5 overflow-y-auto">
                 {trash.map((node) => (
-                  <TrashRow key={node.id} node={node} onNavigate={() => onOpenChange(false)} />
+                  <TrashRow
+                    key={node.id}
+                    node={node}
+                    onNavigate={() => onOpenChange(false)}
+                    moveRestoreFocus={moveRestoreFocus}
+                  />
                 ))}
               </ItemGroup>
             )}
@@ -109,7 +129,15 @@ export function TrashDialog({
   );
 }
 
-function TrashRow({ node, onNavigate }: { node: DocumentNode; onNavigate: () => void }) {
+function TrashRow({
+  node,
+  onNavigate,
+  moveRestoreFocus,
+}: {
+  node: DocumentNode;
+  onNavigate: () => void;
+  moveRestoreFocus: (button: HTMLButtonElement) => void;
+}) {
   const { Link } = useWorkspaceHost();
   const { restore, deleteForever } = useTreeActions();
   const [confirming, setConfirming] = useState(false);
@@ -135,7 +163,16 @@ function TrashRow({ node, onNavigate }: { node: DocumentNode; onNavigate: () => 
       </ItemContent>
       {node.access.delete && (
         <ItemActions className="gap-1">
-          <Button size="sm" variant="ghost" onClick={() => void restore(node)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={`Restore ${title}`}
+            data-trash-restore=""
+            onClick={(event) => {
+              moveRestoreFocus(event.currentTarget);
+              void restore(node);
+            }}
+          >
             <IconArrowBackUp data-icon="inline-start" />
             Restore
           </Button>
