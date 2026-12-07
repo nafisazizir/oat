@@ -1,6 +1,7 @@
 import { type Actor } from './actor.ts';
 import { summaryColumns, toSummary } from './documents.ts';
 import { notFound } from './errors.ts';
+import { HOME_PAGE_SIZE } from './dto/api-types.ts';
 import { readableFolder, requireMember, toFolderSummary } from './folders.ts';
 import { canReadDocument, canReadFolder } from '@oat/core';
 import type { SidebarSection } from '@oat/core/sections';
@@ -19,7 +20,7 @@ import {
   type SQLWrapper,
 } from 'drizzle-orm';
 
-export const DOCUMENT_PAGE_SIZE = 24;
+export const DOCUMENT_PAGE_SIZE = HOME_PAGE_SIZE;
 
 export async function listSidebarNodesById(
   db: Db,

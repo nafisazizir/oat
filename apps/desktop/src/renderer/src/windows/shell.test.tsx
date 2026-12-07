@@ -224,26 +224,40 @@ beforeEach(() => {
       if (model.apiFailure)
         return { status: 500, body: { error: { code: 'internal', message: 'Unavailable' } } };
       let body: unknown = [];
-      if (request?.path === '/api/folders' && model.showFolder)
-        body = [
-          {
-            id: 'folder',
-            workspaceId: 'workspace',
-            ownerId: 'user',
-            parentId: null,
-            name: model.folderName,
-            visibility: 'private',
-            createdAt: '2026-11-20T00:00:00.000Z',
-            updatedAt: '2026-11-20T00:00:00.000Z',
-            access: { edit: true, delete: true },
-          },
-        ];
+      const folder = {
+        id: 'folder',
+        workspaceId: 'workspace',
+        ownerId: 'user',
+        parentId: null,
+        name: model.folderName,
+        visibility: 'private',
+        createdAt: '2026-11-20T00:00:00.000Z',
+        updatedAt: '2026-11-20T00:00:00.000Z',
+        access: { edit: true, delete: true },
+      };
+      if (request?.path === '/api/folders') body = model.showFolder ? [folder] : [];
+      if (request?.path === '/api/folders/folder/children')
+        body = { folder, nodes: [], nextCursor: null };
       if (request?.path === '/api/workspaces')
         body = {
           activeWorkspaceId: 'workspace',
           workspaces: [{ ...model.snapshot.workspaces[0], memberCount: 1 }],
         };
       if (request?.path === '/api/workspaces/joinable') body = { invites: [], workspaces: [] };
+      if (request?.path === '/api/sidebar') {
+        const empty = { nodes: [], nextOffset: null };
+        const nodes = [
+          ...(model.showFolder ? [{ ...folder, kind: 'folder', title: folder.name }] : []),
+          ...(model.trashMeeting ? [] : [{ ...model.page, parentId: model.page.folderId }]),
+        ];
+        body = request.query?.shell
+          ? {
+              private: { nodes, nextOffset: null },
+              shared: empty,
+              home: { documents: model.trashMeeting ? [] : [model.page.id], nextOffset: null },
+            }
+          : empty;
+      }
       if (request?.path === '/api/documents')
         body = request.query?.trash
           ? model.trashMeeting && JSON.parse(String(request.query.ids)).includes(model.page.id)
@@ -844,7 +858,7 @@ describe('desktop shell', () => {
           (req as OatRequest | undefined)?.path === '/api/folders',
       ).length;
     const bootCalls = folderTreeCalls();
-    expect(bootCalls).toBe(1);
+    expect(bootCalls).toBe(0);
 
     await userEvent.click(folderLink);
     expect(await screen.findByRole('heading', { name: 'Projects' })).toBeTruthy();

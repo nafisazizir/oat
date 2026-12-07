@@ -121,6 +121,7 @@ export class MeetingNotes {
           documentId: n.documentId,
           meetingId: n.meetingId,
           workspaceId: n.workspaceId,
+          folderId: n.folderId,
           ownerId: n.ownerId,
           title: n.title,
           visibility: n.visibility,

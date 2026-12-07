@@ -22,6 +22,7 @@ export const meetingNoteSummarySchema = z.object({
   documentId,
   meetingId: z.string().nullable(),
   workspaceId: z.string(),
+  folderId: z.string().nullable().optional(),
   /** Who the note belongs to: with `visibility` it decides Private or Shared in the sidebar (D-36). */
   ownerId: z.string(),
   title: z.string(),
