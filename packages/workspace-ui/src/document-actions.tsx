@@ -68,6 +68,7 @@ export function DocumentRemoveAction({
   if (!node.access.delete) return null;
   return (
     <Button
+      size="sm"
       variant="ghost"
       disabled={disabled || pending || !host.online}
       onClick={() => void remove()}
@@ -123,7 +124,10 @@ export function MoreActions({ children }: { children: ReactNode }) {
       >
         <IconDots />
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-auto items-stretch">
+      <PopoverContent
+        align="end"
+        className="w-auto items-stretch gap-1 p-2 [&_[data-slot=button]]:w-full [&_[data-slot=button]]:justify-start"
+      >
         {children}
       </PopoverContent>
     </Popover>

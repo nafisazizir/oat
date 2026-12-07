@@ -35,7 +35,7 @@ import {
   workspace,
   workspaceDomain,
 } from '@oat/db';
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { loadPermissionContext, lockUser } from './workspaces.ts';
 
@@ -454,6 +454,72 @@ export interface PendingInvite {
   createdAt: Date;
 }
 
+export const PENDING_INVITES_PAGE_SIZE = 25;
+export const MAX_PENDING_INVITES_PAGE_SIZE = 100;
+
+export interface PendingInvitesPage {
+  invites: PendingInvite[];
+  total: number;
+  nextCursor: string | null;
+}
+
+export interface PendingInviteCursor {
+  createdAtIso: string;
+  id: string;
+}
+
+const ISO_TIMESTAMPTZ_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
+
+export function encodePendingInviteCursor(cursor: PendingInviteCursor): string {
+  return Buffer.from(JSON.stringify({ c: cursor.createdAtIso, i: cursor.id }), 'utf8').toString(
+    'base64url',
+  );
+}
+
+export function decodePendingInviteCursor(raw: string): PendingInviteCursor | null {
+  if (!raw || raw.length > 512) return null;
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const { c, i } = parsed as { c?: unknown; i?: unknown };
+    if (typeof c !== 'string' || typeof i !== 'string' || i.length === 0 || i.length > 100) {
+      return null;
+    }
+    if (!ISO_TIMESTAMPTZ_RE.test(c) || !Number.isFinite(Date.parse(c))) return null;
+    return { createdAtIso: c, id: i };
+  } catch {
+    return null;
+  }
+}
+
+function escapeLike(input: string): string {
+  return input.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
+}
+
+function toPendingInvite(
+  row: {
+    id: string;
+    email: string;
+    role: Role;
+    status: string;
+    expiresAt: Date;
+    createdAt: Date;
+    inviterName: string | null;
+    inviterEmail: string;
+  },
+  now: Date,
+): PendingInvite {
+  return {
+    id: row.id,
+    email: row.email,
+    role: row.role,
+    state: inviteState(row, now) === 'expired' ? 'expired' : 'pending',
+    expiresAt: row.expiresAt,
+    invitedBy: row.inviterName?.trim() || row.inviterEmail,
+    createdAt: row.createdAt,
+  };
+}
+
 /** Invitations still waiting for an answer (including expired ones, which can be resent), newest first. */
 export async function listPendingInvites(db: Db, workspaceId: string): Promise<PendingInvite[]> {
   const rows = await db
@@ -470,17 +536,77 @@ export async function listPendingInvites(db: Db, workspaceId: string): Promise<P
     .from(invite)
     .innerJoin(user, eq(user.id, invite.inviterId))
     .where(and(eq(invite.workspaceId, workspaceId), eq(invite.status, 'pending')))
-    .orderBy(desc(invite.createdAt));
+    .orderBy(desc(invite.createdAt), desc(invite.id));
   const now = new Date();
-  return rows.map((r) => ({
-    id: r.id,
-    email: r.email,
-    role: r.role,
-    state: inviteState(r, now) === 'expired' ? 'expired' : 'pending',
-    expiresAt: r.expiresAt,
-    invitedBy: r.inviterName?.trim() || r.inviterEmail,
-    createdAt: r.createdAt,
-  }));
+  return rows.map((r) => toPendingInvite(r, now));
+}
+
+/**
+ * A bounded, searchable keyset page of pending/expired invitations, newest first. Keyset pagination
+ * (`createdAt`, `id`) prevents revoking an invite on page 1 from shifting or skipping rows on page 2.
+ */
+export async function listPendingInvitesPage(
+  db: Db,
+  workspaceId: string,
+  options: { limit?: number; cursor?: PendingInviteCursor | null; query?: string | null } = {},
+): Promise<PendingInvitesPage> {
+  const limit = Math.max(
+    1,
+    Math.min(Math.trunc(options.limit ?? PENDING_INVITES_PAGE_SIZE), MAX_PENDING_INVITES_PAGE_SIZE),
+  );
+  const query = options.query?.trim() ?? '';
+  const baseWhere = and(
+    eq(invite.workspaceId, workspaceId),
+    eq(invite.status, 'pending'),
+    query ? ilike(invite.email, `%${escapeLike(query)}%`) : undefined,
+  );
+  const cursor = options.cursor ?? null;
+  const pageWhere = cursor
+    ? and(
+        baseWhere,
+        or(
+          sql`${invite.createdAt} < ${cursor.createdAtIso}::timestamptz`,
+          and(
+            sql`${invite.createdAt} = ${cursor.createdAtIso}::timestamptz`,
+            lt(invite.id, cursor.id),
+          ),
+        ),
+      )
+    : baseWhere;
+
+  const [countRows, rows] = await Promise.all([
+    db.select({ total: count() }).from(invite).where(baseWhere),
+    db
+      .select({
+        id: invite.id,
+        email: invite.email,
+        role: invite.role,
+        status: invite.status,
+        expiresAt: invite.expiresAt,
+        createdAt: invite.createdAt,
+        createdAtIso: sql<string>`to_char(${invite.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+        inviterName: user.name,
+        inviterEmail: user.email,
+      })
+      .from(invite)
+      .innerJoin(user, eq(user.id, invite.inviterId))
+      .where(pageWhere)
+      .orderBy(desc(invite.createdAt), desc(invite.id))
+      .limit(limit + 1),
+  ]);
+
+  const hasMore = rows.length > limit;
+  const slice = hasMore ? rows.slice(0, limit) : rows;
+  const last = slice.at(-1);
+  const now = new Date();
+  return {
+    invites: slice.map((r) => toPendingInvite(r, now)),
+    total: Number(countRows[0]?.total ?? 0),
+    nextCursor:
+      hasMore && last
+        ? encodePendingInviteCursor({ createdAtIso: last.createdAtIso, id: last.id })
+        : null,
+  };
 }
 
 export interface InviteDetails {

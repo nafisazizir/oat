@@ -238,6 +238,57 @@ describe('ShareDialog', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Share' }));
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Sharing denied');
   });
+  it('cannot copy a cached link while reopening, and copies the refreshed link afterward', async () => {
+    const { Wrapper, host } = fake();
+    const oldLink: DocumentSharing = { ...sharing, visibility: 'link', sharePath: '/share/old' };
+    let finish!: (settings: DocumentSharing) => void;
+    const pending = new Promise<DocumentSharing>((resolve) => (finish = resolve));
+    const loadSharing = vi
+      .spyOn(host.client.documents, 'sharing')
+      .mockResolvedValueOnce(oldLink)
+      .mockReturnValueOnce(pending);
+    const user = userEvent.setup();
+    render(<ShareDialog documentId={doc.id} />, { wrapper: Wrapper });
+
+    await user.click(screen.getByRole('button', { name: 'Share' }));
+    await user.click(await screen.findByRole('button', { name: 'Copy link' }));
+    expect(await navigator.clipboard.readText()).toBe('https://oat.example/share/old');
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(screen.getByRole('button', { name: 'Share' }));
+
+    expect(loadSharing).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
+    expect(screen.queryByTestId('share-link')).toBeNull();
+    expect(screen.getByRole('status', { name: 'Loading sharing settings' })).toBeTruthy();
+
+    await act(async () => finish({ ...oldLink, sharePath: '/share/new' }));
+    const copy = await screen.findByRole('button', { name: 'Copy link' });
+    expect(copy.textContent).toBe('Copy');
+    await user.click(copy);
+    expect(await navigator.clipboard.readText()).toBe('https://oat.example/share/new');
+  });
+  it('offers retry without exposing the cached link when a reopen fails', async () => {
+    const { Wrapper, host } = fake();
+    const oldLink: DocumentSharing = { ...sharing, visibility: 'link', sharePath: '/share/old' };
+    vi.spyOn(host.client.documents, 'sharing')
+      .mockResolvedValueOnce(oldLink)
+      .mockRejectedValueOnce(new OatApiError(503, 'unavailable', 'Sharing is down'))
+      .mockResolvedValueOnce({ ...oldLink, sharePath: '/share/new' });
+    const user = userEvent.setup();
+    render(<ShareDialog documentId={doc.id} />, { wrapper: Wrapper });
+
+    await user.click(screen.getByRole('button', { name: 'Share' }));
+    await screen.findByRole('button', { name: 'Copy link' });
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(screen.getByRole('button', { name: 'Share' }));
+
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Sharing is down');
+    expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
+    expect(screen.queryByTestId('share-link')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await user.click(await screen.findByRole('button', { name: 'Copy link' }));
+    expect(await navigator.clipboard.readText()).toBe('https://oat.example/share/new');
+  });
   it('retries a failed sharing load without closing the dialog', async () => {
     const { Wrapper, host, updateSharing } = fake();
     const loadSharing = vi.spyOn(host.client.documents, 'sharing');
