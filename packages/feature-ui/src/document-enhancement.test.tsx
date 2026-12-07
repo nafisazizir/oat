@@ -3,6 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { createOatClient, type OatClient, type OatRequest, type OatResponse } from '@oat/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { EnhancementDto } from '@oat/services/dto/enhance';
+import { noteToastId } from './use-note-versions';
 import { useDocumentEnhancement, type DocumentWriteAdapter } from './document-enhancement';
 import { enhancementSource } from './enhance-client';
 
@@ -175,7 +176,7 @@ it('uses an unapplied enhanced body through the version-checked restore, after c
   );
   expect(model.toast.success).toHaveBeenCalledWith('Enhanced version in use', expect.anything());
 });
-it('shows a note saved elsewhere before replacing it, then restores on that version instead of a stale one', async () => {
+it('confirms before replacing a note saved elsewhere, then restores on that version instead of a stale one', async () => {
   const env = setup({ applied: false, edited: true, serverVersion: 3 });
   await offerEnhanced(env);
   await waitFor(() =>
@@ -184,20 +185,20 @@ it('shows a note saved elsewhere before replacing it, then restores on that vers
       changedElsewhere: true,
     }),
   );
-  expect(env.apply).toHaveBeenCalledWith({ version: 3, contentJson: elsewhere, updatedAt: now });
+  expect(env.apply).not.toHaveBeenCalled();
   expect(restoreCall(env)).toBeUndefined();
   await act(async () => env.result.current.versions.confirmPending());
   await waitFor(() =>
     expect(restoreCall(env)).toMatchObject({ body: { baseVersion: 3, target: 'output' } }),
   );
 });
-it('replaces nothing when the user cancels after seeing a note saved elsewhere', async () => {
+it('replaces nothing when the user cancels over a note saved elsewhere', async () => {
   const env = setup({ applied: false, serverVersion: 3 });
   await offerEnhanced(env);
   await waitFor(() => expect(env.result.current.versions.pending?.changedElsewhere).toBe(true));
   act(() => env.result.current.versions.cancelPending());
   expect(restoreCall(env)).toBeUndefined();
-  expect(env.apply).toHaveBeenCalledTimes(1);
+  expect(env.apply).not.toHaveBeenCalled();
 });
 it('awaits the captured restore writer and sends the current settled server version', async () => {
   const env = setup();
@@ -306,3 +307,8 @@ it.each(['empty', 'invalid', 'forbidden'])(
     expect(handler).toHaveBeenCalledOnce();
   },
 );
+it('dismisses the note’s toast when its editor goes, so no action outlives the editor it acts on', () => {
+  const env = setup();
+  env.unmount();
+  expect(model.toast.dismiss).toHaveBeenCalledWith(noteToastId('d'));
+});

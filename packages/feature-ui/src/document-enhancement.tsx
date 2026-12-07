@@ -1,6 +1,7 @@
 'use client';
 
 import type { JSONContent } from '@oat/editor';
+import { useEffect } from 'react';
 import { toast } from 'sonner';
 import { EnhanceError } from './enhance-controls';
 import { EnhancePreview } from './enhance-preview';
@@ -37,6 +38,8 @@ export function useDocumentEnhancement({
     prepareApply: host.prepareApply,
     onRestored: (doc) => host.prepareApply()(doc),
   });
+  // This note's toast actions act on this editor: they go when it does.
+  useEffect(() => () => void toast.dismiss(noteToastId(documentId)), [documentId]);
   const enhancement = useEnhancement({
     documentId,
     loadedVersion,
@@ -68,8 +71,8 @@ export function useDocumentEnhancement({
               label: 'Use enhanced version',
               // A restore of this run's output: version-checked, and the note it replaces is kept in history.
               onClick: () =>
-                void versions.guard('enhanced', async () => {
-                  if (await versions.restore(run.id, 'output'))
+                void versions.guard('enhanced', async (baseVersion) => {
+                  if (await versions.restore(run.id, 'output', baseVersion))
                     toast.success('Enhanced version in use', {
                       id: noteToastId(documentId),
                       description: 'The note it replaced is in Note history.',

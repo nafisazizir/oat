@@ -315,14 +315,10 @@ test('a note saved elsewhere mid-enhance: “Use enhanced version” restores th
   await expect(offer).toBeVisible({ timeout: 60_000 });
   await expect(editor(page).locator('[data-origin="ai"]')).toHaveCount(0);
 
-  // The explicit choice shows the note saved elsewhere, asks, then restores on top of it (no 409).
+  // The explicit choice asks first, then restores on top of the note saved elsewhere (no 409).
   await offer.getByRole('button', { name: 'Use enhanced version' }).click();
   const confirm = page.getByTestId('replace-confirm');
   await expect(confirm).toContainText('This note changed elsewhere');
-  // Behind the modal dialog, so outside the accessibility tree.
-  await expect(page.getByRole('textbox', { name: 'Note', includeHidden: true })).toContainText(
-    'Saved in another tab',
-  );
   await page.getByTestId('replace-confirm-action').click();
   await expect(activeToasts.getByText('Enhanced version in use')).toBeVisible();
   await expect(activeToasts.getByText('Couldn’t use the enhanced version')).toHaveCount(0);

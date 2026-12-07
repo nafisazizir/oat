@@ -54,7 +54,7 @@ const CONFIRM: Record<ReplaceKind, { title: string; description: string; action:
 /** The note was saved elsewhere: the editor now shows that version, and the replace would replace it. */
 const CHANGED_ELSEWHERE = {
   title: 'This note changed elsewhere',
-  description: `You’re now seeing its latest saved version. Continuing replaces it. ${SAVED}`,
+  description: `It was saved somewhere else since you opened it. Continuing replaces that latest version. ${SAVED}`,
 };
 
 /** When the check itself failed: ask anyway (fail safe), without claiming there are edits. */
