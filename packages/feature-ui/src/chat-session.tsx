@@ -23,7 +23,15 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { DefaultChatTransport } from 'ai';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { describeChatError } from './chat-client';
 import { DockControlsOutlet } from './note-dock-controls';
@@ -73,7 +81,9 @@ function holdThread(initialId: string | null) {
   return {
     read: () => id,
     remember: (threadId: string) => {
-      id ??= threadId;
+      if (id !== null) return false;
+      id = threadId;
+      return true;
     },
   };
 }
@@ -88,6 +98,7 @@ function createTransport(
   transport: OatTransport,
   beforeSend: () => Promise<void>,
   onSendRejected: () => void,
+  onThreadIdentified?: (id: string) => void,
 ) {
   const fetch = toFetch(transport);
   return new DefaultChatTransport<ChatUIMessage>({
@@ -114,7 +125,7 @@ function createTransport(
       init?.signal?.throwIfAborted();
       const res = await fetch(input, init);
       const id = res.headers.get('x-oat-thread-id');
-      if (id) thread.remember(id);
+      if (id && thread.remember(id) && !init?.signal?.aborted) onThreadIdentified?.(id);
       // A rate limit or service rejection precedes the turn. A disconnect or generic server
       // error can happen after persistence, so don't offer to replay those or stream errors.
       if (!id && (res.status === 429 || res.status === 503)) onSendRejected();
@@ -122,6 +133,8 @@ function createTransport(
     },
   });
 }
+
+export type DraftState<T> = readonly [T, Dispatch<SetStateAction<T>>];
 
 export type ChatSessionProps = {
   scope: ChatScope;
@@ -132,7 +145,9 @@ export type ChatSessionProps = {
   initialOlderCursor?: string | null | undefined;
   /** A new thread was created by the first question, or a turn was saved (refresh thread lists). */
   onThreadSaved?: (threadId: string) => void;
+  onThreadIdentified?: (threadId: string) => void;
   onBusyChange?: (busy: boolean) => void;
+  draftState?: DraftState<string | null>;
   placeholder: string;
   suggestions: readonly string[];
   emptyTitle: string;
@@ -154,7 +169,9 @@ export function ChatSession({
   initialSources = EMPTY_SOURCES,
   initialOlderCursor = null,
   onThreadSaved,
+  onThreadIdentified,
   onBusyChange,
+  draftState,
   placeholder,
   suggestions,
   emptyTitle,
@@ -180,7 +197,8 @@ export function ChatSession({
   });
   const [announcement, setAnnouncement] = useState('');
   const [sendRejected, setSendRejected] = useState(false);
-  const [draft, setDraft] = useState<string | null>(null);
+  const localDraft = useState<string | null>(null);
+  const [draft, setDraft] = draftState ?? localDraft;
   const refreshRef = useRef<(expectMessageId?: string) => Promise<void>>(async () => {});
   const finishedMessage = useRef<string | null>(null);
 
@@ -194,8 +212,9 @@ export function ChatSession({
           await integration.beforeSend?.(scope);
         },
         () => setSendRejected(true),
+        onThreadIdentified,
       ),
-    [scope, thread, hostTransport, integration],
+    [scope, thread, hostTransport, integration, onThreadIdentified],
   );
 
   const chat = useChat<ChatUIMessage>({
@@ -336,7 +355,7 @@ export function ChatSession({
         ...(rejected ? { messageId: rejected.id } : {}),
       });
     },
-    [busy, clearError, sendMessage, rejected, rejectedQuestion],
+    [busy, clearError, sendMessage, rejected, rejectedQuestion, setDraft],
   );
 
   const api: ChatSessionApi = useMemo(
