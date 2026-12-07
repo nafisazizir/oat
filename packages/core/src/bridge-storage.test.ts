@@ -55,4 +55,19 @@ describe('storage bridge channels (3.8)', () => {
       bridgeContract.invoke['storage:show'].request.safeParse({ meetingId: '..' }).success,
     ).toBe(false);
   });
+
+  it('accepts only nonnegative whole deletion counts and byte limits on policy saves', () => {
+    const request = bridgeContract.invoke['storage:set-policy'].request;
+    const policy = { kind: 'size', gb: 1 };
+    expect(request.safeParse({ policy }).success).toBe(true);
+    expect(
+      request.safeParse({ policy, confirmedDeletion: { meetings: 1, bytes: 600_000_000 } }).success,
+    ).toBe(true);
+    expect(
+      request.safeParse({ policy, confirmedDeletion: { meetings: -1, bytes: 10 } }).success,
+    ).toBe(false);
+    expect(
+      request.safeParse({ policy, confirmedDeletion: { meetings: 1, bytes: 0.5 } }).success,
+    ).toBe(false);
+  });
 });

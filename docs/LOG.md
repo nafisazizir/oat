@@ -602,6 +602,10 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   callers. Chromium rendered identical Home and sidebar screens before and after.
 - 2026-12-07 · [Retry failed Desktop page loads](tasks/desktop-detail-retry.md)
   · A regular page detail 5xx now offers an in-place Retry; 403 and 404 do not.
+- 2026-12-07 · [Audio cap confirmation](tasks/3.8-storage-settings.md#follow-up-confirm-audio-cap-deletions-against-a-fresh-estimate)
+  · Storage changes invalidate the dry run and any open confirmation. The immediate sweep cannot
+  exceed the authorized estimate. Verified with renderer and storage regressions plus fixture-only
+  Chromium runs in light and dark.
 - 2026-12-07 · [Template preview wrapping](tasks/template-preview-wrap.md) · In local Chromium at
   320px, opening the literal prompt keeps the page at 320px wide instead of 641px in both themes.
   The 1280px desktop preview is pixel-identical for the same template.
