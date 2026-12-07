@@ -620,3 +620,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Hide obsolete Calendar event choices](tasks/calendar-stale-events.md)
   · Reopening the event menu shows Loading until the latest choices arrive; link eligibility is
   still checked by the server.
+- 2026-12-07 · [Batch web folder refreshes](tasks/folder-rename-replay.md)
+  · Renaming with five pages loaded takes one child request per refresh instead of four;
+  initial and manually requested pages still contain at most 24 items.

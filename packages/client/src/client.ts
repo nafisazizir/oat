@@ -282,9 +282,13 @@ export function createOatClient(transport: OatTransport) {
       children: endpoint<FolderContentsPage>()(
         'GET',
         '/api/folders/[id]/children',
-        (id: string, cursor: string, options: RequestOptions = {}) => ({
+        (
+          id: string,
+          cursor: string,
+          { pages, ...options }: RequestOptions & { pages?: number } = {},
+        ) => ({
           params: { id },
-          query: { cursor },
+          query: pages === undefined ? { cursor } : { cursor, pages },
           ...options,
         }),
       ),

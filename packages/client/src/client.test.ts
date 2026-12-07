@@ -82,6 +82,19 @@ it('requests folder children with an encoded folder ID and continuation cursor',
   });
 });
 
+it('requests several folder child pages from the same cursor with cancellation', async () => {
+  const { client, transport } = mock();
+  const signal = new AbortController().signal;
+  const cursor = '["folder","2026-01-01T00:00:00.000000Z","nested"]';
+  await client.folders.children('folder/1', cursor, { signal, pages: 4 });
+  expect(transport).toHaveBeenCalledWith({
+    method: 'GET',
+    path: '/api/folders/folder%2F1/children',
+    query: { cursor, pages: 4 },
+    signal,
+  });
+});
+
 it('requests a Trash page with its cursor and cancellation signal', async () => {
   const { client, transport } = mock();
   const signal = new AbortController().signal;
