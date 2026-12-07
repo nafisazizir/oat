@@ -657,3 +657,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Give phone transcript excerpts the full line](tasks/search-speaker-label.md)
   · Stacking the timestamp and speaker above the match gives both excerpts 220px at 320px,
   versus 0px and 141px on main. The 1280px layout stays inline.
+- 2026-12-07 · [Stop vocabulary saves undoing Profile edits](tasks/profile-partial-save.md)
+  · Profile now submits only changed fields and `PUT /api/profile` / `saveUserProfile` leave omitted
+  fields untouched; verified with a two-tab Playwright E2E regression and DB/API integration tests.
