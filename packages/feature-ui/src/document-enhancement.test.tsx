@@ -12,6 +12,7 @@ import { createOatClient, type OatClient, type OatRequest, type OatResponse } fr
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { EnhancementDto } from '@oat/services/dto/enhance';
 import type { ReactNode } from 'react';
+import { noteToastId } from './use-note-versions';
 import { useDocumentEnhancement, type DocumentWriteAdapter } from './document-enhancement';
 import { enhancementSource } from './enhance-client';
 
@@ -30,6 +31,10 @@ const original = { type: 'doc', content: [] };
 const enhanced = {
   type: 'doc',
   content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Enhanced' }] }],
+};
+const elsewhere = {
+  type: 'doc',
+  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Saved in another tab' }] }],
 };
 const now = '2026-11-22T10:00:00Z';
 const run: EnhancementDto = {
@@ -65,14 +70,17 @@ function setup(
     edited?: boolean;
     missingHistory?: boolean;
     templateId?: string;
+    serverVersion?: number;
   } = {},
 ) {
-  const apply = vi.fn(async () => {});
+  let version = 2;
+  const apply = vi.fn(async (doc: { version: number }) => {
+    version = doc.version;
+  });
   const host: DocumentWriteAdapter = {
     settle: vi.fn(async () => options.settle !== false),
-    currentVersion: () => 2,
+    currentVersion: () => version,
     prepareApply: vi.fn(() => apply),
-    useBody: vi.fn(async () => {}),
   };
   const handler = vi.fn(async (req: OatRequest): Promise<OatResponse> => {
     if (req.path.endsWith('/stream'))
@@ -94,8 +102,10 @@ function setup(
         : json({
             versions: [{ ...run, templateId: options.templateId ?? run.templateId }],
             snapshots: [],
-            body: { version: 2, edited: options.edited ?? false },
+            body: { version: options.serverVersion ?? version, edited: options.edited ?? false },
           });
+    if (req.path === '/api/documents/d')
+      return json({ version: options.serverVersion, contentJson: elsewhere, updatedAt: now });
     if (req.method === 'POST') return json({ enhancement: run, attached: false });
     return json({ latest: null });
   });
@@ -236,15 +246,66 @@ it.each([false, 'offline'])(
     expect(env.apply).not.toHaveBeenCalled();
   },
 );
-it('keeps a concurrently edited note and only uses an unapplied enhanced body after the explicit toast action', async () => {
-  const env = setup({ applied: false });
+async function offerEnhanced(env: ReturnType<typeof setup>) {
   await act(() => env.result.current.enhancement.start());
-  await waitFor(() => expect(model.toast).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(model.toast).toHaveBeenCalledWith(
+      'This note changed while the AI was writing',
+      expect.anything(),
+    ),
+  );
   expect(env.apply).not.toHaveBeenCalled();
-  expect(env.host.useBody).not.toHaveBeenCalled();
   const options = model.toast.mock.calls.at(-1)![1] as { action: { onClick(): void } };
-  await act(() => options.action.onClick());
-  expect(env.host.useBody).toHaveBeenCalledWith(enhanced);
+  await act(async () => options.action.onClick());
+}
+const restoreCall = (env: ReturnType<typeof setup>) =>
+  env.handler.mock.calls.find(([req]) => req.path.endsWith('/restore'))?.[0];
+
+it('uses an unapplied enhanced body through the version-checked restore, after confirming over the edits', async () => {
+  const env = setup({ applied: false, edited: true });
+  await offerEnhanced(env);
+  await waitFor(() =>
+    expect(env.result.current.versions.pending).toMatchObject({
+      kind: 'enhanced',
+      changedElsewhere: false,
+    }),
+  );
+  expect(restoreCall(env)).toBeUndefined();
+  await act(async () => env.result.current.versions.confirmPending());
+  await waitFor(() =>
+    expect(restoreCall(env)).toMatchObject({
+      path: '/api/enhancements/r/restore',
+      body: { baseVersion: 2, target: 'output' },
+    }),
+  );
+  await waitFor(() =>
+    expect(env.apply).toHaveBeenCalledWith({ version: 4, contentJson: original, updatedAt: now }),
+  );
+  expect(model.toast.success).toHaveBeenCalledWith('Enhanced version in use', expect.anything());
+});
+it('confirms before replacing a note saved elsewhere, then restores on that version instead of a stale one', async () => {
+  const env = setup({ applied: false, edited: true, serverVersion: 3 });
+  await offerEnhanced(env);
+  await waitFor(() =>
+    expect(env.result.current.versions.pending).toMatchObject({
+      kind: 'enhanced',
+      changedElsewhere: true,
+    }),
+  );
+  expect(env.apply).not.toHaveBeenCalled();
+  expect(restoreCall(env)).toBeUndefined();
+  await act(async () => env.result.current.versions.confirmPending());
+  await waitFor(() =>
+    expect(restoreCall(env)).toMatchObject({ body: { baseVersion: 3, target: 'output' } }),
+  );
+});
+it('replaces nothing when the user cancels over a note saved elsewhere', async () => {
+  const env = setup({ applied: false, serverVersion: 3 });
+  await offerEnhanced(env);
+  await waitFor(() => expect(env.result.current.versions.pending?.changedElsewhere).toBe(true));
+  act(() => env.result.current.versions.cancelPending());
+  expect(restoreCall(env)).toBeUndefined();
+  expect(env.apply).not.toHaveBeenCalled();
 });
 it('awaits the captured restore writer and sends the current settled server version', async () => {
   const env = setup();
@@ -353,3 +414,17 @@ it.each(['empty', 'invalid', 'forbidden'])(
     expect(handler).toHaveBeenCalledOnce();
   },
 );
+it('dismisses the note’s toast when its editor goes, so no action outlives the editor it acts on', () => {
+  const env = setup();
+  env.unmount();
+  expect(model.toast.dismiss).toHaveBeenCalledWith(noteToastId('d'));
+});
+it('undoes over a note saved elsewhere on the checked version once confirmed', async () => {
+  const env = setup({ serverVersion: 3 });
+  act(() => env.result.current.versions.undo());
+  await waitFor(() => expect(env.result.current.versions.pending?.changedElsewhere).toBe(true));
+  await act(async () => env.result.current.versions.confirmPending());
+  await waitFor(() =>
+    expect(restoreCall(env)).toMatchObject({ body: { baseVersion: 3, target: 'notes' } }),
+  );
+});

@@ -45,6 +45,17 @@ const CONFIRM: Record<ReplaceKind, { title: string; description: string; action:
     description: `Restoring replaces the current note, including the changes you made to it. ${SAVED}`,
     action: 'Restore',
   },
+  enhanced: {
+    title: 'Use the enhanced version?',
+    description: `This replaces the current note, including the changes made while the AI was writing. ${SAVED}`,
+    action: 'Use enhanced version',
+  },
+};
+
+/** The note was saved elsewhere: the editor now shows that version, and the replace would replace it. */
+const CHANGED_ELSEWHERE = {
+  title: 'This note changed elsewhere',
+  description: `It was saved somewhere else since you opened it. Continuing replaces that latest version. ${SAVED}`,
 };
 
 /** When the check itself failed: ask anyway (fail safe), without claiming there are edits. */
@@ -78,20 +89,20 @@ export function useEnhanceControls({
   };
 
   const restore = (target: HistorySelection) => {
-    void versions.guard('restore', async () => {
+    void versions.guard('restore', async (baseVersion) => {
       const list = versions.list;
       let ok: boolean;
       let message: string;
       if (target.kind === 'original') {
         const newest = (await versions.refresh())?.versions[0];
         if (!newest) return;
-        ok = await versions.restore(newest.id, 'notes');
+        ok = await versions.restore(newest.id, 'notes', baseVersion);
         message = 'Your original notes are back';
       } else if (target.kind === 'snapshot') {
-        ok = await versions.restore(target.id, 'output');
+        ok = await versions.restore(target.id, 'output', baseVersion);
         message = 'Your edited note is back';
       } else {
-        ok = await versions.restore(target.id, 'output');
+        ok = await versions.restore(target.id, 'output', baseVersion);
         const number = list?.versions.find((v) => v.id === target.id)?.number;
         message = number ? `Version ${number} restored` : 'Version restored';
       }
@@ -103,9 +114,10 @@ export function useEnhanceControls({
 
   const pending = versions.pending;
   const copy = pending
-    ? pending.unchecked
-      ? { ...CONFIRM[pending.kind], ...UNCHECKED }
-      : CONFIRM[pending.kind]
+    ? {
+        ...CONFIRM[pending.kind],
+        ...(pending.changedElsewhere ? CHANGED_ELSEWHERE : pending.unchecked ? UNCHECKED : {}),
+      }
     : null;
 
   const busy = enhancement.state.phase === 'starting' || enhancement.state.phase === 'streaming';
@@ -119,7 +131,7 @@ export function useEnhanceControls({
         currentTemplate={latest?.templateName}
         size="sm"
         onStart={(input) =>
-          void versions.guard('regenerate', (fresh) => {
+          void versions.guard('regenerate', (_baseVersion, fresh) => {
             toast.dismiss(versions.toastId);
             // "Regenerate" repeats the newest version's template unless one was picked.
             const newest = fresh ? fresh.versions[0] : latest;

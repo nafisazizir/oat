@@ -558,6 +558,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   trials; save, vocabulary validation and Try again still worked.
 - 2026-12-06 · [Page My tasks](tasks/8.4-action-items.md#my-tasks-paging) · Keep the 500-task page
   size and use a cursor to reach later tasks without changing filters.
+- 2026-12-06 · [Command palette folder search](tasks/palette-folder-search.md) · Blank opens no
+  longer enumerate folders; Chromium verified typing, keyboard selection, Enter, and reopening
+  during the exit animation.
 - 2026-12-07 · [Stable search pages](tasks/3.6-search.md#follow-up-stable-load-more-pages) · Load more
   continues after the previous page's last hit instead of an offset, so trashing a result on screen
   no longer skips the next matching note or transcript line.
@@ -568,3 +571,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   A failed history load offers a retry; Enhance asks before replacing the note if history still
   can't be checked. Local Chromium recovered Enhanced and History by retrying after an isolated
   HTTP 503; native macOS/Electron was not tested.
+- 2026-12-07 · [Use enhanced version after a concurrent edit](tasks/4.4-enhance.md#follow-up-use-enhanced-version-after-a-concurrent-edit)
+  · The action restores the run's output on the note's current version instead of autosaving on a stale one, so
+  it no longer fails with 409 and the note it replaces is kept in Note history.
