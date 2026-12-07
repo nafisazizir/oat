@@ -4,6 +4,7 @@
  * the UI never injects it as HTML, it splits it into text parts with {@link highlightParts}.
  */
 import type { TranscriptHit } from '@oat/services/dto/search';
+import type { AppTarget } from './provider';
 export { SEARCH_TYPES } from '@oat/services/dto/search';
 export type {
   SearchType,
@@ -113,11 +114,10 @@ export function formatTimestamp(ms: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
 }
 
-/** Where a transcript hit opens: its meeting note, at the segment's time (seconds). */
-export function transcriptHref(
-  hit: Pick<TranscriptHit, 'documentId' | 'startMs'>,
-): `/d/${string}?t=${number}` {
-  return `/d/${hit.documentId}?t=${Math.floor(hit.startMs / 1000)}`;
+export function transcriptHitTarget(
+  hit: Pick<TranscriptHit, 'id' | 'documentId' | 'startMs'>,
+): AppTarget {
+  return { kind: 'document', id: hit.documentId, segmentId: hit.id, timeMs: hit.startMs };
 }
 
 export function searchPageHref(query: string, tab?: 'notes' | 'transcripts'): `/search?${string}` {

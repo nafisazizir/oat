@@ -6,7 +6,7 @@ import { createDb, meeting, newId, transcriptSegment } from '@oat/db';
 import type { Page } from '@playwright/test';
 
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
-import { apiCreateDocument } from './docs-helpers';
+import { apiCreateDocument, apiUpdateDocument } from './docs-helpers';
 import { expect, test } from './fixtures';
 import { databaseUrlFile, EVIDENCE_3_6 } from './paths';
 import { verifyFeatureSurface } from './feature-surfaces';
@@ -33,16 +33,16 @@ async function addTranscript(page: Page, documentId: string, lines: Array<[numbe
   try {
     const meetingId = newId();
     await db.insert(meeting).values({ id: meetingId, documentId });
-    await db.insert(transcriptSegment).values(
-      lines.map(([startMs, text], i) => ({
-        id: newId(),
-        meetingId,
-        source: i % 2 ? ('system' as const) : ('mic' as const),
-        startMs,
-        endMs: startMs + 4000,
-        text,
-      })),
-    );
+    const segments = lines.map(([startMs, text], i) => ({
+      id: newId(),
+      meetingId,
+      source: i % 2 ? ('system' as const) : ('mic' as const),
+      startMs,
+      endMs: startMs + 4000,
+      text,
+    }));
+    await db.insert(transcriptSegment).values(segments);
+    return segments;
   } finally {
     await db.$client.end();
   }
@@ -66,6 +66,52 @@ test.beforeEach(async ({ page, baseURL }) => {
   await signInWithMagicLink(page, uniqueAddress('e2e-search'), baseURL!);
   await expect(page).toHaveURL(/\/home$/);
 });
+
+for (const surface of ['full Search', 'command palette'] as const) {
+  test(`${surface} highlights the clicked transcript line within the same second`, async ({
+    page,
+  }, testInfo) => {
+    const match = 'Brightsmile will publish the timeline on Friday.';
+    const note = await apiCreateDocument(page, {
+      title: 'Regional planning workshop',
+      kind: 'meeting',
+    });
+    const response = await apiUpdateDocument(page, note.id, {
+      baseVersion: note.version,
+      contentJson: paragraph('Review the rollout and confirm the publication schedule.'),
+    });
+    expect(response.ok()).toBe(true);
+    const [, segment] = await addTranscript(page, note.id, [
+      [30_050, 'Let’s get started.'],
+      [30_650, match],
+    ]);
+
+    if (surface === 'full Search') {
+      await page.goto('/search?q=Brightsmile');
+      await page.getByRole('tab', { name: /Transcripts/ }).click();
+      await page.getByTestId('search-page-transcript').click();
+    } else {
+      await page.keyboard.press('ControlOrMeta+k');
+      const palette = page.getByRole('dialog', { name: 'Command palette' });
+      await palette.getByRole('combobox').fill('Brightsmile');
+      await palette.getByTestId('search-result-transcript').click();
+    }
+
+    const panel = page.getByTestId('transcript-panel');
+    await expect(panel).toContainText(match);
+    const focused = panel.locator('[data-focused=true]');
+    await expect(focused).toHaveCount(1);
+    if (process.env.E2E_SCREENSHOTS) {
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({
+        path: testInfo.outputPath('transcript-hit.png'),
+        style: 'nextjs-portal { display: none !important; }',
+      });
+    }
+    await expect(focused).toContainText(match);
+    await expect(page).toHaveURL(`/d/${note.id}?t=30&seg=${segment!.id}`);
+  });
+}
 
 test('command palette exposes a named combobox and accessible listbox', async ({ page }) => {
   await page.keyboard.press('Control+k');
@@ -206,7 +252,7 @@ test('⌘K finds notes and transcript lines; Enter opens the hit; /search has ta
   });
   expect(res.status(), await res.text()).toBe(200);
   const call = await apiCreateDocument(page, { title: 'Customer call', kind: 'meeting' });
-  await addTranscript(page, call.id, [
+  const [, match] = await addTranscript(page, call.id, [
     [12_000, 'Thanks for joining, let me share my screen.'],
     [65_400, `The ${word} discount only applies to annual plans.`],
   ]);
@@ -253,7 +299,7 @@ test('⌘K finds notes and transcript lines; Enter opens the hit; /search has ta
   await expect(palette.getByTestId('search-result-note')).toHaveCount(0);
   await expect(transcript).toHaveAttribute('data-selected', 'true');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(new RegExp(`/d/${call.id}\\?t=65$`));
+  await expect(page).toHaveURL(`/d/${call.id}?t=65&seg=${match!.id}`);
 
   // "Search all results" → /search, then the Transcripts tab.
   await page.keyboard.press('ControlOrMeta+k');

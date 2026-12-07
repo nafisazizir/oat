@@ -3,6 +3,9 @@
 - [ ] Twelfth scout finding 5: keep an approved Assistant suggestion closed after a failed refresh.
   [task](tasks/assistant-proposal-refresh.md)
 
+- [ ] Sixteenth scout finding 1: highlight the clicked transcript search result.
+  [task](tasks/search-hit-segment.md)
+
 - [ ] Thirteenth scout finding 8: name each Trash Restore button by its note and preserve keyboard focus.
   [task](tasks/trash-restore-names.md)
 
