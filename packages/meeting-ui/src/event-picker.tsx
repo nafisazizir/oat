@@ -80,12 +80,12 @@ export function MeetingEventPicker({
     if (!next) return;
     const id = ++request.current;
     setNow(Date.now());
+    setChoices(null);
     setError(null);
     load().then(
       (result) => id === request.current && setChoices(result),
       (e: unknown) => {
         if (id !== request.current) return;
-        setChoices(null);
         setError(message(e, 'Couldn’t load your calendar.'));
       },
     );
