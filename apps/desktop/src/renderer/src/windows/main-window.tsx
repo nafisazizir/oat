@@ -299,7 +299,7 @@ function SignedInShell({
   const snapshot = useRecording();
   const fullScreen = useMainState()?.fullScreen;
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
-  const notes = useMeetingNotes(true);
+  const notes = useMeetingNotes();
   // 3.9: the sidebar shows one workspace's notes; new notes go there when I can create there.
   const workspaces = useWorkspaces();
   const activeWorkspace = workspaces.active;
@@ -391,7 +391,7 @@ function SignedInShell({
   return (
     <DesktopWorkspaceHost
       user={user}
-      notes={notes}
+      allNotes={notes}
       snapshot={workspaces.snapshot}
       setActiveWorkspace={workspaces.setActive}
       lastSyncedAt={sync.lastSyncedAt}

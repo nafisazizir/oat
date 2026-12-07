@@ -70,21 +70,24 @@ export function registerFlush(flush: () => Promise<void>): () => void {
 
 // --- hooks ------------------------------------------------------------------------------------------------
 
-/** The meeting notes on this Mac, newest first (`null` until loaded). */
-export function useMeetingNotes(enabled: boolean): MeetingNoteSummary[] | null {
+/** The meeting notes on this Mac, newest first. Omit the workspace for all workspaces; null disables loading. */
+export function useMeetingNotes(workspaceId?: string | null): MeetingNoteSummary[] | null {
   const v = useMeetingsVersion();
-  const [notes, setNotes] = useState<MeetingNoteSummary[] | null>(null);
+  const [loaded, setLoaded] = useState<{
+    workspaceId: string | undefined;
+    notes: MeetingNoteSummary[];
+  } | null>(null);
   useEffect(() => {
-    if (!enabled) return;
+    if (workspaceId === null) return;
     let live = true;
-    call('meetings:list')
-      .then((r) => live && setNotes(r.notes))
-      .catch(() => {});
+    const request =
+      workspaceId === undefined ? call('meetings:list') : call('meetings:list', { workspaceId });
+    request.then(({ notes }) => live && setLoaded({ workspaceId, notes })).catch(() => {});
     return () => {
       live = false;
     };
-  }, [enabled, v]);
-  return enabled ? notes : null;
+  }, [workspaceId, v]);
+  return loaded && loaded.workspaceId === workspaceId ? loaded.notes : null;
 }
 
 export interface OpenNote {
