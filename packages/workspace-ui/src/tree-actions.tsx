@@ -581,7 +581,19 @@ function MoveDialog({
   const folders = paginated ? (remoteFolders ?? []) : localFolders;
   const root = areaOf(node, user.id);
   const rootLabel = root === 'private' ? 'Private (top level)' : 'Shared (top level)';
-  const showRoot = node.parentId !== null && (!paginated || !query);
+  const rootValue = `root ${workspace.name}`;
+  const searching = paginated && !!query;
+  const showRoot =
+    node.parentId !== null &&
+    (!searching ||
+      (remoteFolders !== undefined &&
+        `${rootValue} ${rootLabel}`.toLowerCase().includes(query.toLowerCase())));
+  const rootOption = showRoot && (
+    <CommandItem value={rootValue} onSelect={() => onPick(null)}>
+      {root === 'private' ? <IconLock /> : <IconUsers />}
+      {rootLabel}
+    </CommandItem>
+  );
 
   return (
     <CommandDialog
@@ -612,12 +624,7 @@ function MoveDialog({
             </CommandEmpty>
           )}
           <CommandGroup heading={`Move “${titleOf(node)}” to`}>
-            {showRoot && (
-              <CommandItem value={`root ${workspace.name}`} onSelect={() => onPick(null)}>
-                {root === 'private' ? <IconLock /> : <IconUsers />}
-                {rootLabel}
-              </CommandItem>
-            )}
+            {!searching && rootOption}
             {folders.map(({ id, name, path, visibility, ownerId }) => {
               const title = titleOf({ title: name, kind: 'folder' });
               const prefix = path.slice(0, -title.length);
@@ -645,6 +652,7 @@ function MoveDialog({
                 </CommandItem>
               );
             })}
+            {searching && rootOption}
           </CommandGroup>
         </CommandList>
       </Command>

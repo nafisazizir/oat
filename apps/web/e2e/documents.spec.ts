@@ -513,11 +513,47 @@ test('Move to searches an unloaded deep path and moves a note with the keyboard'
   await expect(picker.getByRole('option', { selected: true })).toHaveText(
     'Projects / Past / Private',
   );
+  await expect(picker.getByRole('option', { name: 'Private (top level)' })).toBeVisible();
   const movedToPrivate = page.waitForResponse(
     (response) => new URL(response.url()).pathname === `/api/documents/${nestedNote.id}/move`,
   );
   await nestedInput.press('Enter');
   expect((await (await movedToPrivate).json()).folderId).toBe(privateFolder.id);
+});
+
+test('Move to searches and selects the top-level destination', async ({ page }) => {
+  const projects = await apiCreateFolder(page, { name: 'Projects' });
+  const note = await apiCreateDocument(page, { title: 'Project notes', folderId: projects.id });
+  const db = createDb(readFileSync(databaseUrlFile(new URL(page.url()).port), 'utf8').trim());
+  try {
+    await db.insert(folderTable).values(
+      Array.from({ length: 24 }, (_, i) => ({
+        name: `Project folder ${i}`,
+        parentId: projects.id,
+        workspaceId: projects.workspaceId,
+        ownerId: projects.ownerId,
+        visibility: 'private' as const,
+      })),
+    );
+  } finally {
+    await db.$client.end();
+  }
+
+  await page.goto('/home');
+  await page.getByRole('button', { name: 'Expand Projects' }).click();
+  await rowAction(page, note.title, 'Move to…');
+  const input = page.getByRole('dialog', { name: `Move ${note.title}` }).getByRole('combobox');
+  const picker = page.getByTestId('move-dialog');
+  await input.click();
+  await input.fill('root');
+  await expect(picker.getByRole('option', { name: 'Private (top level)' })).toBeVisible();
+  await input.fill('Private (top level)');
+  await expect(picker.getByRole('option', { selected: true })).toHaveText('Private (top level)');
+  const moved = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === `/api/documents/${note.id}/move`,
+  );
+  await input.press('Enter');
+  expect((await (await moved).json()).folderId).toBeNull();
 });
 
 test('folders: create + rename inline, move a shared page into a private folder (confirm), trash + restore', async ({
