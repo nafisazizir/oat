@@ -3,8 +3,6 @@
  * recorded, attendees, and my notes (`OatEditor`, autosaved into the local database and synced, 2.6) — with
  * the transcript in a collapsible sheet above the note dock (live while this note is being recorded,
  * the stored transcript otherwise). Nothing open: a start screen ("Start recording" makes a new note).
- * A recorded note plays its local audio (3.7): the player sits on top of the transcript, a click on a line
- * seeks there and the line under the playhead is highlighted (`audio-player.tsx`).
  */
 import type { InvokeResponse, MeetingNote, RecordingSnapshot } from '@oat/core/bridge';
 import { sameDocumentContent } from '@oat/core/sync';

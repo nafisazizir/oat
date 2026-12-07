@@ -625,3 +625,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   still checked by the server.
 - 2026-12-07 · [Name Trash Restore buttons](tasks/trash-restore-names.md)
   · Local Chromium verified note-specific accessible names and keyboard focus moving to the next or previous Restore button, then Close when the last row is restored.
+- 2026-12-07 · [Remove stale Desktop playback tests and docs](tasks/desktop-stale-playback.md)
+  · Tests and docs no longer expect the Desktop player #47 removed; the shared player helper tests
+  now run in `@oat/meeting-ui`. macOS Electron e2e and the acceptance journey were not run.
