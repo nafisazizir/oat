@@ -41,6 +41,9 @@
 - [ ] Launch scout finding 6: bound the web sidebar and Home payload, load Trash on demand,
   and measure warm navigation in a large workspace. [task](tasks/bound-shell-payload.md)
 
+- [ ] Eleventh scout finding 6: return to recent notes from a stale Home page.
+  [task](tasks/home-stale-page.md)
+
 - [ ] Run integration and web E2E gates on hosted CI alongside the fast tier.
   [task](tasks/ci-full-test-gates.md)
 

@@ -104,7 +104,12 @@ describe('Home', () => {
   });
 
   it('links to adjacent bounded pages', async () => {
-    shell.loadHomeNotes.mockResolvedValue({ documents: [], hasMore: true });
+    shell.loadHomeNotes.mockResolvedValue({
+      documents: [
+        { id: 'page-2', title: 'Older note', kind: 'page', updatedAt: '2026-01-01T12:00:00Z' },
+      ],
+      hasMore: true,
+    });
     const html = renderToStaticMarkup(
       await HomePage({ searchParams: Promise.resolve({ page: '2' }) }),
     );
