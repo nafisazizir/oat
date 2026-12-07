@@ -15,6 +15,12 @@ export type ReplaceKind = 'regenerate' | 'undo' | 'redo' | 'restore';
 /** A replace waiting for the user's OK (D-20). `unchecked`: the edit check couldn't run (fail safe). */
 export type PendingReplace = { kind: ReplaceKind; unchecked: boolean; run: () => void };
 
+type HistoryState = {
+  documentId: string;
+  status: 'loading' | 'ready' | 'error';
+  list: EnhancementVersionList | null;
+};
+
 /**
  * One toast slot per note for enhance / undo / restore messages: a newer one replaces the older, so an "Undo"
  * from an earlier state never lingers over a newer note.
@@ -49,7 +55,9 @@ export function useNoteVersions({
   prepareApply?: () => (document: DocumentDetail) => Promise<void>;
 }) {
   const enhanceClient = useEnhanceClient();
-  const [list, setList] = useState<EnhancementVersionList | null>(null);
+  const [history, setHistory] = useState<HistoryState | null>(null);
+  const currentHistory = enabled && history?.documentId === documentId ? history : null;
+  const request = useRef(0);
   const [restoring, setRestoring] = useState(false);
   const [checking, setChecking] = useState(false);
   const [pending, setPending] = useState<PendingReplace | null>(null);
@@ -59,27 +67,50 @@ export function useNoteVersions({
   });
   const toastId = noteToastId(documentId);
 
-  const refresh = useCallback(async (): Promise<EnhancementVersionList | null> => {
-    try {
-      const next = await enhanceClient.versions(documentId);
-      setList(next);
-      return next;
-    } catch {
-      return null;
-    }
+  const readHistory = useCallback(() => {
+    const id = ++request.current;
+    return enhanceClient.versions(documentId).then(
+      (list) => ({ id, list }),
+      () => ({ id, list: null }),
+    );
   }, [documentId, enhanceClient]);
+
+  const commitHistory = useCallback(
+    ({ id, list }: { id: number; list: EnhancementVersionList | null }) => {
+      if (id !== request.current) return list;
+      if (list) {
+        setHistory({ documentId, status: 'ready', list });
+      } else {
+        setHistory((previous) => ({
+          documentId,
+          status: 'error',
+          list: previous?.documentId === documentId ? previous.list : null,
+        }));
+      }
+      return list;
+    },
+    [documentId],
+  );
+
+  const refresh = useCallback(
+    () => (enabled ? readHistory().then(commitHistory) : Promise.resolve(null)),
+    [enabled, readHistory, commitHistory],
+  );
+
+  const retry = useCallback(() => {
+    setHistory((previous) =>
+      previous?.documentId === documentId ? { ...previous, status: 'loading' } : previous,
+    );
+    void refresh();
+  }, [documentId, refresh]);
 
   useEffect(() => {
     if (!enabled) return;
-    let cancelled = false;
-    enhanceClient.versions(documentId).then(
-      (next) => !cancelled && setList(next),
-      () => undefined,
-    );
+    void readHistory().then(commitHistory);
     return () => {
-      cancelled = true;
+      request.current += 1;
     };
-  }, [enabled, documentId, enhanceClient]);
+  }, [enabled, readHistory, commitHistory]);
 
   /**
    * Runs `action` (something that replaces the body) right away if the body is stored somewhere, else after
@@ -127,7 +158,13 @@ export function useNoteVersions({
         });
         await apply(document);
         void refresh();
-        if (snapshot) setList((l) => l && { ...l, snapshots: [snapshot, ...l.snapshots] });
+        if (snapshot)
+          setHistory((previous) => {
+            const list = previous?.list;
+            return previous?.documentId === documentId && list
+              ? { ...previous, list: { ...list, snapshots: [snapshot, ...list.snapshots] } }
+              : previous;
+          });
         return true;
       } catch (error) {
         if (isApiError(error, 'stale_version')) {
@@ -146,7 +183,7 @@ export function useNoteVersions({
         setRestoring(false);
       }
     },
-    [currentVersion, refresh, settle, toastId, enhanceClient, prepareApply],
+    [currentVersion, documentId, refresh, settle, toastId, enhanceClient, prepareApply],
   );
 
   /** Redo: the newest run's output again (guarded). */
@@ -177,7 +214,9 @@ export function useNoteVersions({
   );
 
   return {
-    list,
+    list: currentHistory?.list ?? null,
+    historyStatus: enabled ? (currentHistory?.status ?? 'loading') : 'disabled',
+    retry,
     refresh,
     guard,
     restore,

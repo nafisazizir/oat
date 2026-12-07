@@ -1,8 +1,17 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { createOatClient, type OatClient, type OatRequest, type OatResponse } from '@oat/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { EnhancementDto } from '@oat/services/dto/enhance';
+import type { ReactNode } from 'react';
 import { useDocumentEnhancement, type DocumentWriteAdapter } from './document-enhancement';
 import { enhancementSource } from './enhance-client';
 
@@ -11,6 +20,9 @@ const model = vi.hoisted(() => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }),
 }));
 vi.mock('./provider', () => ({ useFeatureUi: () => ({ client: model.client }) }));
+vi.mock('@oat/workspace-ui/template-picker', () => ({
+  TemplatePicker: ({ trigger }: { trigger: ReactNode }) => trigger,
+}));
 vi.mock('sonner', () => ({ toast: model.toast }));
 afterEach(cleanup);
 beforeEach(() => vi.clearAllMocks());
@@ -93,6 +105,28 @@ function setup(
   );
   return { ...rendered, apply, host, handler };
 }
+
+it('explains a failed history load instead of showing first-run Enhance, and can retry', async () => {
+  const options = { missingHistory: true };
+  const env = setup(options);
+  const controls = () => (
+    <>
+      {env.result.current.enhance('workspace')}
+      {env.result.current.historyAction}
+    </>
+  );
+
+  await act(async () => {});
+  const view = render(controls());
+  expect(screen.queryByTestId('enhance-button')).toBeNull();
+  const retry = screen.getByRole('button', { name: 'Couldn’t load history. Retry' });
+
+  options.missingHistory = false;
+  await act(async () => fireEvent.click(retry));
+  view.rerender(controls());
+  expect(screen.getByTestId('enhance-button').textContent).toContain('Enhanced');
+  expect(screen.getByRole('button', { name: 'History' })).toBeTruthy();
+});
 
 it('settles, captures the writer before POST and applies the completed body before offering Undo', async () => {
   const env = setup();
