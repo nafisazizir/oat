@@ -39,7 +39,7 @@ export function PageHeader({
   description?: React.ReactNode;
   eyebrow?: React.ReactNode;
   children?: React.ReactNode;
-  wrapActions?: boolean;
+  wrapActions?: boolean | 'mobile';
 }) {
   return (
     <header className="flex flex-col gap-2">
@@ -47,9 +47,20 @@ export function PageHeader({
         <div className="flex items-center gap-2 text-label-13 text-gray-900">{eyebrow}</div>
       )}
       <div
-        className={cn('flex items-end justify-between gap-x-4 gap-y-2', wrapActions && 'flex-wrap')}
+        className={cn(
+          'flex items-end justify-between gap-x-4 gap-y-2',
+          wrapActions === true && 'flex-wrap',
+          wrapActions === 'mobile' && 'max-md:flex-wrap',
+        )}
       >
-        <h1 className="text-heading-32 text-gray-1000">{title}</h1>
+        <h1
+          className={cn(
+            'text-heading-32 text-gray-1000',
+            wrapActions === 'mobile' && 'max-md:wrap-anywhere',
+          )}
+        >
+          {title}
+        </h1>
         {children}
       </div>
       {description && <p className="text-copy-16 text-gray-900">{description}</p>}

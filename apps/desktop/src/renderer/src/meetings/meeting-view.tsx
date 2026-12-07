@@ -78,6 +78,7 @@ type Content = MeetingNote['contentJson'];
 
 export function MeetingView({
   userId,
+  drafts,
   documentId,
   snapshot,
   options,
@@ -89,6 +90,7 @@ export function MeetingView({
   focusRevision = 0,
 }: {
   userId: string;
+  drafts: Map<string, NoteAutosave>;
   documentId: string | null;
   snapshot: RecordingSnapshot | null;
   options: InvokeResponse<'recording:options'> | null;
@@ -214,8 +216,9 @@ export function MeetingView({
             ) : (
               <div className="pb-24 group-has-[[data-note-dock-panel=transcript]]/meeting:pb-[calc(6rem+min(25rem,55dvh))] group-has-[[data-note-dock-panel=assistant]:not([hidden]_*)]/meeting:pb-[calc(6rem+min(28rem,60dvh))]">
                 <NoteBody
-                  key={note.documentId}
+                  key={JSON.stringify([note.workspaceId, note.documentId])}
                   note={note}
+                  drafts={drafts}
                   live={recordingThis}
                   endedAt={
                     note.endedAt ?? (graceHere ? new Date(graceHere.endedAt).toISOString() : null)
@@ -382,41 +385,52 @@ function StartScreen() {
 /** Title, time, attendees and my notes, autosaved. Re-mounted per note (`key`). */
 function NoteBody({
   note,
+  drafts,
   live,
   endedAt,
   controlsContainer,
 }: {
   note: MeetingNote;
+  drafts: Map<string, NoteAutosave>;
   live: boolean;
   /** The meeting's end, also while it waits out the grace period (not written yet). */
   endedAt: string | null;
   controlsContainer?: HTMLElement | null;
 }) {
-  const [title, setTitle] = useState(note.title);
-  const [content, setContent] = useState<Content>(note.contentJson);
+  const documentId = note.documentId;
+  const draftKey = JSON.stringify([note.workspaceId, documentId]);
+  const shell = useShellData();
+  const trashed = note.trashed || shell.trash.some((node) => node.id === documentId);
+  const editable = note.editable && !trashed;
+  const [autosave] = useState(
+    () =>
+      (editable ? drafts.get(draftKey) : undefined) ??
+      new NoteAutosave({
+        base: { title: note.title, contentJson: note.contentJson },
+        save: (patch, base) => call('meeting:save', { documentId, base, ...patch }),
+      }),
+  );
+  const [title, setTitle] = useState(() => autosave.draft.title ?? note.title);
+  const [content, setContent] = useState<Content>(
+    () => autosave.draft.contentJson ?? note.contentJson,
+  );
   const [save, setSave] = useState<{ state: AutosaveState; error: string | null }>({
     state: 'idle',
     error: null,
   });
   const [conflict, setConflict] = useState<{ documentId: string; title: string } | null>(null);
-  const documentId = note.documentId;
   const editorRef = useRef<NoteEditor | null>(null);
-  // Every save carries the stored note the editor is built on (D-19): main refuses to overwrite a note that
-  // has moved on since (a pull landed while I typed) — my edit becomes a conflicted copy then.
-  const [autosave] = useState(
-    () =>
-      new NoteAutosave({
-        base: { title: note.title, contentJson: note.contentJson },
-        save: (patch, base) => call('meeting:save', { documentId, base, ...patch }),
-        // Main then announces a reload: the newer note replaces the editor's text (mine is in the copy).
-        onConflict: (c) => setConflict(c as { documentId: string; title: string }),
-        onState: (state, error) => setSave({ state, error }),
-      }),
-  );
 
   // Leaving the note: write what is pending. The window going away or the app quitting: the same, through
   // `registerFlush` (pagehide / notes:flush).
   useEffect(() => {
+    if (drafts.get(draftKey) === autosave) drafts.delete(draftKey);
+    const stopObserving = autosave.observe({
+      // Main then announces a reload: the newer note replaces the editor's text (mine is in the copy).
+      onConflict: (c) => setConflict(c as { documentId: string; title: string }),
+      onState: (state, error) => setSave({ state, error }),
+    });
+    autosave.resume();
     const unregister = registerFlush(() => autosave.flush());
     const unregisterLeave = registerBeforeWorkspaceLeave(async () => {
       if (!autosave.dirty) return true;
@@ -435,10 +449,16 @@ function NoteBody({
     return () => {
       unregister();
       unregisterLeave();
-      void autosave.flush();
+      stopObserving();
       autosave.dispose();
+      if (!autosave.dirty) return;
+      // A quick reopen shares the final in-flight write and its original conflict base.
+      drafts.set(draftKey, autosave);
+      void autosave.flush().then(() => {
+        if (!autosave.dirty && drafts.get(draftKey) === autosave) drafts.delete(draftKey);
+      });
     };
-  }, [autosave]);
+  }, [autosave, draftKey, drafts]);
 
   // A reload brought a newer copy (edited on the web, pulled by sync): show it, unless I'm mid-edit (that
   // edit's save then finds the note moved and keeps it as a conflicted copy). Comparing with the base (not
@@ -456,9 +476,6 @@ function NoteBody({
     if (contentMoved) setContent(note.contentJson);
   }, [note, autosave]);
 
-  const shell = useShellData();
-  const trashed = note.trashed || shell.trash.some((node) => node.id === documentId);
-  const editable = note.editable && !trashed;
   const [assistant] = useState(() =>
     meetingAssistantHandle({
       documentId,
