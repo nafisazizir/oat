@@ -160,8 +160,8 @@ export function useNoteVersions({
   /** Redo: the newest run's output again (guarded). */
   const redo = useCallback(
     (enhancementId: string) =>
-      void guard('redo', async () => {
-        if (await restore(enhancementId, 'output')) {
+      void guard('redo', async (baseVersion) => {
+        if (await restore(enhancementId, 'output', baseVersion)) {
           toast.success('Enhancement restored', { id: toastId });
         }
       }),
@@ -171,10 +171,10 @@ export function useNoteVersions({
   /** Back to the notes I had before the newest enhancement (guarded), with a "Redo" in the toast. */
   const undo = useCallback(
     () =>
-      void guard('undo', async () => {
+      void guard('undo', async (baseVersion) => {
         // Fresh: the newest run may have finished after the list was loaded.
         const latest = (await refresh())?.versions[0];
-        if (!latest || !(await restore(latest.id, 'notes'))) return;
+        if (!latest || !(await restore(latest.id, 'notes', baseVersion))) return;
         toast('Enhancement undone', {
           id: toastId,
           description: 'Your own notes are back. The enhanced version stays in Note history.',

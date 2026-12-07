@@ -88,20 +88,20 @@ export function useEnhanceControls({
   };
 
   const restore = (target: HistorySelection) => {
-    void versions.guard('restore', async () => {
+    void versions.guard('restore', async (baseVersion) => {
       const list = versions.list;
       let ok: boolean;
       let message: string;
       if (target.kind === 'original') {
         const newest = (await versions.refresh())?.versions[0];
         if (!newest) return;
-        ok = await versions.restore(newest.id, 'notes');
+        ok = await versions.restore(newest.id, 'notes', baseVersion);
         message = 'Your original notes are back';
       } else if (target.kind === 'snapshot') {
-        ok = await versions.restore(target.id, 'output');
+        ok = await versions.restore(target.id, 'output', baseVersion);
         message = 'Your edited note is back';
       } else {
-        ok = await versions.restore(target.id, 'output');
+        ok = await versions.restore(target.id, 'output', baseVersion);
         const number = list?.versions.find((v) => v.id === target.id)?.number;
         message = number ? `Version ${number} restored` : 'Version restored';
       }

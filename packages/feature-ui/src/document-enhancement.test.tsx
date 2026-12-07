@@ -312,3 +312,12 @@ it('dismisses the note’s toast when its editor goes, so no action outlives the
   env.unmount();
   expect(model.toast.dismiss).toHaveBeenCalledWith(noteToastId('d'));
 });
+it('undoes over a note saved elsewhere on the checked version once confirmed', async () => {
+  const env = setup({ serverVersion: 3 });
+  act(() => env.result.current.versions.undo());
+  await waitFor(() => expect(env.result.current.versions.pending?.changedElsewhere).toBe(true));
+  await act(async () => env.result.current.versions.confirmPending());
+  await waitFor(() =>
+    expect(restoreCall(env)).toMatchObject({ body: { baseVersion: 3, target: 'notes' } }),
+  );
+});
