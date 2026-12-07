@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createOatClient, type OatClient, type OatRequest } from '@oat/client';
+import { announceDocumentChange } from '@oat/workspace-ui/document-events';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NotionExportButton } from './notion-export-button';
 
@@ -17,6 +18,7 @@ function setup(
     configured?: boolean;
     connection?: 'none' | 'reconnect' | 'target';
     exported?: boolean;
+    changedSince?: boolean;
     fail?: boolean;
   } = {},
 ) {
@@ -34,7 +36,12 @@ function setup(
               options.connection === 'target' ? null : { title: 'Notes', type: 'page', id: 'n' },
           },
     export: options.exported
-      ? { url: 'https://notion.so/n', pushedAt: '2026-11-22T00:00:00Z', changedSince: true }
+      ? {
+          url: 'https://notion.so/n',
+          pushedAt: '2026-11-22T00:00:00Z',
+          pushedVersion: 2,
+          changedSince: options.changedSince ?? true,
+        }
       : null,
   };
   const transport = vi.fn(async (req: OatRequest) => ({
@@ -84,6 +91,16 @@ it('updates an existing export and opens its older copy through the host', async
   await waitFor(() =>
     expect(model.toast.success).toHaveBeenCalledWith('Updated in Notion', expect.anything()),
   );
+});
+it('compares saves for this note against the version actually sent to Notion', async () => {
+  setup({ exported: true, changedSince: false });
+  await screen.findByRole('link', { name: /In Notion/ });
+  act(() => announceDocumentChange({ id: 'another-note', title: 'Another note', version: 4 }));
+  expect(screen.getByRole('link', { name: /In Notion/ })).toBeTruthy();
+  act(() => announceDocumentChange({ id: 'd', title: 'Note', version: 3 }));
+  expect(screen.getByRole('link', { name: 'Notion copy is older' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Update in Notion' }));
+  await screen.findByRole('link', { name: /In Notion/ });
 });
 it.each([false, 'offline'])('does not send when preflight returns %s', async (failure) => {
   const env = setup();

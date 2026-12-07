@@ -35,6 +35,7 @@
     "@oat/services": "workspace:*",
     "@oat/ui": "workspace:*",
     "@tabler/icons-react": "catalog:",
+    "@tanstack/react-virtual": "catalog:",
     "cmdk": "catalog:",
     "@oat/editor": "workspace:*"
   },
