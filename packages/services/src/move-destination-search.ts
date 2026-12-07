@@ -55,17 +55,19 @@ export function matchMoveDestinations(
     const title = normalize(name);
     const full = normalize(path);
     const rank =
-      title === q
+      full === q
         ? 0
-        : title.startsWith(q)
+        : title === q
           ? 1
-          : title.includes(q)
+          : title.startsWith(q)
             ? 2
-            : full.includes(q)
+            : title.includes(q)
               ? 3
-              : containsInOrder(full, q)
+              : full.includes(q)
                 ? 4
-                : -1;
+                : containsInOrder(full, q)
+                  ? 5
+                  : -1;
     return rank < 0 ? [] : [{ rank, destination: { id, name, visibility, ownerId, path } }];
   });
   return matches

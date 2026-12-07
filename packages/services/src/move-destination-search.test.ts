@@ -46,6 +46,22 @@ it('skips the moved folder and descendants even when descendants precede their p
   ]);
 });
 
+it('keeps an exact path ahead of earlier-sorting partial paths at the result cap', () => {
+  const rows = [
+    folder('projects', 'Projects'),
+    folder('exact', 'Archive', 'projects'),
+    ...Array.from({ length: 20 }, (_, i) => [
+      folder(`alpha-${i}`, `Alpha ${i}`),
+      folder(`project-${i}`, 'Projects', `alpha-${i}`),
+      folder(`archive-${i}`, 'Archive', `project-${i}`),
+    ]).flat(),
+  ];
+
+  const matches = matchMoveDestinations(rows, 'Projects / Archive', undefined, 20);
+  expect(matches).toHaveLength(20);
+  expect(matches[0]?.id).toBe('exact');
+});
+
 it('stops walking missing and cyclic ancestors', () => {
   const rows = [
     folder('other', 'Orphan', 'missing'),
