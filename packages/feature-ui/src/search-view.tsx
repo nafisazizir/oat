@@ -21,6 +21,7 @@ import { featureListClass, featureRowClass } from './list-styles';
 import {
   formatTimestamp,
   MAX_SEARCH_QUERY_LENGTH,
+  searchResultCount,
   type NoteHit,
   type SearchResponse,
   type SearchSection,
@@ -103,7 +104,7 @@ function TranscriptRow({ hit }: { hit: TranscriptHit }) {
 /** Same box as a result row with a one-line snippet, so results land without a jump. */
 function ResultsSkeleton() {
   return (
-    <div className={listClass} role="status" aria-busy="true" aria-label="Searching">
+    <div className={listClass} aria-hidden>
       {[0, 1, 2, 3].map((row) => (
         <div key={row} className={rowClass}>
           <Skeleton className="mt-0.5 size-4 shrink-0 rounded-sm" />
@@ -152,6 +153,8 @@ type Extra = {
   for?: SearchResponse;
   page?: SearchResult;
 };
+
+type SettledResults = { data: SearchResponse; tab: Tab; count: number; added: number };
 
 const countLabel = (section?: SearchSection<unknown>) =>
   section ? `${section.items.length}${section.nextCursor ? '+' : ''}` : '';
@@ -230,6 +233,27 @@ export function SearchView({
 
   const q = inputQuery.trim();
   const pending = search.status === 'loading';
+  const offline = search.status === 'done' && search.offline;
+  const count = (tab === 'notes' ? notes : transcripts).items.length;
+  const [settled, setSettled] = useState<SettledResults>();
+  let status = pending ? 'Searching…' : '';
+  if (search.status === 'done') {
+    const continuing = settled?.data === search.data && settled.tab === tab;
+    if (!continuing || settled.count !== count) {
+      setSettled({
+        data: search.data,
+        tab,
+        count,
+        added: continuing ? Math.max(0, count - settled.count) : 0,
+      });
+    }
+    const added = continuing ? settled.added : 0;
+    status = count
+      ? `${added ? `${searchResultCount(added, tab, true)} loaded. ` : ''}${searchResultCount(count, tab)} shown.`
+      : `No ${tab === 'notes' ? 'notes' : 'transcript lines'} match.`;
+  } else if (settled) {
+    setSettled(undefined);
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -256,13 +280,17 @@ export function SearchView({
             }}
           />
           <InputGroupAddon>
-            {pending ? <Spinner aria-label="Searching" /> : <IconSearch aria-hidden />}
+            {pending ? <Spinner aria-hidden /> : <IconSearch aria-hidden />}
           </InputGroupAddon>
         </InputGroup>
       </form>
 
-      {'offline' in search && search.offline && (
-        <p role="status" className="text-copy-13 text-gray-900">
+      <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {offline && 'Offline — showing notes on this device. '}
+        {status}
+      </p>
+      {offline && (
+        <p aria-hidden className="text-copy-13 text-gray-900">
           Offline — showing notes on this device
         </p>
       )}
@@ -352,7 +380,7 @@ export function SearchView({
                         disabled={loadingMore || pending}
                         onClick={() => void loadMore(which)}
                       >
-                        {loadingMore && <Spinner data-icon="inline-start" />}
+                        {loadingMore && <Spinner aria-hidden data-icon="inline-start" />}
                         Load more
                       </Button>
                     )}

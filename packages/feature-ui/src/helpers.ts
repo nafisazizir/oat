@@ -17,6 +17,11 @@ export const MAX_SEARCH_QUERY_LENGTH = 200;
 export const SEARCH_QUERY_TOO_LONG_MESSAGE = `Search queries can be up to ${MAX_SEARCH_QUERY_LENGTH} characters.`;
 export const MAX_SEARCH_OFFSET = 1000;
 
+export function searchResultCount(count: number, type: 'notes' | 'transcripts', more = false) {
+  const noun = type === 'notes' ? 'note' : 'transcript line';
+  return `${count}${more ? ' more' : ''} ${noun}${count === 1 ? '' : 's'}`;
+}
+
 /**
  * Where a page ended (opaque to clients): how many rows were served so far (capped at
  * {@link MAX_SEARCH_OFFSET}), the first page's time, and the last row's sort key. `startMs` is set for
