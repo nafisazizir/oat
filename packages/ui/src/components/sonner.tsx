@@ -7,8 +7,8 @@ import {
   IconCircleCheck,
   IconCircleX,
   IconInfoCircle,
-  IconLoader,
 } from '@tabler/icons-react';
+import { Spinner } from '@oat/ui/components/spinner';
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = 'system' } = useTheme();
@@ -22,7 +22,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         info: <IconInfoCircle className="size-4" />,
         warning: <IconAlertTriangle className="size-4" />,
         error: <IconCircleX className="size-4" />,
-        loading: <IconLoader className="size-4 animate-spin" />,
+        loading: <Spinner aria-hidden="true" role={undefined} />,
       }}
       style={
         {

@@ -578,7 +578,10 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Use enhanced version after a concurrent edit](tasks/4.4-enhance.md#follow-up-use-enhanced-version-after-a-concurrent-edit)
   · The action restores the run's output on the note's current version instead of autosaving on a stale one, so
   it no longer fails with 409 and the note it replaces is kept in Note history.
-- 2026-12-07 · [Page long public transcripts](tasks/5.3-sharing.md#follow-up-page-long-public-transcripts)
-  · Anonymous readers can load the rest of an opted-in transcript beyond line 5,000 without downloading it all at once.
 - 2026-12-07 · [Keep Ask dock drafts](tasks/ask-dock-draft.md) · The floating note dock now keeps
   unsent text on close and reopen, including follow-ups to saved conversations. New chat still clears it.
+- 2026-12-07 · [Page long public transcripts](tasks/5.3-sharing.md#follow-up-page-long-public-transcripts)
+  · Anonymous readers can load the rest of an opted-in transcript beyond line 5,000 without downloading it all at once.
+- 2026-12-07 · [Reduce Motion for spinners](tasks/spinner-reduced-motion.md) · Local Chromium
+  showed a stationary palette loader under Reduce Motion in light and dark; the released search
+  still returned its result. Toast and desktop sync loaders now use the same shared spinner.
