@@ -3,6 +3,9 @@
 - [ ] Twelfth scout finding 5: keep an approved Assistant suggestion closed after a failed refresh.
   [task](tasks/assistant-proposal-refresh.md)
 
+- [ ] Fourteenth scout finding 5: stop the Calendar event menu offering obsolete events.
+  [task](tasks/calendar-stale-events.md)
+
 - [ ] Fourteenth scout finding 4: list Desktop conflicted copies without reading note bodies.
   [task](tasks/desktop-conflict-summaries.md)
 
