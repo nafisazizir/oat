@@ -163,8 +163,14 @@ function DocumentRoute({
   const shell = useShellData();
   const host = useWorkspaceHost();
   const [data, setData] = useState<DocumentDetail | FolderSummary | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; retryable?: boolean } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const inTrash = shell.trash.some((node) => node.id === id);
+  const retry = () => {
+    setData(null);
+    setError(null);
+    setAttempt((current) => current + 1);
+  };
   useEffect(() => {
     if (!host.online) return;
     let active = true;
@@ -177,18 +183,22 @@ function DocumentRoute({
       (doc) => {
         if (active) {
           setData(doc);
-          setError(doc ? null : 'This item is unavailable.');
+          setError(doc ? null : { message: 'This item is unavailable.' });
         }
       },
       (error: unknown) => {
-        if (active && !(error instanceof OatApiError && error.status === 0))
-          setError(error instanceof OatApiError ? error.message : 'Couldn’t load this page.');
+        if (!active || (error instanceof OatApiError && error.status === 0)) return;
+        setError(
+          error instanceof OatApiError
+            ? { message: error.message, retryable: error.status >= 500 && error.status < 600 }
+            : { message: 'Couldn’t load this page.' },
+        );
       },
     );
     return () => {
       active = false;
     };
-  }, [id, folder, shell.workspace.id, inTrash, host.online]);
+  }, [id, folder, shell.workspace.id, inTrash, host.online, attempt]);
   const wrap = (content: ReactNode) => (
     <>
       {recordingControls}
@@ -201,7 +211,18 @@ function DocumentRoute({
   if (error)
     return wrap(
       <PageContainer>
-        <EmptyState icon={IconFile} title="Page unavailable" titleAs="h1" description={error} />
+        <EmptyState
+          icon={IconFile}
+          title="Page unavailable"
+          titleAs="h1"
+          description={error.message}
+        >
+          {!folder && error.retryable && (
+            <Button variant="outline" onClick={retry}>
+              Retry
+            </Button>
+          )}
+        </EmptyState>
       </PageContainer>,
     );
   if (!data)
