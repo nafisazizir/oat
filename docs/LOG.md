@@ -633,3 +633,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   still checked by the server.
 - 2026-12-07 · [Name Trash Restore buttons](tasks/trash-restore-names.md)
   · Local Chromium verified note-specific accessible names and keyboard focus moving to the next or previous Restore button, then Close when the last row is restored.
+- 2026-12-07 · [Recover Desktop meeting edits after failed local saves](tasks/desktop-meeting-save-recovery.md)
+  · Home still opens during a locked write. Reopening the meeting restores the draft and retries
+  the SQLite write without retyping.

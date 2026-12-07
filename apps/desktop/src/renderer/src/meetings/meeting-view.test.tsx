@@ -1,11 +1,18 @@
 // @vitest-environment jsdom
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { RecordingSnapshot } from '@oat/core/bridge';
+import { LocalStore } from '@oat/local-store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MeetingNotes } from '../../../main/meeting-notes.ts';
 import { MeetingView } from './meeting-view.tsx';
 import { bumpMeetingsVersion } from './meetings-state.ts';
+import type { NoteAutosave } from './note-autosave.ts';
 import type { ReactNode } from 'react';
 
 vi.mock('@oat/feature-ui/assistant', async (original) => ({
@@ -99,6 +106,7 @@ const note = {
 };
 const props = {
   userId: 'alice',
+  drafts: new Map<string, NoteAutosave>(),
   documentId: 'doc',
   snapshot: null,
   options: null,
@@ -107,6 +115,7 @@ const props = {
 };
 beforeEach(() => {
   localStorage.clear();
+  props.drafts.clear();
   model.note = note;
   model.loaded = true;
   model.call.mockReset().mockImplementation(async () => ({ segments: model.segments }));
@@ -128,6 +137,93 @@ afterEach(() => {
 });
 
 describe('calm meeting surface', () => {
+  it('recovers the title after leaving during a failed SQLite save, without retyping it', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'oat-meeting-draft-'));
+    const path = join(directory, 'notes.sqlite');
+    const store = new LocalStore({ path, busyTimeoutMs: 5 });
+    const lock = new DatabaseSync(path);
+    const saves = vi.fn();
+    const input = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Title' });
+    const storedTitle = () => store.document(note.documentId)?.title;
+    const load = () => {
+      const row = store.document(note.documentId)!;
+      model.note = { ...note, title: row.title, contentJson: row.contentJson };
+    };
+    try {
+      store.applyPull(
+        {
+          changes: [
+            {
+              op: 'upsert',
+              table: 'workspace',
+              row: { id: note.workspaceId, name: note.workspaceName, role: 'owner' },
+            },
+          ],
+          cursor: 'fixture',
+          hasMore: false,
+          workspaceIds: [note.workspaceId],
+        },
+        null,
+      );
+      store.createMeeting({
+        meetingId: note.meetingId,
+        documentId: note.documentId,
+        workspaceId: note.workspaceId,
+        ownerId: props.userId,
+        title: note.title,
+        startedAt: note.startedAt,
+      });
+      const notes = new MeetingNotes({
+        store: () => store,
+        userId: () => props.userId,
+        sync: { kick() {} },
+        onChange() {},
+      });
+      model.call.mockImplementation(async (channel, args) => {
+        if (channel !== 'meeting:save') return { segments: [] };
+        try {
+          return notes.save(args.documentId, args.base, args);
+        } finally {
+          saves(args.title);
+        }
+      });
+      load();
+      const view = render(<MeetingView {...props} />);
+      fireEvent.change(input(), { target: { value: 'Unlocked control' } });
+      await waitFor(() => expect(storedTitle()).toBe('Unlocked control'));
+      load();
+      view.rerender(<MeetingView {...props} />);
+
+      lock.exec('BEGIN IMMEDIATE');
+      fireEvent.change(input(), { target: { value: 'Keep this title' } });
+      await waitFor(() =>
+        expect(screen.getByTestId('save-status').title).toMatch(/database is locked/i),
+      );
+      model.note = null;
+      view.rerender(<MeetingView {...props} documentId={null} />);
+      expect(screen.queryByTestId('note-title')).toBeNull();
+      await waitFor(() =>
+        expect(saves.mock.calls).toEqual([
+          ['Unlocked control'],
+          ['Keep this title'],
+          ['Keep this title'],
+        ]),
+      );
+      expect(storedTitle()).toBe('Unlocked control');
+      lock.exec('ROLLBACK');
+
+      load();
+      view.rerender(<MeetingView {...props} />);
+      expect(input().value).toBe('Keep this title');
+      await waitFor(() => expect(storedTitle()).toBe('Keep this title'));
+    } finally {
+      cleanup();
+      lock.close();
+      store.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('lets a note stop its recording while the start request is pending', async () => {
     let finishStart!: () => void;
     const starting = new Promise<void>((resolve) => (finishStart = resolve));

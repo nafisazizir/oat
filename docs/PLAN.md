@@ -6,6 +6,9 @@
 - [ ] Thirteenth scout finding 8: name each Trash Restore button by its note and preserve keyboard focus.
   [task](tasks/trash-restore-names.md)
 
+- [ ] Fifteenth scout finding 1: keep Desktop meeting edits when a local save fails during navigation.
+  [task](tasks/desktop-meeting-save-recovery.md)
+
 - [ ] Fourteenth scout finding 5: stop the Calendar event menu offering obsolete events.
   [task](tasks/calendar-stale-events.md)
 
