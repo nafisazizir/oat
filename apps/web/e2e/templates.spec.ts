@@ -186,7 +186,8 @@ test('create a custom template from a built-in, reorder sections and save', asyn
     'Anything that could slip, with who is watching it.',
   );
 
-  await page.goto('/templates');
+  const gallery = await page.goto('/templates');
+  expect(await gallery!.text()).not.toContain('Anything that could slip');
   await expect(page.getByTestId('template-card')).toHaveCount(6);
   await expect(page.getByTestId('template-card').last()).toContainText('Team sync');
   await expect(page.getByTestId('template-card').last()).toContainText(
