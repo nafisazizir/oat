@@ -1,7 +1,7 @@
 import { loadMeetingCalendarEvent } from '@/server/shell';
 
+import { CONFERENCE_LABELS } from './calendar-display';
 import { MeetingEventLineView } from './meeting-event-line-view';
-import { CONFERENCE_LABELS } from './upcoming-meetings';
 
 /**
  * Under a meeting note's title on the web (7.3 follow-up, 9.3): the calendar event the note was started from,
