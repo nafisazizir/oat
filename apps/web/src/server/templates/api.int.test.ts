@@ -4,7 +4,9 @@
  * covered by `@oat/auth`; what matters here is authorization by workspace role.
  */
 import { BUILTIN_TEMPLATES, getBuiltinTemplate } from '@oat/ai/templates';
+import { loadPermissionContext } from '@oat/auth';
 import { createDb, type Db, membership, migrate, newId, template, user, workspace } from '@oat/db';
+import { listTemplateGallery } from '@oat/services/templates';
 import { createTestDatabase, type TestDatabase } from '@oat/testkit';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -222,6 +224,42 @@ describe('custom templates', () => {
     expect(res.body.canEdit).toBe(true);
     const listed = await list(users.viewer);
     expect(listed.body.custom.map((t) => t.id)).toContain(created.id);
+    expect(listed.body.custom.find((t) => t.id === created.id)?.sections).toEqual(retro.sections);
+  });
+
+  it('projects gallery rows without section instructions, preserving access and order', async () => {
+    const galleryTeamId = await addWorkspace([
+      [users.owner, 'owner'],
+      [users.viewer, 'viewer'],
+    ]);
+    const [second] = await db
+      .insert(template)
+      .values([
+        {
+          workspaceId: galleryTeamId,
+          name: retro.name,
+          instructions: retro.instructions,
+          sectionsJson: retro.sections,
+        },
+        { workspaceId: galleryTeamId, name: 'Design review' },
+      ])
+      .returning({ id: template.id });
+    const viewer = await loadPermissionContext(db, users.viewer);
+    const gallery = await listTemplateGallery(db, viewer, galleryTeamId);
+    expect(gallery.canCreate).toBe(false);
+    expect(gallery.builtins.map((t) => t.id)).toEqual(BUILTIN_TEMPLATES.map((t) => t.id));
+    expect(gallery.custom.map((t) => t.name)).toEqual(['Design review', 'Retro']);
+    expect(gallery.custom[0]?.sections).toEqual([]);
+    expect(gallery.custom[1]).toEqual({
+      id: second!.id,
+      name: retro.name,
+      instructions: retro.instructions,
+      isBuiltin: false,
+      sections: [{ heading: 'Went well' }, { heading: 'To change' }, { heading: 'Actions' }],
+    });
+    await expect(listTemplateGallery(db, viewer, otherTeamId)).rejects.toMatchObject({
+      status: 404,
+    });
   });
 
   it('viewers and outsiders cannot create', async () => {
