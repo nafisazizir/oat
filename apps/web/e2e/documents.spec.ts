@@ -304,6 +304,40 @@ test('searches unloaded folders without fetching the workspace folder tree on op
   expect(folderReads[0]!.body?.excludeIds).not.toContain(hiddenId);
 });
 
+test('keeps New page on screen at 320px with long folder titles', async ({ page }) => {
+  const names = [
+    'Roadmap',
+    'Quarterly Operations and Customer Success Dependency Planning',
+    'QuarterlyOperationsAndCustomerSuccessDependencyPlanning',
+  ];
+  const folders = await Promise.all(names.map((name) => apiCreateFolder(page, { name })));
+  await page.setViewportSize({ width: 320, height: 820 });
+
+  for (const [index, { id, name }] of folders.entries()) {
+    await test.step(name, async () => {
+      await page.goto(`/d/${id}`);
+
+      const main = page.getByRole('main');
+      const title = main.getByRole('heading', { name, exact: true });
+      const action = main.getByRole('button', { name: 'New page', exact: true });
+      await expect(title).toBeVisible();
+      await expect(action).toBeVisible();
+      await page.evaluate(() => window.document.fonts.ready.then(() => undefined));
+
+      expect(await page.evaluate(() => window.document.documentElement.scrollWidth)).toBe(320);
+      await expect(action).toBeInViewport({ ratio: 1 });
+      const titleBox = (await title.boundingBox())!;
+      const actionBox = (await action.boundingBox())!;
+      if (index === 0) {
+        expect(actionBox.x).toBeGreaterThan(titleBox.x + titleBox.width);
+        expect(actionBox.y).toBeLessThan(titleBox.y + titleBox.height);
+      } else {
+        expect(actionBox.y).toBeGreaterThan(titleBox.y + titleBox.height);
+      }
+    });
+  }
+});
+
 test('pages folder contents, keeps nested folders and hides private folders from other users', async ({
   page,
   browser,
