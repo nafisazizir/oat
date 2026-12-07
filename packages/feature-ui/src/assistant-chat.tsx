@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@oat/ui';
-import { NEW_WORKSPACE_CHAT_EVENT } from '@oat/ui/lib/assistant-events';
+import { announceChatSaved, NEW_WORKSPACE_CHAT_EVENT } from '@oat/ui/lib/assistant-events';
 import { Button } from '@oat/ui/components/button';
 import {
   DropdownMenu,
@@ -282,6 +282,7 @@ export function AssistantChat({
   const onThreadSaved = (threadId: string) => {
     onThreadChange?.(threadId);
     rememberActiveThread(threadId);
+    announceChatSaved(workspaceId);
     void loadThreads();
   };
 
