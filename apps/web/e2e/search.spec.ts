@@ -469,6 +469,51 @@ test.describe('⌘K search failure', () => {
   });
 });
 
+test('the palette spinner respects reduced motion while searching', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const query = uniqueWord();
+  const title = `Roadmap ${query}`;
+  await apiCreateDocument(page, { title });
+
+  let releaseSearch!: () => void;
+  const searchPending = new Promise<void>((resolve) => {
+    releaseSearch = resolve;
+  });
+  await page.route(/\/api\/search\?/, async (route) => {
+    if (new URL(route.request().url()).searchParams.get('q') === query) await searchPending;
+    await route.continue();
+  });
+
+  await page.keyboard.press('ControlOrMeta+k');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  const status = palette.getByRole('status');
+  const loading = palette.getByText('Searching…', { exact: true }).filter({
+    has: page.locator('[data-slot="spinner"]'),
+  });
+  const spinner = loading.locator('[data-slot="spinner"]');
+  try {
+    await palette.getByRole('combobox').fill(query);
+    await expect(status).toHaveText('Searching…');
+    await expect(spinner).toBeVisible();
+    await expect(spinner).toHaveCSS('animation-name', 'none');
+    const [first, second] = await spinner.evaluate(async (icon) => {
+      const before = getComputedStyle(icon).transform;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      return [before, getComputedStyle(icon).transform];
+    });
+    expect(second).toBe(first);
+
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect(spinner).toHaveCSS('animation-name', 'spin');
+  } finally {
+    releaseSearch();
+  }
+
+  await expect(spinner).toHaveCount(0);
+  await expect(status).toHaveText('1 note shown.');
+  await expect(palette.getByTestId('search-result-note')).toContainText(title);
+});
+
 test('search results in dark mode (evidence only)', async ({ page }) => {
   test.skip(!process.env.E2E_SCREENSHOTS, 'screenshots only');
   await page.emulateMedia({ colorScheme: 'dark' });
