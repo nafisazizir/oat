@@ -639,6 +639,39 @@ describe('shared workspace shell', () => {
     await waitFor(() => expect(host.refresh).toHaveBeenCalled());
     expect(screen.queryByTestId('trash-item')).toBeNull();
   });
+  it('refreshes recent chats after trashing and restoring their note', async () => {
+    let deletedAt: string | null = null;
+    const client = createOatClient(async ({ method, path }) => {
+      if (method === 'DELETE' && path === '/api/documents/p') deletedAt = '2026-01-02';
+      if (path === '/api/documents/p/restore') deletedAt = null;
+      return {
+        status: 200,
+        json: async () =>
+          path === '/api/chat/threads'
+            ? {
+                threads: deletedAt ? [] : [{ id: 'chat', title: 'About this note' }],
+                nextCursor: null,
+              }
+            : { ...movedPage, folderId: null, deletedAt },
+      };
+    });
+    const threads = vi.spyOn(client.chat, 'threads');
+    const { user } = setup({ ...data, trash: [] }, false, 'web', { client });
+    const chat = () => screen.queryByRole('link', { name: 'About this note' });
+    await screen.findByRole('link', { name: 'About this note' });
+    expect(threads).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'More actions for Private page' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Move to trash' }));
+    await waitFor(() => expect(chat()).toBeNull());
+    expect(threads).toHaveBeenCalledTimes(2);
+
+    await user.click(screen.getByRole('button', { name: 'Open trash' }));
+    await user.click(await screen.findByRole('button', { name: 'Restore Private page' }));
+    await user.keyboard('{Escape}');
+    await screen.findByRole('link', { name: 'About this note' });
+    expect(threads).toHaveBeenCalledTimes(3);
+  });
   it('shows an empty trash', async () => {
     const { user } = setup({ ...data, documents: [], trash: [] });
     await user.click(screen.getByRole('button', { name: 'Open trash' }));

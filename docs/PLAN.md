@@ -3,6 +3,9 @@
 - [ ] Twelfth scout finding 5: keep an approved Assistant suggestion closed after a failed refresh.
   [task](tasks/assistant-proposal-refresh.md)
 
+- [ ] Fifteenth scout finding 5: remove stale Desktop playback tests and docs.
+  [task](tasks/desktop-stale-playback.md)
+
 - [ ] Thirteenth scout finding 8: name each Trash Restore button by its note and preserve keyboard focus.
   [task](tasks/trash-restore-names.md)
 
@@ -26,6 +29,9 @@
 
 - [ ] Eleventh scout finding 2: prevent stale Copy during a share link reset.
   [task](tasks/share-reset-copy.md)
+
+- [ ] Twelfth scout finding 9: load only recent Chats in the sidebar.
+  [task](tasks/sidebar-recent-chats.md)
 
 - [ ] Thirteenth scout finding 7: retry a failed first Trash load without reopening the dialog.
   [task](tasks/trash-first-load-retry.md)
