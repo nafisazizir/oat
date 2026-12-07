@@ -572,3 +572,5 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Use enhanced version after a concurrent edit](tasks/4.4-enhance.md#follow-up-use-enhanced-version-after-a-concurrent-edit)
   · The action restores the run's output on the note's current version instead of autosaving on a stale one, so
   it no longer fails with 409 and the note it replaces is kept in Note history.
+- 2026-12-07 · [Keep Ask dock drafts](tasks/ask-dock-draft.md) · The floating note dock now keeps
+  unsent text on close and reopen, including follow-ups to saved conversations. New chat still clears it.

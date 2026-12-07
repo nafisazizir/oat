@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { chatMessage, chatThread, createDb, meeting, transcriptSegment } from '@oat/db';
 import { indexDocument } from '@oat/indexing/indexer';
@@ -107,14 +108,21 @@ async function seedNote(page: Page): Promise<{ doc: DocumentDetail; segments: st
   return { doc, segments };
 }
 
-async function evidence(page: Page, name: string) {
-  if (!process.env.E2E_SCREENSHOTS) return;
-  mkdirSync(EVIDENCE_6_4, { recursive: true });
+async function evidence(
+  page: Page,
+  name: string,
+  directory = process.env.E2E_SCREENSHOTS ? EVIDENCE_6_4 : undefined,
+) {
+  if (!directory) return;
+  mkdirSync(directory, { recursive: true });
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
+    await expect
+      .poll(() => page.locator('html').evaluate((el) => el.classList.contains('dark')))
+      .toBe(scheme === 'dark');
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({
-      path: `${EVIDENCE_6_4}${name}-${scheme}.png`,
+      path: join(directory, `${name}-${scheme}.png`),
       style: 'nextjs-portal { display: none !important; }',
     });
   }
@@ -307,6 +315,16 @@ test('note panel: streamed answer with citation chips that jump to the transcrip
     'data-state',
     'ready',
   );
+  const followUp = 'Who should review the checklist before launch?';
+  await panel(page).getByTestId('chat-input').fill(followUp);
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toBeHidden();
+  await page.getByTestId('assistant-toggle').click();
+  await expect(lastAnswer(page).getByTestId('citation-chip').first()).toHaveAttribute(
+    'data-state',
+    'ready',
+  );
+  await expect(panel(page).getByTestId('chat-input')).toHaveValue(followUp);
 
   // The same note thread from /assistant: follow-ups keep the note's scope.
   await page.getByTestId('nav-assistant').click();
@@ -337,6 +355,40 @@ test('a ?block= link opened directly scrolls to and highlights the block (server
     'b-owner',
   );
   await expect(editor(page).locator('[data-id="b-owner"]')).toBeInViewport();
+});
+
+test('closing the note Ask dock keeps the unsent multiline question until New chat', async ({
+  page,
+}) => {
+  const { doc } = await seedNote(page);
+  const { doc: other } = await seedNote(page);
+  const draft =
+    'What needs to be ready before the Lakeside pilot?\nWho owns the onboarding checklist?';
+  let chatPosts = 0;
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/chat') chatPosts++;
+  });
+
+  await page.goto(`/d/${doc.id}`);
+  await page.getByTestId('assistant-toggle').click();
+  const input = panel(page).getByTestId('chat-input');
+  await input.fill(draft);
+  await expect(input).toHaveValue(draft);
+  await panel(page).getByRole('button', { name: 'Close assistant' }).click();
+  await expect(panel(page)).toBeHidden();
+  await page.getByTestId('assistant-toggle').click();
+  await expect(input).toBeFocused();
+  await evidence(page, 'note-dock-draft-reopened', process.env.E2E_ASK_DRAFT_SCREENSHOTS);
+  await expect(input).toHaveValue(draft);
+
+  await panel(page).getByRole('button', { name: 'New chat' }).click();
+  await expect(input).toHaveValue('');
+  await input.fill(draft);
+  await page.getByRole('link', { name: other.title, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/d/${other.id}$`));
+  await page.getByTestId('assistant-toggle').click();
+  await expect(input).toHaveValue('');
+  expect(chatPosts).toBe(0);
 });
 
 test('below lg the page assistant is a modal sheet: focus stays inside, Escape closes', async ({

@@ -42,7 +42,7 @@ import type {
 } from '@oat/services/dto/chat';
 import { formatDay } from './format';
 
-import { ChatSession } from './chat-session';
+import { ChatSession, type DraftState } from './chat-session';
 
 type Active =
   | {
@@ -60,6 +60,7 @@ type Active =
 
 type History = ChatThreadList & { workspaceId: string; documentId?: string; loadedMore?: true };
 type ThreadPagination = { loadingMore: boolean; loadMore?: () => void };
+export type ConversationDraft = { threadId: string | null; text: string } | null;
 
 const NOTE_SUGGESTIONS = [
   'Summarize this meeting in five bullets',
@@ -83,6 +84,7 @@ export type AssistantChatProps = {
   workspaceId: string;
   layout: 'panel' | 'page' | 'dock';
   onClose?: () => void;
+  draftState?: DraftState<ConversationDraft>;
   selectedThreadId?: string | null;
   onThreadChange?(id: string | null): void;
 };
@@ -92,6 +94,7 @@ export function AssistantChat({
   workspaceId,
   layout,
   onClose,
+  draftState,
   selectedThreadId,
   onThreadChange,
 }: AssistantChatProps) {
@@ -107,11 +110,13 @@ export function AssistantChat({
   const threads = currentHistory?.threads ?? null;
   const [busy, setBusy] = useState(false);
   const counter = useRef(0);
-  const [active, setActive] = useState<Active>(() =>
-    selectedThreadId
-      ? { state: 'loading', key: selectedThreadId }
-      : { state: 'ready', key: 'new-0', scope, threadId: null, messages: [] },
-  );
+  const [draft, setDraft] = draftState ?? [];
+  const [active, setActive] = useState<Active>(() => {
+    const threadId = selectedThreadId ?? (draft?.text ? draft.threadId : null);
+    return threadId
+      ? { state: 'loading', key: threadId }
+      : { state: 'ready', key: 'new-0', scope, threadId: null, messages: [] };
+  });
 
   const [previousSelection, setPreviousSelection] = useState(selectedThreadId);
   if (selectedThreadId !== previousSelection) {
@@ -202,6 +207,7 @@ export function AssistantChat({
   };
 
   const newChat = useCallback(() => {
+    setDraft?.(null);
     onThreadChange?.(null);
     counter.current += 1;
     setActive({
@@ -211,7 +217,7 @@ export function AssistantChat({
       threadId: null,
       messages: [],
     });
-  }, [onThreadChange, scope]);
+  }, [onThreadChange, scope, setDraft]);
 
   useEffect(() => {
     if (layout !== 'page') return;
@@ -257,12 +263,14 @@ export function AssistantChat({
   }, [client, loadingThreadId, loadThreads]);
 
   const pickThread = (id: string) => {
+    setDraft?.(null);
     setActive({ state: 'loading', key: id });
     onThreadChange?.(id);
   };
 
   const onThreadSaved = (threadId: string) => {
     onThreadChange?.(threadId);
+    setDraft?.((current) => (current?.threadId === null ? { ...current, threadId } : current));
     // A new conversation got its thread: remember it (same session, no remount) and refresh the list.
     setActive((current) =>
       current.state === 'ready' && current.threadId === null ? { ...current, threadId } : current,
@@ -271,6 +279,16 @@ export function AssistantChat({
   };
 
   const activeThreadId = active.state === 'ready' ? active.threadId : active.key;
+  const updateDraft: DraftState<string | null>[1] = useCallback(
+    (update) => {
+      setDraft?.((current) => {
+        const text = current?.threadId === activeThreadId ? current.text : null;
+        const next = typeof update === 'function' ? update(text) : update;
+        return next === null ? null : { text: next, threadId: activeThreadId };
+      });
+    },
+    [setDraft, activeThreadId],
+  );
   const retryThreads = () => void loadThreads();
   const threadMenu = (
     <ThreadMenu
@@ -359,6 +377,9 @@ export function AssistantChat({
           {...(active.sources ? { initialSources: active.sources } : {})}
           onThreadSaved={onThreadSaved}
           onBusyChange={layout === 'dock' ? setBusy : undefined}
+          {...(draftState
+            ? { draftState: [draft?.threadId === activeThreadId ? draft.text : null, updateDraft] }
+            : {})}
           placeholder={
             layout === 'dock'
               ? 'Ask anything'

@@ -23,7 +23,15 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { DefaultChatTransport } from 'ai';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { describeChatError } from './chat-client';
 import { DockControlsOutlet } from './note-dock-controls';
@@ -123,6 +131,8 @@ function createTransport(
   });
 }
 
+export type DraftState<T> = readonly [T, Dispatch<SetStateAction<T>>];
+
 export type ChatSessionProps = {
   scope: ChatScope;
   /** The saved thread this session continues; `null` for a new conversation. */
@@ -133,6 +143,7 @@ export type ChatSessionProps = {
   /** A new thread was created by the first question, or a turn was saved (refresh thread lists). */
   onThreadSaved?: (threadId: string) => void;
   onBusyChange?: (busy: boolean) => void;
+  draftState?: DraftState<string | null>;
   placeholder: string;
   suggestions: readonly string[];
   emptyTitle: string;
@@ -155,6 +166,7 @@ export function ChatSession({
   initialOlderCursor = null,
   onThreadSaved,
   onBusyChange,
+  draftState,
   placeholder,
   suggestions,
   emptyTitle,
@@ -180,7 +192,8 @@ export function ChatSession({
   });
   const [announcement, setAnnouncement] = useState('');
   const [sendRejected, setSendRejected] = useState(false);
-  const [draft, setDraft] = useState<string | null>(null);
+  const localDraft = useState<string | null>(null);
+  const [draft, setDraft] = draftState ?? localDraft;
   const refreshRef = useRef<(expectMessageId?: string) => Promise<void>>(async () => {});
   const finishedMessage = useRef<string | null>(null);
 
@@ -336,7 +349,7 @@ export function ChatSession({
         ...(rejected ? { messageId: rejected.id } : {}),
       });
     },
-    [busy, clearError, sendMessage, rejected, rejectedQuestion],
+    [busy, clearError, sendMessage, rejected, rejectedQuestion, setDraft],
   );
 
   const api: ChatSessionApi = useMemo(
