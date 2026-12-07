@@ -16,8 +16,14 @@ import {
 import { Skeleton } from '@oat/ui/components/skeleton';
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@oat/ui/components/item';
 import { Spinner } from '@oat/ui/components/spinner';
-import { IconAlertCircle, IconNotes, IconPencil, IconSparkles } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import {
+  IconAlertCircle,
+  IconNotes,
+  IconPencil,
+  IconRefresh,
+  IconSparkles,
+} from '@tabler/icons-react';
+import { useEffect, useMemo, useState } from 'react';
 
 import type { EnhancementDetail } from '@oat/services/dto/enhance';
 
@@ -81,27 +87,31 @@ export function NoteHistoryDialog({
   ].sort((a, b) => b.at.localeCompare(a.at));
   // The original notes are those of the newest run.
   const detailId = selection.kind === 'original' ? latest?.id : selection.id;
-  // The loaded entry, keyed by run id (a stale answer for another entry is ignored).
+  const [attempt, setAttempt] = useState(0);
+  // A new request invalidates its predecessor, even when revisiting the same entry.
+  const request = useMemo(
+    () => ({ id: open ? detailId : undefined, client: enhanceClient, attempt }),
+    [open, detailId, enhanceClient, attempt],
+  );
   const [loaded, setLoaded] = useState<{
-    id: string;
+    request: typeof request;
     detail: EnhancementDetail | null;
-    failed: boolean;
   } | null>(null);
 
   useEffect(() => {
-    if (!open || !detailId) return;
+    if (!request.id) return;
     let cancelled = false;
-    enhanceClient.version(detailId).then(
-      (detail) => !cancelled && setLoaded({ id: detailId, detail, failed: false }),
-      () => !cancelled && setLoaded({ id: detailId, detail: null, failed: true }),
+    request.client.version(request.id).then(
+      (detail) => !cancelled && setLoaded({ request, detail }),
+      () => !cancelled && setLoaded({ request, detail: null }),
     );
     return () => {
       cancelled = true;
     };
-  }, [open, detailId, enhanceClient]);
+  }, [request]);
 
-  const current = loaded && loaded.id === detailId ? loaded : null;
-  const failed = current?.failed ?? false;
+  const current = loaded?.request === request ? loaded : null;
+  const failed = current !== null && current.detail === null;
   const detail = current?.detail ?? null;
   const shown: JSONContent | null = detail
     ? selection.kind === 'original'
@@ -187,15 +197,25 @@ export function NoteHistoryDialog({
 
           <section
             aria-label="Preview"
-            aria-busy={!shown && !failed}
+            aria-busy={Boolean(request.id) && !current}
             data-testid="history-preview"
             className="min-h-48 overflow-y-auto rounded-lg border border-gray-alpha-200 bg-background-100 px-5 py-4 sm:min-h-80"
           >
             {failed ? (
-              <p role="alert" className="flex items-center gap-2 text-copy-14 text-gray-900">
-                <IconAlertCircle className="size-4 text-red-900" />
-                Couldn’t load this version.
-              </p>
+              <div className="flex flex-col items-start gap-3">
+                <p role="alert" className="flex items-center gap-2 text-copy-14 text-gray-900">
+                  <IconAlertCircle className="size-4 shrink-0 text-red-900" aria-hidden />
+                  Couldn’t load this version.
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setAttempt((value) => value + 1)}
+                >
+                  <IconRefresh data-icon="inline-start" aria-hidden />
+                  Retry
+                </Button>
+              </div>
             ) : !entries.length ? (
               <p className="text-copy-14 text-gray-900">
                 No enhanced versions yet. Enhance the note to start its history.
@@ -227,6 +247,7 @@ export function NoteHistoryDialog({
             <Button
               data-testid="history-restore"
               disabled={
+                !shown ||
                 versions.restoring ||
                 versions.checking ||
                 isCurrent ||

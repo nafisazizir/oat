@@ -16,12 +16,14 @@ import { ensureFirstWorkspace } from './joining.ts';
 import { magicLinkVerifyUrl } from './magic-link.ts';
 import {
   changeMemberRole,
+  decodePendingInviteCursor,
   deleteWorkspace,
   findInviteByToken,
   inviteState,
   leaveWorkspace,
   listMembers,
   listPendingInvites,
+  listPendingInvitesPage,
   NotFoundError,
   removeMember,
 } from './members.ts';
@@ -335,6 +337,112 @@ describe('invitations', () => {
     expect(inviteState({ status: 'accepted', expiresAt: past })).toBe('accepted');
     expect(inviteState({ status: 'rejected', expiresAt: future })).toBe('rejected');
     expect(inviteState({ status: 'canceled', expiresAt: future })).toBe('canceled');
+  });
+
+  it('listPendingInvitesPage paginates with a stable keyset cursor and searches escaped emails', async () => {
+    const { ws, owner } = await team();
+    const base = new Date('2026-11-01T12:00:00.000Z').getTime();
+    const future = new Date(Date.now() + 7 * 86_400_000);
+    const past = new Date(Date.now() - 60_000);
+    await db.insert(schema.invite).values([
+      {
+        id: 'inv-1',
+        workspaceId: ws,
+        email: 'alpha@example.test',
+        role: 'member',
+        status: 'pending',
+        token: 'tok-page-1',
+        inviterId: owner.id,
+        expiresAt: future,
+        createdAt: new Date(base + 1_000),
+      },
+      {
+        id: 'inv-2',
+        workspaceId: ws,
+        email: 'beta_100%@example.test',
+        role: 'viewer',
+        status: 'pending',
+        token: 'tok-page-2',
+        inviterId: owner.id,
+        expiresAt: past,
+        createdAt: new Date(base + 2_000),
+      },
+      {
+        id: 'inv-3',
+        workspaceId: ws,
+        email: 'gamma@example.test',
+        role: 'member',
+        status: 'pending',
+        token: 'tok-page-3',
+        inviterId: owner.id,
+        expiresAt: future,
+        createdAt: new Date(base + 3_000),
+      },
+      {
+        id: 'inv-4',
+        workspaceId: ws,
+        email: 'delta@example.test',
+        role: 'admin',
+        status: 'pending',
+        token: 'tok-page-4',
+        inviterId: owner.id,
+        expiresAt: future,
+        createdAt: new Date(base + 3_000),
+      },
+      {
+        id: 'inv-canceled',
+        workspaceId: ws,
+        email: 'canceled@example.test',
+        role: 'member',
+        status: 'canceled',
+        token: 'tok-page-5',
+        inviterId: owner.id,
+        expiresAt: future,
+        createdAt: new Date(base + 4_000),
+      },
+    ]);
+
+    const first = await listPendingInvitesPage(db, ws, { limit: 2 });
+    expect(first.total).toBe(4);
+    expect(first.invites.map((i) => i.id)).toEqual(['inv-4', 'inv-3']);
+    expect(first.nextCursor).toBeTruthy();
+
+    // Deleting a row on page 1 must not skip rows on page 2 when using the keyset cursor.
+    await db.delete(schema.invite).where(eq(schema.invite.id, 'inv-4'));
+
+    const second = await listPendingInvitesPage(db, ws, {
+      limit: 2,
+      cursor: decodePendingInviteCursor(first.nextCursor!),
+    });
+    expect(second.total).toBe(3);
+    expect(second.invites.map((i) => ({ id: i.id, state: i.state }))).toEqual([
+      { id: 'inv-2', state: 'expired' },
+      { id: 'inv-1', state: 'pending' },
+    ]);
+    expect(second.nextCursor).toBeNull();
+
+    // Special LIKE characters (% and _) match literally instead of as wildcards.
+    const searched = await listPendingInvitesPage(db, ws, { query: '100%' });
+    expect(searched.total).toBe(1);
+    expect(searched.invites.map((i) => i.id)).toEqual(['inv-2']);
+
+    expect(decodePendingInviteCursor('not-valid-base64-json')).toBeNull();
+
+    // Sub-millisecond timestamps in Postgres must not lose precision across page boundaries.
+    const futureIso = future.toISOString();
+    await db.$client`
+      INSERT INTO "invite" ("id", "workspace_id", "email", "role", "status", "token", "inviter_id", "expires_at", "created_at")
+      VALUES
+        ('inv-us-2', ${ws}, 'us2@example.test', 'member', 'pending', 'tok-us-2', ${owner.id}, ${futureIso}::timestamptz, '2026-11-02T12:00:00.123456Z'::timestamptz),
+        ('inv-us-1', ${ws}, 'us1@example.test', 'member', 'pending', 'tok-us-1', ${owner.id}, ${futureIso}::timestamptz, '2026-11-02T12:00:00.123111Z'::timestamptz)
+    `;
+    const usPage1 = await listPendingInvitesPage(db, ws, { limit: 1 });
+    expect(usPage1.invites.map((i) => i.id)).toEqual(['inv-us-2']);
+    const usPage2 = await listPendingInvitesPage(db, ws, {
+      limit: 1,
+      cursor: decodePendingInviteCursor(usPage1.nextCursor!),
+    });
+    expect(usPage2.invites.map((i) => i.id)).toEqual(['inv-us-1']);
   });
 });
 

@@ -9,8 +9,14 @@
 - [ ] Tenth scout finding 4: load folder matches only when searching the command palette.
   [task](tasks/palette-folder-search.md)
 
+- [ ] Twelfth scout finding 6: keep unsent questions when the note Ask dock closes.
+  [task](tasks/ask-dock-draft.md)
+
 - [x] Ninth scout finding 5: page My tasks past the 500-item cap.
   [task](tasks/8.4-action-items.md#my-tasks-paging)
+
+- [ ] Eleventh scout finding 4: require a loaded Note history preview before restoring.
+  [task](tasks/history-preview-restore.md)
 
 - [x] Ninth scout finding 2: preserve rows and cells when pasting spreadsheet data.
   [task](tasks/spreadsheet-paste.md)
@@ -177,6 +183,7 @@ Exit: create/edit pages and meeting notes on desktop and web; content syncs; Mar
   - Follow-up: [explain overlong search queries](tasks/3.6-search.md#follow-up-query-length-validation).
   - Follow-up: [keep Load more from skipping hits after a trash](tasks/3.6-search.md#follow-up-stable-load-more-pages).
   - Follow-up: [Load more reaches matches past the first 1,000](tasks/3.6-search.md#follow-up-load-more-past-1000-notes).
+  - Follow-up: [responsive search with a thousand loaded results](tasks/3.6-search.md#follow-up-responsive-search-with-a-thousand-loaded-results).
 - [x] 3.7 Audio playback in meeting view: player (mic/system/mixed), click segment → seek, highlight segment while playing; "audio on another device" state · deps: 2.8, 3.4
 - [x] 3.8 Storage settings: retention policy (forever / N days / max GB), per-meeting delete, disk usage, show in Finder · deps: 2.8
 
@@ -190,6 +197,7 @@ Exit: after a meeting, one click (or auto) produces structured notes from notes 
 - [x] 4.4 Enhance pipeline (D-20): server job w/ status + idempotency key + resumable stream, structured output → TipTap JSON with `origin` attrs, raw notes kept, streaming into the editor, client re-attach after crash · deps: 3.2, 4.3
   - Follow-up: [“Use enhanced version” after a concurrent edit restores the output](tasks/4.4-enhance.md#follow-up-use-enhanced-version-after-a-concurrent-edit).
 - [x] 4.5 Regenerate / switch template / undo + restore earlier versions / show original notes; warn when body differs from last output · deps: 4.4
+- [x] 4.5 follow-up: explain and retry a failed enhancement history load. [task](tasks/4.5-regenerate-versions.md#follow-up-enhancement-history-load-failure)
 - [x] 4.6 "About me" profile used as context · deps: 4.4
 
 ## M5 — Workspaces & sharing

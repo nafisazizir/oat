@@ -202,10 +202,15 @@ export function SettingsPanel({
     }),
     [settingsCacheKeys.environment]: (signal) => client.settings.environment({ signal }),
     ...(workspaceId && {
-      [settingsCacheKeys.workspace(workspaceId)]: (signal) =>
-        client.workspaces.get(workspaceId, { signal }),
-      [settingsCacheKeys.pipeline(workspaceId)]: (signal) =>
-        client.pipeline.settings(workspaceId, { signal }),
+      ...(active !== 'workspace' &&
+        active !== 'members' && {
+          [settingsCacheKeys.workspace(workspaceId)]: (signal) =>
+            client.workspaces.get(workspaceId, { signal }),
+        }),
+      ...(active !== 'integrations' && {
+        [settingsCacheKeys.pipeline(workspaceId)]: (signal) =>
+          client.pipeline.settings(workspaceId, { signal }),
+      }),
     }),
   });
   switch (active) {

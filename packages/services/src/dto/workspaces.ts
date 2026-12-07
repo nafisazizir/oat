@@ -88,6 +88,9 @@ export interface MemberView {
   canRemove: boolean;
 }
 
+export const PENDING_INVITES_PAGE_SIZE = 25;
+export const MAX_PENDING_INVITES_PAGE_SIZE = 100;
+
 export interface InviteView {
   id: string;
   email: string;
@@ -98,6 +101,18 @@ export interface InviteView {
   /** Resending re-checks that the viewer may invite with this role. */
   canResend: boolean;
 }
+
+export interface InvitePage {
+  invites: InviteView[];
+  total: number;
+  nextCursor: string | null;
+}
+
+export type InviteListQuery = {
+  q?: string;
+  cursor?: string;
+  limit?: number;
+};
 
 /** Someone asking to join (D-36); only loaded for people who manage members. */
 export interface JoinRequestView {
@@ -141,8 +156,6 @@ export interface WorkspaceSettings {
    */
   lastWorkspace: boolean;
   members: MemberView[];
-  /** Pending and expired invitations; only loaded for people who manage members. */
-  invites: InviteView[];
   /** Join policy + domains (D-36); `null` for people who can't edit them (they don't see them either). */
   joining: JoiningView | null;
   /** Requests to join waiting for a decision; empty for people who can't decide them. */

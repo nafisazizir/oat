@@ -563,6 +563,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-06 · [Command palette folder search](tasks/palette-folder-search.md) · Blank opens no
   longer enumerate folders; Chromium verified typing, keyboard selection, Enter, and reopening
   during the exit animation.
+- 2026-12-07 · [Note history preview recovery](tasks/history-preview-restore.md) · A failed or loading
+  preview now blocks Restore; Retry reloads the selected preview in place. Chromium verified the
+  failed, loading and recovered states and the existing restore snapshot safeguard.
 - 2026-12-07 · [Stable search pages](tasks/3.6-search.md#follow-up-stable-load-more-pages) · Load more
   continues after the previous page's last hit instead of an offset, so trashing a result on screen
   no longer skips the next matching note or transcript line.
@@ -572,17 +575,26 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Search past 1,000 notes](tasks/3.6-search.md#follow-up-load-more-past-1000-notes) · Load more
   no longer stops at 1,020 notes with that shown as the full count; the 1,000-row cap left over from
   offset paging is gone.
+- 2026-12-07 · [Retry enhancement history](tasks/4.5-regenerate-versions.md#follow-up-enhancement-history-load-failure) ·
+  A failed history load offers a retry; Enhance asks before replacing the note if history still
+  can't be checked. Local Chromium recovered Enhanced and History by retrying after an isolated
+  HTTP 503; native macOS/Electron was not tested.
 - 2026-12-07 · [Copy link during reset](tasks/share-reset-copy.md) · Local Chromium verified in both
   themes that Copy leaves the clipboard alone during reset, then copies the new link; a rejected reset
   restores the previous link.
 - 2026-12-07 · [Use enhanced version after a concurrent edit](tasks/4.4-enhance.md#follow-up-use-enhanced-version-after-a-concurrent-edit)
   · The action restores the run's output on the note's current version instead of autosaving on a stale one, so
   it no longer fails with 409 and the note it replaces is kept in Note history.
+- 2026-12-07 · [Keep Ask dock drafts](tasks/ask-dock-draft.md) · The floating note dock now keeps
+  unsent text on close and reopen, including follow-ups to saved conversations. New chat still clears it.
 - 2026-12-07 · [Page long public transcripts](tasks/5.3-sharing.md#follow-up-page-long-public-transcripts)
   · Anonymous readers can load the rest of an opted-in transcript beyond line 5,000 without downloading it all at once.
 - 2026-12-07 · [Reduce Motion for spinners](tasks/spinner-reduced-motion.md) · Local Chromium
   showed a stationary palette loader under Reduce Motion in light and dark; the released search
   still returned its result. Toast and desktop sync loaders now use the same shared spinner.
+- 2026-12-07 · [Responsive large search](tasks/3.6-search.md#follow-up-responsive-search-with-a-thousand-loaded-results) ·
+  with about 1,000 loaded results, typing drops from 296 to 80 ms per keystroke and Load more from about
+  450 to 160 ms (4x CPU throttle); rows are memoized and both tab panels stay mounted.
 - 2026-12-07 · [Sidebar recent chats](tasks/sidebar-recent-chats.md) · The sidebar requests five
   chats and refreshes after a save or a document access change instead of on route changes.
   The 105-chat browser benchmark cut the initial decoded payload from 23,092 to 1,242 bytes and
