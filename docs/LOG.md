@@ -638,3 +638,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Recover Desktop meeting edits after failed local saves](tasks/desktop-meeting-save-recovery.md)
   · Home still opens during a locked write. Reopening the meeting restores the draft and retries
   the SQLite write without retyping.
+- 2026-12-07 · [Stop vocabulary saves undoing Profile edits](tasks/profile-partial-save.md)
+  · Profile now submits only changed fields and `PUT /api/profile` / `saveUserProfile` leave omitted
+  fields untouched; verified with a two-tab Playwright E2E regression and DB/API integration tests.

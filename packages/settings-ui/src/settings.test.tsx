@@ -317,7 +317,7 @@ it('loads Profile only once when it is the active settings panel', async () => {
   ).toHaveLength(1);
 });
 
-it('saves profile fields through the typed client', async () => {
+it('saves only changed profile fields through the typed client', async () => {
   const { transport } = show('profile');
   const name = await screen.findByLabelText('Name');
   await userEvent.clear(name);
@@ -328,7 +328,7 @@ it('saves profile fields through the typed client', async () => {
       expect.objectContaining({
         method: 'PUT',
         path: '/api/profile',
-        body: expect.objectContaining({ name: 'Ada Lovelace' }),
+        body: { name: 'Ada Lovelace' },
       }),
     ),
   );
@@ -383,7 +383,7 @@ it.each([
       expect.objectContaining({
         method: 'PUT',
         path: '/api/profile',
-        body: expect.objectContaining({ vocabulary: vocabularyAtLimit }),
+        body: { vocabulary: vocabularyAtLimit },
       }),
     ),
   );

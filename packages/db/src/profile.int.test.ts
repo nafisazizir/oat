@@ -70,6 +70,45 @@ describe('user profile', () => {
     expect(await db.select().from(s.userProfile)).toHaveLength(1);
   });
 
+  it('partial saves only overwrite supplied fields and reject empty patches', async () => {
+    await saveUserProfile(db, alice, {
+      name: 'Alice Liddell',
+      role: 'Pilot lead',
+      team: 'Sales EMEA',
+      about: 'Enterprise pilots',
+      vocabulary: [],
+    });
+
+    const roleUpdated = await saveUserProfile(db, alice, { role: 'Implementation lead' });
+    expect(roleUpdated).toMatchObject({
+      name: 'Alice Liddell',
+      role: 'Implementation lead',
+      team: 'Sales EMEA',
+      about: 'Enterprise pilots',
+      vocabulary: [],
+    });
+
+    const vocabUpdated = await saveUserProfile(db, alice, { vocabulary: ['Brightsmile'] });
+    expect(vocabUpdated).toMatchObject({
+      name: 'Alice Liddell',
+      role: 'Implementation lead',
+      team: 'Sales EMEA',
+      about: 'Enterprise pilots',
+      vocabulary: ['Brightsmile'],
+    });
+
+    const nameUpdated = await saveUserProfile(db, alice, { name: 'Alice Chen' });
+    expect(nameUpdated).toMatchObject({
+      name: 'Alice Chen',
+      role: 'Implementation lead',
+      team: 'Sales EMEA',
+      about: 'Enterprise pilots',
+      vocabulary: ['Brightsmile'],
+    });
+
+    await expect(saveUserProfile(db, alice, {})).rejects.toThrow(RangeError);
+  });
+
   it('requires a name (blank after trimming is refused, nothing written)', async () => {
     for (const name of ['', '   ']) {
       await expect(
