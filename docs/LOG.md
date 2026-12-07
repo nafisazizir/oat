@@ -580,3 +580,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   it no longer fails with 409 and the note it replaces is kept in Note history.
 - 2026-12-07 · [Page long public transcripts](tasks/5.3-sharing.md#follow-up-page-long-public-transcripts)
   · Anonymous readers can load the rest of an opted-in transcript beyond line 5,000 without downloading it all at once.
+- 2026-12-07 · [Sidebar recent chats](tasks/sidebar-recent-chats.md) · The sidebar requests five
+  chats and refreshes after a save instead of on route changes. The 105-chat browser benchmark
+  cut the initial decoded payload from 23,092 to 1,242 bytes and removed all three navigation reads.

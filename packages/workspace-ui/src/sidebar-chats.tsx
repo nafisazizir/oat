@@ -2,7 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import type { ChatThreadSummary } from '@oat/services/dto/chat';
-import { requestNewWorkspaceChat } from '@oat/ui/lib/assistant-events';
+import {
+  CHAT_SAVED_EVENT,
+  type ChatSavedDetail,
+  requestNewWorkspaceChat,
+} from '@oat/ui/lib/assistant-events';
 import {
   SidebarGroup,
   SidebarGroupAction,
@@ -33,26 +37,34 @@ export function ChatsSection() {
   const threadId = route.view === 'assistant' ? route.threadId : undefined;
   useEffect(() => {
     if (!online) return;
-    const controller = new AbortController();
-    void client.chat.threads({ workspaceId: workspace.id }, { signal: controller.signal }).then(
-      (result) => {
-        if (controller.signal.aborted) return;
-        setThreads(
-          result.threads
-            .slice()
-            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-            .slice(0, RECENT_LIMIT),
-        );
-        setHasMore(result.threads.length > RECENT_LIMIT || Boolean(result.nextCursor));
-      },
-      () => {
-        if (controller.signal.aborted) return;
-        setThreads([]);
-        setHasMore(false);
-      },
-    );
-    return () => controller.abort();
-  }, [client, workspace.id, online, route]);
+    let request: AbortController | undefined;
+    const refresh = () => {
+      request?.abort();
+      request = new AbortController();
+      const { signal } = request;
+      void client.chat.threads({ workspaceId: workspace.id, limit: RECENT_LIMIT }, { signal }).then(
+        (result) => {
+          if (signal.aborted) return;
+          setThreads(result.threads.slice(0, RECENT_LIMIT));
+          setHasMore(result.threads.length > RECENT_LIMIT || Boolean(result.nextCursor));
+        },
+        () => {
+          if (signal.aborted) return;
+          setThreads([]);
+          setHasMore(false);
+        },
+      );
+    };
+    const onSaved = (event: Event) => {
+      if ((event as CustomEvent<ChatSavedDetail>).detail.workspaceId === workspace.id) refresh();
+    };
+    window.addEventListener(CHAT_SAVED_EVENT, onSaved);
+    refresh();
+    return () => {
+      window.removeEventListener(CHAT_SAVED_EVENT, onSaved);
+      request?.abort();
+    };
+  }, [client, workspace.id, online]);
   return (
     <SidebarGroup className="group/tree-section py-1" data-testid="chats-section">
       <SidebarGroupLabel
