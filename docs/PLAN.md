@@ -6,6 +6,9 @@
 - [ ] Eleventh scout finding 2: prevent stale Copy during a share link reset.
   [task](tasks/share-reset-copy.md)
 
+- [ ] Thirteenth scout finding 7: retry a failed first Trash load without reopening the dialog.
+  [task](tasks/trash-first-load-retry.md)
+
 - [ ] Twelfth scout finding 7: retry a Desktop page load after a temporary server error.
   [task](tasks/desktop-detail-retry.md)
 
