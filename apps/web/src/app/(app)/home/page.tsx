@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { Button } from '@oat/ui/components/button';
 
 import { UpcomingMeetings } from '@/components/calendar/upcoming-meetings';
@@ -21,6 +22,7 @@ export default async function HomePage({
   const page =
     typeof value === 'string' && /^\d{1,7}$/.test(value) ? Math.max(1, Number(value)) : 1;
   const { documents, hasMore } = await loadHomeNotes(page);
+  if (page > 1 && documents.length === 0) redirect('/home');
   // Only a first-run Home (no notes yet) offers to connect a calendar.
   const offerCalendar =
     page === 1 &&

@@ -1,5 +1,8 @@
 # Oat — Plan & Task Board
 
+- [ ] Eleventh scout finding 2: prevent stale Copy during a share link reset.
+  [task](tasks/share-reset-copy.md)
+
 - [ ] Tenth scout finding 4: load folder matches only when searching the command palette.
   [task](tasks/palette-folder-search.md)
 
@@ -43,6 +46,9 @@
 
 - [ ] Launch scout finding 6: bound the web sidebar and Home payload, load Trash on demand,
   and measure warm navigation in a large workspace. [task](tasks/bound-shell-payload.md)
+
+- [ ] Eleventh scout finding 6: return to recent notes from a stale Home page.
+  [task](tasks/home-stale-page.md)
 
 - [ ] Run integration and web E2E gates on hosted CI alongside the fast tier.
   [task](tasks/ci-full-test-gates.md)
@@ -190,7 +196,7 @@ Exit: invite a teammate, share a note to the workspace or via link, permissions 
 - [x] 5.1 Team workspace creation, switcher, settings · deps: 1.6
 - [x] 5.2 Invites (email via SMTP → Mailpit in dev) + roles + member management · deps: 5.1
 - [x] 5.3 Document visibility (private/workspace/link) + share dialog · deps: 1.7, 3.3
-- [x] 5.4 Public read-only web viewer for link shares · deps: 5.3
+- [x] 5.4 Public read-only web viewer for link shares · deps: 5.3 · [transcript paging follow-up](tasks/5.3-sharing.md#follow-up-page-long-public-transcripts)
 - [x] 5.5 Authz audit: every API route covered by permission tests · deps: 5.3
 
 ## M6 — Assistant

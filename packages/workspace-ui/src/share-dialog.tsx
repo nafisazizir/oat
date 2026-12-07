@@ -88,7 +88,7 @@ export function ShareDialog({ documentId }: { documentId: string }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [rotating, setRotating] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const ids = { transcript: useId(), link: useId() };
   const loadAttempt = useRef(0);
   const retryButton = useRef<HTMLButtonElement>(null);
@@ -172,9 +172,14 @@ export function ShareDialog({ documentId }: { documentId: string }) {
 
   async function rotate() {
     setRotating(true);
+    setCopiedUrl(null);
     const seq = ++latest.current;
     try {
-      settle(seq, await send({ rotateLink: true }));
+      const next = await send({ rotateLink: true });
+      settle(seq, next);
+      if (seq !== latest.current) {
+        setSharing((current) => current && { ...current, sharePath: next.sharePath });
+      }
       toast.success('New link created. The old link no longer works.');
     } catch (error) {
       settle(seq);
@@ -190,13 +195,14 @@ export function ShareDialog({ documentId }: { documentId: string }) {
     sharing?.sharePath && host.appOrigin
       ? `${host.appOrigin.replace(/\/+$/, '')}${sharing.sharePath}`
       : null;
+  const copied = !rotating && url !== null && copiedUrl === url;
 
   async function copy() {
-    if (!url) return;
+    if (rotating || !url) return;
     try {
       await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      setCopiedUrl(url);
+      setTimeout(() => setCopiedUrl((current) => (current === url ? null : current)), 1500);
     } catch {
       toast.error('Couldn’t copy. Select the link and copy it instead.');
     }
@@ -307,21 +313,31 @@ export function ShareDialog({ documentId }: { documentId: string }) {
             )}
 
             {url && (
-              <Field className="gap-2">
+              <Field className="gap-2" aria-busy={rotating || undefined}>
                 <FieldLabel htmlFor={ids.link}>Link</FieldLabel>
                 <InputGroup>
+                  {rotating && (
+                    <InputGroupAddon align="inline-start">
+                      <Spinner aria-hidden />
+                    </InputGroupAddon>
+                  )}
                   <InputGroupInput
                     id={ids.link}
                     data-testid="share-link"
                     readOnly
-                    value={url}
+                    disabled={rotating}
+                    value={rotating ? '' : url}
+                    placeholder={rotating ? 'Resetting link…' : undefined}
                     onFocus={(event) => event.currentTarget.select()}
-                    className="text-label-13-mono"
+                    className={
+                      rotating ? 'text-label-13 disabled:opacity-100' : 'text-label-13-mono'
+                    }
                   />
                   <InputGroupAddon align="inline-end">
                     <InputGroupButton
                       variant="secondary"
                       size="sm"
+                      disabled={rotating}
                       onClick={() => void copy()}
                       aria-label="Copy link"
                     >

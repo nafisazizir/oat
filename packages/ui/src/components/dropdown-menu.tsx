@@ -11,6 +11,10 @@ type Size = 'sm' | 'default' | 'lg';
 
 const SizeContext = React.createContext<Size>('default');
 
+const DropdownMenuFilterProvider = MenuPrimitive.FilterProvider;
+const DropdownMenuInput = MenuPrimitive.Input;
+const DropdownMenuList = MenuPrimitive.List;
+
 function DropdownMenu({ size = 'sm', ...props }: MenuPrimitive.Root.Props & { size?: Size }) {
   return (
     <SizeContext.Provider value={size}>
@@ -262,6 +266,9 @@ export {
   DropdownMenuPortal,
   DropdownMenuTrigger,
   DropdownMenuContent,
+  DropdownMenuFilterProvider,
+  DropdownMenuInput,
+  DropdownMenuList,
   DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuItem,

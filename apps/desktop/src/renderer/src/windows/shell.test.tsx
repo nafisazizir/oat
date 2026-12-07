@@ -113,7 +113,10 @@ vi.mock('../main-state.ts', () => ({
 }));
 vi.mock('../recording-state.ts', () => ({ useRecording: () => model.recording }));
 vi.mock('../meetings/meetings-state.ts', () => ({
-  useMeetingNotes: () => model.notes,
+  useMeetingNotes: (workspaceId?: string | null) =>
+    workspaceId === null
+      ? null
+      : model.notes.filter((note) => workspaceId === undefined || note.workspaceId === workspaceId),
   bumpMeetingsVersion: vi.fn(),
 }));
 vi.mock('../meetings/meeting-view.tsx', async () => {
