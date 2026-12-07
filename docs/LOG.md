@@ -617,6 +617,8 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   Verified real disk failure and success through the built renderer in Linux Chromium.
 - 2026-12-07 · [Retry a failed first Trash load](tasks/trash-first-load-retry.md)
   · Trash offers in-place recovery for the initial read; continued loading and Restore are unchanged.
+- 2026-12-07 · [Retry failed retention estimates](tasks/3.8-storage-settings.md#follow-up-retry-failed-retention-estimates)
+  · Storage shows an in-place Retry after a rejected preview and blocks Save until a fresh estimate.
 - 2026-12-07 · [Load finished Desktop transcripts on demand](tasks/desktop-lazy-transcript.md)
   · The 2,400-line Chromium fixture made zero stored transcript requests while closed (down from one,
   459,370 JSON bytes); first open, reopen, live streaming and citation focus verified.

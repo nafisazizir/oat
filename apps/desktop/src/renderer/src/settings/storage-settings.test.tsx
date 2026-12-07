@@ -53,7 +53,7 @@ const deleting: RetentionPreview = {
   overCapAfter: false,
 };
 
-async function setup(first: RetentionPreview) {
+async function setupPreview(first: RetentionPreview | Error) {
   let summary = initial;
   let resolvePreview!: (preview: RetentionPreview) => void;
   const pending = new Promise<RetentionPreview>((resolve) => {
@@ -62,7 +62,11 @@ async function setup(first: RetentionPreview) {
   let previews = 0;
   model.call.mockReset().mockImplementation(async (channel) => {
     if (channel === 'storage:list') return summary;
-    if (channel === 'storage:preview-policy') return ++previews === 1 ? first : pending;
+    if (channel === 'storage:preview-policy') {
+      if (++previews !== 1) return pending;
+      if (first instanceof Error) throw first;
+      return first;
+    }
     if (channel === 'storage:set-policy') return { ...summary, policy: { kind: 'size', gb: 1 } };
     throw new Error(channel);
   });
@@ -72,11 +76,11 @@ async function setup(first: RetentionPreview) {
     </TooltipProvider>,
   );
   const combo = await screen.findByRole('combobox', { name: 'Retention policy' });
-  await userEvent.click(combo);
-  await userEvent.click(screen.getByRole('option', { name: 'Limit total size to…' }));
+  combo.focus();
+  await userEvent.keyboard('{ArrowDown}');
+  await userEvent.click(await screen.findByRole('option', { name: 'Limit total size to…' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Gigabytes' }), { target: { value: '1' } });
   const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
-  await waitFor(() => expect(save.disabled).toBe(false));
   return {
     save,
     resolvePreview,
@@ -88,9 +92,48 @@ async function setup(first: RetentionPreview) {
   };
 }
 
+async function setup(first: RetentionPreview) {
+  const fixture = await setupPreview(first);
+  await waitFor(() => expect(fixture.save.disabled).toBe(false));
+  return fixture;
+}
+
 function expectNoWrite() {
   expect(model.call.mock.calls.filter(([channel]) => channel === 'storage:set-policy')).toEqual([]);
 }
+
+it('keeps Save blocked after a failed estimate and retries the same policy in place', async () => {
+  const { save, resolvePreview } = await setupPreview(new Error('Preview failed'));
+  const retry = await screen.findByRole('button', { name: 'Retry' });
+  expect(screen.getByTestId('retention-preview').textContent).toContain(
+    'Couldn’t estimate audio deletions.',
+  );
+  expect(save.disabled).toBe(true);
+  await userEvent.click(save);
+  expectNoWrite();
+
+  await userEvent.click(retry);
+  expect(screen.getByTestId('retention-preview').textContent).toBe('Checking…');
+  expect(save.disabled).toBe(true);
+  await waitFor(() =>
+    expect(
+      model.call.mock.calls.filter(([channel]) => channel === 'storage:preview-policy'),
+    ).toEqual(
+      Array.from({ length: 2 }, () => [
+        'storage:preview-policy',
+        { policy: { kind: 'size', gb: 1 } },
+      ]),
+    ),
+  );
+
+  resolvePreview(deleting);
+  await screen.findByText('Would free 600 MB now (1 meeting).');
+  await userEvent.click(save);
+  expect(screen.getByRole('alertdialog').textContent).toContain('Delete the audio of 1 meeting?');
+  expectNoWrite();
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+});
 
 it('requires a fresh estimate after audio arrives even when the cap is unchanged', async () => {
   const { save, resolvePreview, changeInventory } = await setup(empty);
