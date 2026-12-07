@@ -13,7 +13,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { AssistantChat } from './assistant-chat';
+import { AssistantChat, type ConversationDraft } from './assistant-chat';
 import { ChatSession } from './chat-session';
 import { AssistantIntegrationProvider, type AssistantIntegration } from './assistant-integration';
 import { FeatureUiProvider, type FeatureUiAdapter, type LinkComponent } from './provider';
@@ -179,6 +179,28 @@ function stream() {
 }
 
 describe('AssistantChat', () => {
+  it('keeps a restored dock draft when reselecting its current conversation', async () => {
+    const env = setup();
+    const draft = 'Who owns the next step?';
+    function Dock() {
+      const draftState = useState<ConversationDraft>({ threadId: thread.id, text: draft });
+      return <AssistantChat scope={scope} workspaceId="w" layout="dock" draftState={draftState} />;
+    }
+    render(<Dock />, env);
+    const input = await screen.findByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask the assistant',
+    });
+    expect(input.value).toBe(draft);
+    await userEvent.click(screen.getByRole('button', { name: 'Previous chats' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Planning chat/ }));
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask the assistant' }).value,
+    ).toBe(draft);
+    expect(
+      env.transport.mock.calls.filter(([request]) => request.path.endsWith('/th1')),
+    ).toHaveLength(1);
+  });
+
   it('keeps loaded history and its continuation after saving a follow-up', async () => {
     const reply = stream();
     const older = { ...thread, id: 'th0', title: 'Older chat' };

@@ -262,8 +262,10 @@ export function AssistantChat({
     return () => controller.abort();
   }, [client, loadingThreadId, loadThreads]);
 
+  const activeThreadId = active.state === 'ready' ? active.threadId : active.key;
   const pickThread = (id: string) => {
-    setDraft?.(null);
+    if (id !== activeThreadId) setDraft?.(null);
+    else if (draftState && active.state !== 'error') return;
     setActive({ state: 'loading', key: id });
     onThreadChange?.(id);
   };
@@ -278,7 +280,6 @@ export function AssistantChat({
     void loadThreads();
   };
 
-  const activeThreadId = active.state === 'ready' ? active.threadId : active.key;
   const updateDraft: DraftState<string | null>[1] = useCallback(
     (update) => {
       setDraft?.((current) => {
