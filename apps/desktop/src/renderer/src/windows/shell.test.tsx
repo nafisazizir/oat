@@ -327,7 +327,9 @@ describe('desktop shell', () => {
         within(screen.getByTestId('trash-dialog'))
           .queryByText(id, { exact: true })
           ?.closest<HTMLElement>('[data-testid="trash-item"]') ?? null;
-      await userEvent.click(within(row(restoreId)!).getByRole('button', { name: 'Restore' }));
+      await userEvent.click(
+        within(row(restoreId)!).getByRole('button', { name: `Restore ${restoreId}` }),
+      );
       await userEvent.click(
         within(row(deleteId)!).getByRole('button', { name: `Delete ${deleteId} forever` }),
       );
