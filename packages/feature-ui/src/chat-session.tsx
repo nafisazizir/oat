@@ -81,7 +81,9 @@ function holdThread(initialId: string | null) {
   return {
     read: () => id,
     remember: (threadId: string) => {
-      id ??= threadId;
+      if (id !== null) return false;
+      id = threadId;
+      return true;
     },
   };
 }
@@ -96,6 +98,7 @@ function createTransport(
   transport: OatTransport,
   beforeSend: () => Promise<void>,
   onSendRejected: () => void,
+  onThreadIdentified?: (id: string) => void,
 ) {
   const fetch = toFetch(transport);
   return new DefaultChatTransport<ChatUIMessage>({
@@ -122,7 +125,7 @@ function createTransport(
       init?.signal?.throwIfAborted();
       const res = await fetch(input, init);
       const id = res.headers.get('x-oat-thread-id');
-      if (id) thread.remember(id);
+      if (id && thread.remember(id) && !init?.signal?.aborted) onThreadIdentified?.(id);
       // A rate limit or service rejection precedes the turn. A disconnect or generic server
       // error can happen after persistence, so don't offer to replay those or stream errors.
       if (!id && (res.status === 429 || res.status === 503)) onSendRejected();
@@ -142,6 +145,7 @@ export type ChatSessionProps = {
   initialOlderCursor?: string | null | undefined;
   /** A new thread was created by the first question, or a turn was saved (refresh thread lists). */
   onThreadSaved?: (threadId: string) => void;
+  onThreadIdentified?: (threadId: string) => void;
   onBusyChange?: (busy: boolean) => void;
   draftState?: DraftState<string | null>;
   placeholder: string;
@@ -165,6 +169,7 @@ export function ChatSession({
   initialSources = EMPTY_SOURCES,
   initialOlderCursor = null,
   onThreadSaved,
+  onThreadIdentified,
   onBusyChange,
   draftState,
   placeholder,
@@ -207,8 +212,9 @@ export function ChatSession({
           await integration.beforeSend?.(scope);
         },
         () => setSendRejected(true),
+        onThreadIdentified,
       ),
-    [scope, thread, hostTransport, integration],
+    [scope, thread, hostTransport, integration, onThreadIdentified],
   );
 
   const chat = useChat<ChatUIMessage>({

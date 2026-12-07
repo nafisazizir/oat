@@ -179,6 +179,64 @@ function stream() {
 }
 
 describe('AssistantChat', () => {
+  it('restores a follow-up to the same conversation after closing during its first stream', async () => {
+    const reply = stream();
+    const nextReply = stream();
+    let releaseHeaders!: () => void;
+    let sent = false;
+    const env = setup(async (request) => {
+      if (request.path === '/api/chat') {
+        if (sent) return nextReply.response(request.signal);
+        sent = true;
+        return new Promise<OatResponse>((resolve) => {
+          releaseHeaders = () => resolve(reply.response(request.signal));
+        });
+      }
+      return json(request.path === '/api/chat/threads' ? { threads: [thread] } : detail());
+    });
+    function Note() {
+      const draftState = useState<ConversationDraft>(null);
+      const [open, setOpen] = useState(true);
+      return open ? (
+        <AssistantChat
+          scope={{ kind: 'document', documentId: 'd1' }}
+          workspaceId="w"
+          layout="dock"
+          draftState={draftState}
+          onClose={() => setOpen(false)}
+        />
+      ) : (
+        <button onClick={() => setOpen(true)}>Ask anything</button>
+      );
+    }
+    render(<Note />, env);
+    await send('What is the plan?');
+    const draft = 'Who owns the next step?';
+    fireEvent.change(screen.getByRole('textbox', { name: 'Ask the assistant' }), {
+      target: { value: draft },
+    });
+    await act(async () => {
+      releaseHeaders();
+      reply.start({ threadId: thread.id });
+      reply.text('The opening of the answer');
+    });
+    expect(await screen.findByText('The opening of the answer')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Close assistant' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Ask anything' }));
+    const input = await screen.findByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask the assistant',
+    });
+    expect(input.value).toBe(draft);
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const posts = env.transport.mock.calls.filter(([request]) => request.path === '/api/chat');
+    expect(posts).toHaveLength(2);
+    expect(posts[1]?.[0].body).toEqual(expect.objectContaining({ threadId: thread.id }));
+    await act(async () => {
+      nextReply.start();
+      nextReply.finish();
+    });
+  });
+
   it('keeps a restored dock draft when reselecting its current conversation', async () => {
     const env = setup();
     const draft = 'Who owns the next step?';

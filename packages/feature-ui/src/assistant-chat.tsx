@@ -270,13 +270,18 @@ export function AssistantChat({
     onThreadChange?.(id);
   };
 
+  const rememberActiveThread = useCallback(
+    (threadId: string) => {
+      setDraft?.((current) => (current?.threadId === null ? { ...current, threadId } : current));
+      setActive((current) =>
+        current.state === 'ready' && current.threadId === null ? { ...current, threadId } : current,
+      );
+    },
+    [setDraft],
+  );
   const onThreadSaved = (threadId: string) => {
     onThreadChange?.(threadId);
-    setDraft?.((current) => (current?.threadId === null ? { ...current, threadId } : current));
-    // A new conversation got its thread: remember it (same session, no remount) and refresh the list.
-    setActive((current) =>
-      current.state === 'ready' && current.threadId === null ? { ...current, threadId } : current,
-    );
+    rememberActiveThread(threadId);
     void loadThreads();
   };
 
@@ -379,7 +384,10 @@ export function AssistantChat({
           onThreadSaved={onThreadSaved}
           onBusyChange={layout === 'dock' ? setBusy : undefined}
           {...(draftState
-            ? { draftState: [draft?.threadId === activeThreadId ? draft.text : null, updateDraft] }
+            ? {
+                draftState: [draft?.threadId === activeThreadId ? draft.text : null, updateDraft],
+                onThreadIdentified: rememberActiveThread,
+              }
             : {})}
           placeholder={
             layout === 'dock'
