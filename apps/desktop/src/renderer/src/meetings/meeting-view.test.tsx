@@ -5,6 +5,7 @@ import type { RecordingSnapshot } from '@oat/core/bridge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeetingView } from './meeting-view.tsx';
+import { bumpMeetingsVersion } from './meetings-state.ts';
 import type { ReactNode } from 'react';
 
 vi.mock('@oat/feature-ui/assistant', async (original) => ({
@@ -39,7 +40,11 @@ const model = vi.hoisted(() => ({
   segments: [] as { id: string; source: 'mic'; startMs: number; endMs: number; text: string }[],
   scroll: vi.fn(),
 }));
-vi.mock('../bridge.ts', () => ({ call: model.call, BridgeCallError: class extends Error {} }));
+vi.mock('../bridge.ts', () => ({
+  bridge: () => ({ subscribe: () => () => {} }),
+  call: model.call,
+  BridgeCallError: class extends Error {},
+}));
 vi.mock('@oat/editor/react', async (original) => ({
   ...(await original<object>()),
   OatEditor: () => (
@@ -64,14 +69,14 @@ vi.mock('../recording/transcript-panel.tsx', () => ({
     </>
   ),
 }));
-vi.mock('./meetings-state.ts', () => ({
+vi.mock('./meetings-state.ts', async (original) => ({
+  ...(await original<typeof import('./meetings-state.ts')>()),
   useMeetingNote: () => ({
     note: model.note,
     loaded: model.loaded,
     failure: model.failure,
     retry: model.retry,
   }),
-  useStoredTranscript: () => ({ segments: model.segments, loaded: true, failed: false }),
   useTranscriptStatus: () => null,
   registerFlush: () => () => {},
 }));
@@ -104,7 +109,7 @@ beforeEach(() => {
   localStorage.clear();
   model.note = note;
   model.loaded = true;
-  model.call.mockReset();
+  model.call.mockReset().mockImplementation(async () => ({ segments: model.segments }));
   model.scroll.mockReset();
   model.retry.mockReset();
   model.failure = undefined;
@@ -127,7 +132,7 @@ describe('calm meeting surface', () => {
     let finishStart!: () => void;
     const starting = new Promise<void>((resolve) => (finishStart = resolve));
     model.call.mockImplementation((channel) =>
-      channel === 'recording:start' ? starting : Promise.resolve(),
+      channel === 'recording:start' ? starting : Promise.resolve({ segments: model.segments }),
     );
     const snapshot: RecordingSnapshot = {
       seq: 0,
@@ -152,6 +157,7 @@ describe('calm meeting surface', () => {
       meetingId: 'meeting',
     });
     view.rerender(<MeetingView {...props} snapshot={{ ...snapshot, status: 'starting' }} />);
+    expect(model.call).toHaveBeenCalledWith('meeting:transcript', { documentId: 'doc' });
     expect(group.querySelectorAll(':scope > [data-slot]')).toHaveLength(3);
     expect(screen.getByRole('button', { name: 'Stop recording' }).parentElement).toBe(group);
     expect(screen.queryByTestId('recording-elapsed')).toBeNull();
@@ -187,6 +193,29 @@ describe('calm meeting surface', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByTestId('transcript-panel')).toBeNull();
     expect(localStorage.getItem('oat.desktop.transcript.open:alice')).toBe('false');
+  });
+  it('reads a finished transcript on open and refreshes only when it is next shown', async () => {
+    model.segments = [{ id: 'segment', source: 'mic', startMs: 0, endMs: 2000, text: 'Hello' }];
+    render(<MeetingView {...props} />);
+    const reads = () => model.call.mock.calls.filter(([name]) => name === 'meeting:transcript');
+    const toggle = () => screen.getByTestId('transcript-toggle');
+    expect(reads()).toHaveLength(0);
+    expect(toggle().getAttribute('aria-label')).toBe('Transcript');
+
+    await userEvent.click(toggle());
+    await waitFor(() => expect(toggle().getAttribute('aria-label')).toBe('Transcript, 1 lines'));
+    expect(reads()).toEqual([['meeting:transcript', { documentId: 'doc' }]]);
+    await userEvent.click(toggle());
+    await userEvent.click(toggle());
+    expect(reads()).toHaveLength(1);
+
+    await userEvent.click(toggle());
+    model.segments = [...model.segments, { ...model.segments[0]!, id: 'added' }];
+    act(() => bumpMeetingsVersion());
+    expect(reads()).toHaveLength(1);
+    await userEvent.click(toggle());
+    await waitFor(() => expect(toggle().getAttribute('aria-label')).toBe('Transcript, 2 lines'));
+    expect(reads()).toHaveLength(2);
   });
   it('does not inherit another user’s open state and supports the close button and pill', async () => {
     localStorage.setItem('oat.desktop.transcript.open:bob', 'true');
@@ -232,6 +261,7 @@ describe('calm meeting surface', () => {
     await waitFor(() =>
       expect(screen.getByTestId('focused').getAttribute('data-focus-id')).toBe('segment'),
     );
+    expect(model.call).toHaveBeenCalledWith('meeting:transcript', { documentId: 'doc' });
     expect(model.scroll).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: 'Pick other' }));
     expect(screen.getByTestId('focused').getAttribute('data-focus-id')).toBe('other');

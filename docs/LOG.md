@@ -605,3 +605,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Template preview wrapping](tasks/template-preview-wrap.md) · In local Chromium at
   320px, opening the literal prompt keeps the page at 320px wide instead of 641px in both themes.
   The 1280px desktop preview is pixel-identical for the same template.
+- 2026-12-07 · [Load finished Desktop transcripts on demand](tasks/desktop-lazy-transcript.md)
+  · The 2,400-line Chromium fixture made zero stored transcript requests while closed (down from one,
+  459,370 JSON bytes); first open, reopen, live streaming and citation focus verified.

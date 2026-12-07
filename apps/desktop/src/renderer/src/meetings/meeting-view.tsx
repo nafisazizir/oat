@@ -107,11 +107,15 @@ export function MeetingView({
   const meetingId = note?.meetingId ?? null;
   const recordingThis =
     meetingId !== null && snapshot?.meetingId === meetingId && isActive(snapshot.status);
-  const stored = useStoredTranscript(note ? documentId : null, !recordingThis);
   const transcriptStatus = useTranscriptStatus(documentId ? meetingId : null);
   const [panelOpen, setPanelOpen] = useStoredState<boolean>(
     `oat.desktop.transcript.open:${userId}`,
     false,
+  );
+  const stored = useStoredTranscript(
+    note ? documentId : null,
+    panelOpen || recordingThis,
+    !recordingThis,
   );
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [stopContainer, setStopContainer] = useState<HTMLDivElement | null>(null);
@@ -289,7 +293,7 @@ export function MeetingView({
                   <TranscriptToggle
                     ref={toggleRef}
                     open={panelOpen}
-                    count={segments.length}
+                    count={panelOpen || recordingThis ? segments.length : 0}
                     recording={recordingThis && snapshot?.status === 'recording'}
                     onClick={(event) => {
                       if (panelOpen) closePanel();
