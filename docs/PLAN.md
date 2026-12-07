@@ -3,6 +3,9 @@
 - [ ] Twelfth scout finding 5: keep an approved Assistant suggestion closed after a failed refresh.
   [task](tasks/assistant-proposal-refresh.md)
 
+- [ ] Sixteenth scout finding 1: highlight the clicked transcript search result.
+  [task](tasks/search-hit-segment.md)
+
 - [ ] Fifteenth scout finding 5: remove stale Desktop playback tests and docs.
   [task](tasks/desktop-stale-playback.md)
 

@@ -651,3 +651,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Recover Desktop meeting edits after failed local saves](tasks/desktop-meeting-save-recovery.md)
   · Home still opens during a locked write. Reopening the meeting restores the draft and retries
   the SQLite write without retyping.
+- 2026-12-07 · [Highlight the clicked transcript search hit](tasks/search-hit-segment.md)
+  · Full Search and the command palette preserve the segment ID and fallback timestamp. Local
+  Chromium verified both clicks select the intended line when two lines start in the same second.

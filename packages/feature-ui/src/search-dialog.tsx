@@ -24,7 +24,7 @@ import {
 } from '@tabler/icons-react';
 import { useCallback, useState, type ComponentProps } from 'react';
 
-import { formatTimestamp, searchResultCount } from './helpers';
+import { formatTimestamp, searchResultCount, transcriptHitTarget } from './helpers';
 import { Highlight } from './highlight';
 import { useFolderSearch } from './use-folder-search';
 import { useSearch } from './use-search';
@@ -308,37 +308,30 @@ export function SearchDialog({
               )}
               {transcripts.length > 0 && (
                 <CommandGroup heading="Transcripts">
-                  {transcripts.map((hit) => (
-                    <SearchResultItem
-                      target={{
-                        kind: 'document',
-                        id: hit.documentId,
-                        timeMs: hit.startMs,
-                      }}
-                      key={hit.id}
-                      value={`result:segment:${hit.id}`}
-                      onSelect={run(() =>
-                        navigate({
-                          kind: 'document',
-                          id: hit.documentId,
-                          timeMs: hit.startMs,
-                        }),
-                      )}
-                      className="items-start"
-                      data-testid="search-result-transcript"
-                    >
-                      <IconWaveSine className="mt-0.5" />
-                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <Highlight className="line-clamp-2 text-copy-14" html={hit.snippetHtml} />
-                        <span className="truncate text-label-12 text-gray-900">
-                          {hit.documentTitle || 'Untitled'}
+                  {transcripts.map((hit) => {
+                    const target = transcriptHitTarget(hit);
+                    return (
+                      <SearchResultItem
+                        target={target}
+                        key={hit.id}
+                        value={`result:segment:${hit.id}`}
+                        onSelect={run(() => navigate(target))}
+                        className="items-start"
+                        data-testid="search-result-transcript"
+                      >
+                        <IconWaveSine className="mt-0.5" />
+                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <Highlight className="line-clamp-2 text-copy-14" html={hit.snippetHtml} />
+                          <span className="truncate text-label-12 text-gray-900">
+                            {hit.documentTitle || 'Untitled'}
+                          </span>
+                        </div>
+                        <span className="mt-0.5 shrink-0 text-label-12-mono text-gray-900 tabular-nums">
+                          {formatTimestamp(hit.startMs)}
                         </span>
-                      </div>
-                      <span className="mt-0.5 shrink-0 text-label-12-mono text-gray-900 tabular-nums">
-                        {formatTimestamp(hit.startMs)}
-                      </span>
-                    </SearchResultItem>
-                  ))}
+                      </SearchResultItem>
+                    );
+                  })}
                 </CommandGroup>
               )}
               <CommandGroup heading={notes.length || transcripts.length ? undefined : 'Search'}>

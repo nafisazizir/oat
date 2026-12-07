@@ -6,7 +6,7 @@ import {
   formatTimestamp,
   highlightParts,
   searchPageHref,
-  transcriptHref,
+  transcriptHitTarget,
 } from './helpers';
 
 describe('highlightParts', () => {
@@ -65,8 +65,19 @@ describe('formatting', () => {
   });
 
   it('builds hrefs', () => {
-    expect(transcriptHref({ documentId: 'd1', startMs: 65_400 })).toBe('/d/d1?t=65');
     expect(searchPageHref('a & b')).toBe('/search?q=a+%26+b');
     expect(searchPageHref('x', 'transcripts')).toBe('/search?q=x&tab=transcripts');
   });
+});
+
+it('keeps distinct segment identities and fallback times for hits within the same second', () => {
+  expect(
+    [
+      { id: 'first', documentId: 'd1', startMs: 30_050 },
+      { id: 'second', documentId: 'd1', startMs: 30_650 },
+    ].map(transcriptHitTarget),
+  ).toEqual([
+    { kind: 'document', id: 'd1', timeMs: 30_050, segmentId: 'first' },
+    { kind: 'document', id: 'd1', timeMs: 30_650, segmentId: 'second' },
+  ]);
 });
