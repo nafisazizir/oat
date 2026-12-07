@@ -559,3 +559,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Stable search pages](tasks/3.6-search.md#follow-up-stable-load-more-pages) · Load more
   continues after the previous page's last hit instead of an offset, so trashing a result on screen
   no longer skips the next matching note or transcript line.
+- 2026-12-07 · [Note history preview recovery](tasks/history-preview-restore.md) · A failed or loading
+  preview now blocks Restore; Retry reloads the selected preview in place. Chromium verified the
+  failed, loading and recovered states and the existing restore snapshot safeguard.

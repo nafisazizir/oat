@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 
 import { createDb, meeting, transcriptSegment } from '@oat/db';
+import type { EnhancementVersionList } from '@oat/services/dto/enhance';
 import type { Page } from '@playwright/test';
 
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
@@ -81,6 +82,97 @@ async function waitForRun(page: Page) {
   await expect(editor(page)).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId('enhance-button')).toBeEnabled();
 }
+
+test.describe('Note history preview failure', () => {
+  test.use({ allowConsoleErrors: true });
+
+  test('requires a loaded preview before Restore and retries the selected version', async ({
+    page,
+    baseURL,
+  }) => {
+    test.setTimeout(90_000);
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/sign-in');
+    await signInWithMagicLink(page, uniqueAddress('e2e-history-retry'), baseURL!);
+    const doc = await apiCreateDocument(page, { title: 'Clinic discovery', kind: 'meeting' });
+    await seedMeeting(page, doc.id);
+    await page.goto(`/d/${doc.id}`);
+    await editor(page).fill('Start with a pilot in two clinics.');
+    await page.getByTestId('enhance-button').click();
+    await waitForRun(page);
+    await expect(page.getByText('Notes enhanced')).toBeVisible();
+    await editor(page).getByText('Start with a pilot in two clinics.').click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Follow up on Friday.');
+    await saved(page);
+
+    const list = await page.request.get(`/api/documents/${doc.id}/enhancements`);
+    expect(list.ok()).toBeTruthy();
+    const { versions } = (await list.json()) as EnhancementVersionList;
+    const detailPath = `/api/enhancements/${versions[0]!.id}`;
+    let failed = true;
+    let releaseRetry!: () => void;
+    const retryReady = new Promise<void>((resolve) => {
+      releaseRetry = resolve;
+    });
+    await page.route(`**${detailPath}`, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      if (failed) return route.fulfill({ status: 503 });
+      await retryReady;
+      await route.continue();
+    });
+
+    await page.getByTestId('document-more').click();
+    await page.getByTestId('history-button').click();
+    const preview = page.getByTestId('history-preview');
+    const restore = page.getByTestId('history-restore');
+    await expect(preview.getByRole('alert')).toHaveText('Couldn’t load this version.');
+    if (process.env.E2E_SCREENSHOTS) {
+      await evidence(page, 'history-preview-failure-light');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+      await evidence(page, 'history-preview-failure-dark');
+      await page.emulateMedia({ colorScheme: 'light' });
+      await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+    }
+    await expect(restore).toBeDisabled();
+
+    failed = false;
+    const retried = page.waitForRequest((req) => req.url().endsWith(detailPath));
+    try {
+      await preview.getByRole('button', { name: 'Retry', exact: true }).click();
+      await retried;
+      await expect(preview).toHaveAttribute('aria-busy', 'true');
+      await expect(restore).toBeDisabled();
+    } finally {
+      releaseRetry();
+    }
+    await expect(preview.getByRole('textbox', { name: 'Version preview' })).toContainText(
+      'Start with a pilot in two clinics.',
+    );
+    await expect(restore).toBeEnabled();
+    await evidence(page, 'history-preview-recovered');
+
+    await restore.click();
+    const confirm = page.getByTestId('replace-confirm');
+    await expect(confirm).toContainText('Replace your edited note?');
+    const restored = page.waitForResponse(
+      (res) => res.url().endsWith(`${detailPath}/restore`) && res.request().method() === 'POST',
+    );
+    await page.getByTestId('replace-confirm-action').click();
+    expect((await restored).status()).toBe(200);
+    await expect(page.getByRole('dialog', { name: 'Note history' })).toHaveCount(0);
+    await page.reload();
+    await expect(editor(page)).toContainText('Start with a pilot in two clinics.');
+    await expect(editor(page)).not.toContainText('Follow up on Friday.');
+    await page.getByTestId('document-more').click();
+    await page.getByTestId('history-button').click();
+    const snapshot = page.getByTestId('history-snapshot');
+    await expect(snapshot).toContainText('Saved before restoring');
+    await snapshot.click();
+    await expect(preview).toContainText('Follow up on Friday.');
+  });
+});
 
 test('About me reaches the prompt; regenerate warns; restore v1; undo brings my notes back', async ({
   page,
