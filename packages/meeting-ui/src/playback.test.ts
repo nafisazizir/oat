@@ -1,7 +1,7 @@
-import type { PlaybackPart } from '@oat/core/bridge';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  type PlaybackPart,
   clampMs,
   isSource,
   isSpeed,

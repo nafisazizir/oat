@@ -3,8 +3,8 @@
 - [ ] Twelfth scout finding 5: keep an approved Assistant suggestion closed after a failed refresh.
   [task](tasks/assistant-proposal-refresh.md)
 
-- [ ] Fifteenth scout finding 2: dismiss the mobile web sidebar after navigating to a note.
-  [task](tasks/mobile-sidebar-navigation.md)
+- [ ] Fifteenth scout finding 5: remove stale Desktop playback tests and docs.
+  [task](tasks/desktop-stale-playback.md)
 
 - [ ] Thirteenth scout finding 8: name each Trash Restore button by its note and preserve keyboard focus.
   [task](tasks/trash-restore-names.md)
@@ -14,6 +14,9 @@
 
 - [ ] Fourteenth scout finding 5: stop the Calendar event menu offering obsolete events.
   [task](tasks/calendar-stale-events.md)
+
+- [ ] Fifteenth scout finding 2: dismiss the mobile web sidebar after navigating to a note.
+  [task](tasks/mobile-sidebar-navigation.md)
 
 - [ ] Fourteenth scout finding 4: list Desktop conflicted copies without reading note bodies.
   [task](tasks/desktop-conflict-summaries.md)
