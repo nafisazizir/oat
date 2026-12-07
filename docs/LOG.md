@@ -622,6 +622,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Load finished Desktop transcripts on demand](tasks/desktop-lazy-transcript.md)
   · The 2,400-line Chromium fixture made zero stored transcript requests while closed (down from one,
   459,370 JSON bytes); first open, reopen, live streaming and citation focus verified.
+- 2026-12-07 · [Desktop conflicted copy summaries](tasks/desktop-conflict-summaries.md) ·
+  At 200 conflicts, the SQLite sidebar list drops from 100.280 ms to 0.823 ms; comparing a copy
+  still loads both note bodies.
 - 2026-12-07 · [Windowed search results](tasks/3.6-search.md#follow-up-windowed-full-search-results) ·
   with about 1,000 loaded results, the slowest 5% of scroll frames drop from 200 to 34-50 ms (4x CPU
   throttle); lists past 100 rows mount only the rows near the viewport.
