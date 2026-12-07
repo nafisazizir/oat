@@ -123,7 +123,10 @@ export function MoreActions({ children }: { children: ReactNode }) {
       >
         <IconDots />
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-auto items-stretch">
+      <PopoverContent
+        align="end"
+        className="w-auto items-stretch has-[[data-more-actions-align=start]]:[&_[data-slot=button]]:justify-start has-[[data-more-actions-align=start]]:[&_[data-slot=button]]:gap-1"
+      >
         {children}
       </PopoverContent>
     </Popover>
