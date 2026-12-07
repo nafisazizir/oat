@@ -66,10 +66,13 @@ test.beforeEach(async ({ page, baseURL }) => {
   await expect(page).toHaveURL(/\/home$/);
 });
 
-test('command palette separators do not break listbox accessibility', async ({ page }) => {
+test('command palette exposes a named combobox and accessible listbox', async ({ page }) => {
   await page.keyboard.press('Control+k');
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('dialog', { name: 'Command palette' });
   await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByRole('combobox', { name: 'Search notes, transcripts and commands', exact: true }),
+  ).toBeVisible();
   await expect(dialog.locator('[cmdk-separator]')).toHaveAttribute('aria-hidden', 'true');
   const { violations } = await new AxeBuilder({ page })
     .include('[role=dialog]')
@@ -205,6 +208,10 @@ test('⌘K finds notes and transcript lines; Enter opens the hit; /search has ta
   await expect(notes.first().locator('b')).toHaveCount(0);
   // The best hit is selected: Enter opens it.
   await expect(notes.first()).toHaveAttribute('data-selected', 'true');
+  await page.keyboard.press('ArrowDown');
+  await expect(notes.nth(1)).toHaveAttribute('data-selected', 'true');
+  await page.keyboard.press('ArrowUp');
+  await expect(notes.first()).toHaveAttribute('data-selected', 'true');
   await evidence(page, 'palette-results');
   await verifyFeatureSurface(page, 'search-dialog');
   const [tab] = await Promise.all([
@@ -331,6 +338,30 @@ test('switching URL tabs retains loaded pages without refetching the first page'
   await expect(notes).toHaveCount(3);
   await expect(notes.last()).toContainText(`Extra ${word}`);
   expect(requests).toEqual(['first', 'next']);
+});
+
+test('Load more still finds the next note after a note on screen is trashed', async ({ page }) => {
+  const word = uniqueWord();
+  const documents = [];
+  for (let i = 1; i <= 21; i++) {
+    documents.push(await apiCreateDocument(page, { title: `Note ${i} ${word}` }));
+  }
+  await page.goto(`/search?q=${word}`);
+  const main = page.getByRole('main');
+  const notes = main.getByTestId('search-page-note');
+  await expect(notes).toHaveCount(20);
+  await expect(notes.first()).toContainText(`Note 21 ${word}`);
+  await expect(notes.last()).toContainText(`Note 2 ${word}`);
+
+  const newest = documents.at(-1)!;
+  const trashed = await page.request.delete(`/api/documents/${newest.id}`, {
+    headers: { origin: new URL(page.url()).origin },
+  });
+  expect(trashed.status()).toBe(200);
+
+  await main.getByRole('button', { name: 'Load more' }).click();
+  await expect(notes).toHaveCount(21);
+  await expect(notes.last()).toContainText(`Note 1 ${word}`);
 });
 
 test('⌘K Enter does not open a stale search hit while a new query is pending', async ({ page }) => {

@@ -549,9 +549,15 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   5,001 initial-window and 5,002 centered-window segments without changing the reader window.
 - 2026-12-06 · [Preserve spreadsheet paste](tasks/spreadsheet-paste.md) · Google Sheets HTML and
   plain TSV now produce the same separated rows in the shared editor without changing its schema.
+- 2026-12-06 · [Coalesced draft writes](tasks/3.3-documents.md#follow-up-coalesced-draft-writes) ·
+  Note edits no longer write a full draft per keystroke. Editor tests cover the checkpoint cadence
+  and restoring newer edits across page hide, visibility change, and unmount after a failed save.
 - 2026-12-06 · [Shift+Tab dismissal](tasks/3.1-editor.md#follow-up-shifttab-dismissal) · Keyboard-only
   Chromium tests reproduced block and mention insertion; the shared popup now dismisses without
   accepting the option or changing the note.
 - 2026-12-06 · [Settings Profile single read](tasks/settings-profile-single-read.md) · Ready for
   review: cold production Chromium loads completed one Profile GET instead of two on all six
   trials; save, vocabulary validation and Try again still worked.
+- 2026-12-07 · [Stable search pages](tasks/3.6-search.md#follow-up-stable-load-more-pages) · Load more
+  continues after the previous page's last hit instead of an offset, so trashing a result on screen
+  no longer skips the next matching note or transcript line.

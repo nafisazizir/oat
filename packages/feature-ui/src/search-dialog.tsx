@@ -197,6 +197,7 @@ export function SearchDialog({
     >
       <Command
         size="sm"
+        label="Search notes, transcripts and commands"
         shouldFilter={false}
         value={selected}
         onValueChange={setSelected}
