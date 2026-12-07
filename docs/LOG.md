@@ -585,6 +585,8 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Use enhanced version after a concurrent edit](tasks/4.4-enhance.md#follow-up-use-enhanced-version-after-a-concurrent-edit)
   · The action restores the run's output on the note's current version instead of autosaving on a stale one, so
   it no longer fails with 409 and the note it replaces is kept in Note history.
+- 2026-12-07 · [Keep Ask dock drafts](tasks/ask-dock-draft.md) · The floating note dock now keeps
+  unsent text on close and reopen, including follow-ups to saved conversations. New chat still clears it.
 - 2026-12-07 · [Page long public transcripts](tasks/5.3-sharing.md#follow-up-page-long-public-transcripts)
   · Anonymous readers can load the rest of an opted-in transcript beyond line 5,000 without downloading it all at once.
 - 2026-12-07 · [Reduce Motion for spinners](tasks/spinner-reduced-motion.md) · Local Chromium
@@ -595,3 +597,5 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   450 to 160 ms (4x CPU throttle); rows are memoized and both tab panels stay mounted.
 - 2026-12-07 · [Remove unused desktop meeting list](tasks/remove-meeting-list.md) · No runtime
   callers. Chromium rendered identical Home and sidebar screens before and after.
+- 2026-12-07 · [Retry failed Desktop page loads](tasks/desktop-detail-retry.md)
+  · A regular page detail 5xx now offers an in-place Retry; 403 and 404 do not.
