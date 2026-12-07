@@ -177,12 +177,15 @@ export interface ActionItemQuery {
   today?: string;
   /** Default 500, at most 1000. */
   limit?: number;
+  /** Exclusive position in the list, with the original PostgreSQL timestamp precision. */
+  after?: readonly [time: string, documentId: string, ordinal: number, id: string];
 }
 
 export interface ActionItemListRow {
   id: string;
   blockId: string;
   ordinal: number;
+  cursorTime: string;
   text: string;
   ownerUserId: string | null;
   ownerName: string | null;
@@ -251,12 +254,21 @@ export async function listActionItems(
     }
   }
 
-  const when = sql<Date>`coalesce(${meeting.startedAt}, ${document.createdAt})`;
+  const when = sql`coalesce(${meeting.startedAt}, ${document.createdAt})`;
+  if (query.after) {
+    const [time, documentId, ordinal, id] = query.after;
+    where.push(
+      sql`(${when} < ${time}::timestamptz or
+        (${when} = ${time}::timestamptz and
+          (${document.id}, ${actionItem.ordinal}, ${actionItem.id}) > (${documentId}, ${ordinal}, ${id})))`,
+    );
+  }
   const rows = await db
     .select({
       id: actionItem.id,
       blockId: actionItem.blockId,
       ordinal: actionItem.ordinal,
+      cursorTime: sql<string>`to_char(${when} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
       text: actionItem.text,
       ownerUserId: actionItem.ownerUserId,
       ownerName: actionItem.ownerName,
@@ -281,13 +293,14 @@ export async function listActionItems(
     .innerJoin(workspace, eq(workspace.id, document.workspaceId))
     .leftJoin(meeting, eq(meeting.documentId, document.id))
     .where(and(...where))
-    .orderBy(desc(when), asc(document.id), asc(actionItem.ordinal))
+    .orderBy(desc(when), asc(document.id), asc(actionItem.ordinal), asc(actionItem.id))
     .limit(limit);
 
   return rows.map((r) => ({
     id: r.id,
     blockId: r.blockId,
     ordinal: r.ordinal,
+    cursorTime: r.cursorTime,
     text: r.text,
     ownerUserId: r.ownerUserId,
     ownerName: r.ownerName,
