@@ -221,11 +221,16 @@ test('names Trash Restore buttons and keeps focus in the dialog after keyboard r
   }
   await restore('Riley scheduling notes').focus();
   const beforeRestore = process.env.E2E_TRASH_EVIDENCE ? await dialog.ariaSnapshot() : undefined;
-  await page.keyboard.press('Enter');
+  await page.keyboard.down('Enter');
   await expect(rows).toHaveCount(2);
   await expect
     .soft(restore('Volunteer roster'), 'focus moves to the next Restore')
     .toBeFocused({ timeout: 1000 });
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(rows, 'holding Enter should restore only one note').toHaveCount(2, {
+    timeout: 1000,
+  });
 
   if (beforeRestore !== undefined) {
     const activeElement = await page.evaluate(() => {
@@ -256,11 +261,16 @@ test('names Trash Restore buttons and keeps focus in the dialog after keyboard r
     .toBeFocused({ timeout: 1000 });
 
   await restore('Volunteer roster').focus();
-  await page.keyboard.press('Enter');
+  await page.keyboard.down('Enter');
   await expect(dialog.getByRole('heading', { name: 'The trash is empty' })).toBeVisible();
   await expect
     .soft(dialog.getByRole('button', { name: 'Close' }), 'focus moves to Close')
     .toBeFocused({ timeout: 1000 });
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(dialog, 'holding Enter should not close Trash').toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
 });
 
 test('searches unloaded folders without fetching the workspace folder tree on open', async ({

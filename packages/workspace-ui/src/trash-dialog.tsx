@@ -73,6 +73,16 @@ export function TrashDialog({
         ref={contentRef}
         data-testid="trash-dialog"
         className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg"
+        onKeyDownCapture={(event) => {
+          if (
+            event.key === 'Enter' &&
+            event.repeat &&
+            event.target instanceof HTMLButtonElement &&
+            event.target.matches('[data-trash-restore], [data-slot="dialog-close"]')
+          ) {
+            event.preventDefault();
+          }
+        }}
       >
         <DialogHeader className="shrink-0">
           <DialogTitle>Trash</DialogTitle>
