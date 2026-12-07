@@ -595,6 +595,8 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Responsive large search](tasks/3.6-search.md#follow-up-responsive-search-with-a-thousand-loaded-results) ·
   with about 1,000 loaded results, typing drops from 296 to 80 ms per keystroke and Load more from about
   450 to 160 ms (4x CPU throttle); rows are memoized and both tab panels stay mounted.
+- 2026-12-07 · [Retry failed Desktop page loads](tasks/desktop-detail-retry.md)
+  · A regular page detail 5xx now offers an in-place Retry; 403 and 404 do not.
 - 2026-12-07 · [Sidebar recent chats](tasks/sidebar-recent-chats.md) · The sidebar requests five
   chats and refreshes after a save or a document access change instead of on route changes.
   The 105-chat browser benchmark cut the initial decoded payload from 23,092 to 1,242 bytes and
