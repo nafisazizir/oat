@@ -11,8 +11,7 @@
  *     reads it through the link;
  *  6. the note's assistant answers with citations (a transcript chip jumps to that moment);
  *  7. search finds it on the web (⌘K) and on the desktop (local FTS);
- *  8. playback on the desktop: clicking a transcript line seeks there;
- *  9. (3.9) the owner switches the desktop to the team workspace and records a meeting there; shared with the
+ *  8. (3.9) the owner switches the desktop to the team workspace and records a meeting there; shared with the
  *     workspace on the web, the teammate finds and opens it on the web — no public link.
  *
  * Every external service is a mock (D-11): the compose stack's STT mock, apps/web's `e2e/web-server.ts`
@@ -159,7 +158,7 @@ test.afterAll(async () => {
   if (userDataDir) rmSync(userDataDir, { recursive: true, force: true });
 });
 
-test('v1 acceptance: sign up → record → enhance → share → teammate → chat → Notion → search → playback', async ({
+test('v1 acceptance: sign up → record → enhance → share → teammate → chat → Notion → search', async ({
   browser,
   baseURL,
 }) => {
@@ -249,7 +248,6 @@ test('v1 acceptance: sign up → record → enhance → share → teammate → c
     await expect(home(page)).toContainText('No notes yet');
   });
 
-  let meetingId!: string;
   let documentId!: string;
   let stoppedAt!: number;
   await test.step('record the fixture meeting: live transcript, notes, it ends', async () => {
@@ -275,7 +273,6 @@ test('v1 acceptance: sign up → record → enhance → share → teammate → c
     await openTranscript(page);
     await expect(page.getByTestId('recording-bar')).toHaveAttribute('data-status', 'recording');
     const started = await invoke<{ meetingId: string; startedAt: number }>(page, 'recording:get');
-    meetingId = started.meetingId;
     documentId = (await page
       .getByTestId('meeting-list-item')
       .first()
@@ -321,11 +318,6 @@ test('v1 acceptance: sign up → record → enhance → share → teammate → c
     stoppedAt = Date.now();
     record('recordingMs', stoppedAt - started.startedAt);
     await expect(page.getByRole('button', { name: 'Continue recording' })).toBeVisible();
-    // Playable on its own once the archive files are closed (9.4 finding 0: it used to stay "recording").
-    await expect(page.getByTestId('playback')).toHaveAttribute('data-state', 'paused', {
-      timeout: scaled(15_000),
-    });
-    record('playableAfterStopMs', Date.now() - stoppedAt);
 
     // The transcript is the fixture's ground truth, per voice.
     const { segments } = await invoke<{ segments: Segment[] }>(page, 'meeting:transcript', {
@@ -585,42 +577,6 @@ test('v1 acceptance: sign up → record → enhance → share → teammate → c
     expect((await teammate.request.get(`${webUrl}/api/documents/${documentId}`)).status()).not.toBe(
       200,
     );
-  });
-
-  await test.step('playback on the desktop: a transcript line seeks the audio there', async () => {
-    await expect(page.getByTestId('playback')).toHaveAttribute('data-state', 'paused');
-    const info = await invoke<{ status: string; durationMs: number }>(page, 'playback:open', {
-      meetingId,
-    });
-    expect(info.status).toBe('available');
-    await page
-      .getByTestId('playback-audio')
-      .evaluate((el) => ((el as HTMLAudioElement).muted = true));
-    const { segments } = await invoke<{ segments: Segment[] }>(page, 'meeting:transcript', {
-      documentId,
-    });
-    const target = segments.filter((s) => s.startMs > 5_000)[1]!;
-    const line = page.locator(`[data-segment-id="${target.id}"]`);
-    await line.scrollIntoViewIfNeeded();
-    await line.locator('p').click();
-    const audio = () =>
-      page.getByTestId('playback-audio').evaluate((el) => {
-        const a = el as HTMLAudioElement;
-        return { ms: a.currentTime * 1000, seeking: a.seeking };
-      });
-    await expect
-      .poll(async () => {
-        const a = await audio();
-        return !a.seeking && Math.abs(a.ms - target.startMs) <= 100;
-      })
-      .toBe(true);
-    await expect(line).toHaveAttribute('data-active', 'true');
-    record('playbackSeek', {
-      startMs: target.startMs,
-      errorMs: Math.round((await audio()).ms - target.startMs),
-      durationMs: info.durationMs,
-    });
-    await evidence(page, 'desktop-playback', TASK);
   });
 
   await test.step('3.9: the owner records into the team workspace on the desktop; the teammate reads it on the web', async () => {

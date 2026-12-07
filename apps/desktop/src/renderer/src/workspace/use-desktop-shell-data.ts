@@ -1,12 +1,14 @@
 import type { DesktopUser, MeetingNoteSummary, WorkspacesSnapshot } from '@oat/core/bridge';
-import { TRASH_LOOKUP_BATCH_SIZE } from '@oat/client';
+import { SIDEBAR_ID_BATCH_SIZE, TRASH_LOOKUP_BATCH_SIZE } from '@oat/client';
 import { documentNode, loadShellData, type ShellData, type DocumentNode } from '@oat/workspace-ui';
-import { homeDocuments, type HomeDocument } from '@oat/workspace-ui/home-model';
+import type { HomeDocument } from '@oat/workspace-ui/home-model';
+import { useSidebarPages } from '@oat/workspace-ui/use-sidebar-pages';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call } from '../bridge';
 import { api } from '../lib/api';
 import { useMeetingNotes } from '../meetings/meetings-state';
 import { useApiOnline } from './api-status';
+import { useHomePages } from './use-home-pages';
 
 export function localShellData(
   user: DesktopUser,
@@ -42,7 +44,7 @@ export function mergeLocalNotes(shell: ShellData, notes: readonly MeetingNoteSum
       title: n.title,
       kind: 'meeting',
       visibility: n.visibility,
-      parentId: null,
+      parentId: n.folderId ?? null,
       ownerId: n.ownerId,
       updatedAt: n.endedAt ?? n.startedAt ?? n.createdAt,
       access: { edit: n.ownerId === shell.user.id, delete: n.ownerId === shell.user.id },
@@ -64,7 +66,7 @@ export function useDesktopShellData(
   selectedId?: string,
 ) {
   const [loaded, setLoaded] = useState<{
-    data: Omit<ShellData, 'canJoin'>;
+    data: Awaited<ReturnType<typeof loadShellData>>;
     requestedWorkspaceId: string | null | undefined;
   } | null>(null);
   const [canJoin, setCanJoin] = useState(false);
@@ -99,6 +101,7 @@ export function useDesktopShellData(
       api,
       { id, name: name || email, email, image: null },
       localWorkspaceId ?? undefined,
+      attempt.signal,
     ).then(
       (data) => {
         if (attempt.signal.aborted) return;
@@ -166,6 +169,26 @@ export function useDesktopShellData(
   );
   const workspaceId = base.workspace.id;
   const notes = useMeetingNotes(workspaceId || null);
+  const matchingRemote = remote?.workspace.id === workspaceId ? remote : null;
+  const online = apiOnline && !failed;
+  const sidebar = useSidebarPages(
+    api,
+    workspaceId,
+    base.documents,
+    matchingRemote?.sidebarOffsets ?? null,
+    online,
+  );
+  const loadSidebarNodes = useCallback(
+    async (ids: readonly string[], signal: AbortSignal) => {
+      const batches = [];
+      for (let i = 0; i < ids.length; i += SIDEBAR_ID_BATCH_SIZE)
+        batches.push(
+          api.sidebar.nodes(workspaceId, ids.slice(i, i + SIDEBAR_ID_BATCH_SIZE), { signal }),
+        );
+      return (await Promise.all(batches)).flatMap((batch) => batch.nodes);
+    },
+    [workspaceId],
+  );
   const scope = JSON.stringify([id, workspaceId, base.workspace.role]);
   const liveIds = useMemo(() => new Set(base.documents.map((node) => node.id)), [base.documents]);
   const lookupKey = JSON.stringify(
@@ -221,8 +244,8 @@ export function useDesktopShellData(
     return knownTrash.nodes.filter((node) => ids.has(node.id));
   }, [base.trash, knownTrash, scope, lookupKey]);
   const data = useMemo(
-    () => mergeLocalNotes({ ...base, trash }, notes ?? []),
-    [base, trash, notes],
+    () => mergeLocalNotes({ ...base, documents: sidebar.documents, trash }, notes ?? []),
+    [base, sidebar.documents, trash, notes],
   );
   const loadTrash = useCallback(
     async (cursor: string | null, signal: AbortSignal) => {
@@ -236,22 +259,23 @@ export function useDesktopShellData(
     },
     [workspaceId],
   );
-  const matchingRemote = remote?.workspace.id === base.workspace.id ? remote : null;
-  const localHome: HomeDocument[] = (notes ?? [])
-    .filter((note) => note.workspaceId === base.workspace.id)
-    .map((note) => ({
-      id: note.documentId,
-      title: note.title,
-      kind: 'meeting',
-      updatedAt: note.updatedAt ?? note.endedAt ?? note.startedAt ?? note.createdAt,
-      meetingId: note.meetingId,
-      pending: note.pending,
-    }));
+  const localHome = useMemo<HomeDocument[]>(
+    () =>
+      (notes ?? [])
+        .filter((note) => note.workspaceId === workspaceId)
+        .map((note) => ({
+          id: note.documentId,
+          title: note.title,
+          kind: 'meeting',
+          updatedAt: note.updatedAt ?? note.endedAt ?? note.startedAt ?? note.createdAt,
+          meetingId: note.meetingId,
+          pending: note.pending,
+        })),
+    [notes, workspaceId],
+  );
+  const homePage = useHomePages(workspaceId, matchingRemote?.homePage, localHome, trash, online);
   const home = {
-    documents: homeDocuments(matchingRemote?.documents ?? [], localHome, {
-      trash,
-      includeCached: failed || !apiOnline,
-    }),
+    ...homePage,
     loading: !matchingRemote && !failed && apiOnline,
     error: failed || !apiOnline ? 'Couldn’t load notes. Showing saved and pending notes.' : null,
     retry: refresh,
@@ -263,7 +287,9 @@ export function useDesktopShellData(
     refresh,
     revision,
     appOrigin,
-    online: apiOnline && !failed,
+    online,
     loadTrash,
+    loadSidebarNodes,
+    pagination: online ? sidebar.pagination : null,
   };
 }

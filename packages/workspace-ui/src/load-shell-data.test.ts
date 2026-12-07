@@ -19,16 +19,20 @@ function fake(workspaces = [workspace], fail = false) {
     const body =
       request.path === '/api/workspaces'
         ? { workspaces, activeWorkspaceId: 'w' }
-        : request.path === '/api/folders'
-          ? [{ id: 'f', name: 'Folder', parentId: null }]
-          : [
-              {
-                id: request.query?.trash ? 'trash' : 'doc',
-                title: 'Page',
-                folderId: 'f',
-                kind: 'page',
-              },
-            ];
+        : {
+            private: {
+              nodes: [
+                { id: 'f', title: 'Folder', kind: 'folder', parentId: null },
+                { id: 'doc', title: 'Page', kind: 'page', parentId: null },
+              ],
+              nextOffset: null,
+            },
+            shared: { nodes: [], nextOffset: null },
+            home: {
+              documents: ['doc', { id: 'new', title: 'New page', kind: 'page' }],
+              nextOffset: 24,
+            },
+          };
     return { status: 200, json: async () => body };
   });
   return { client: createOatClient(transport), transport };
@@ -40,6 +44,7 @@ describe('loadShellData', () => {
     expect((await loadShellData(client, user, 'cached')).workspace.id).toBe('cached');
     expect(transport.mock.calls.map(([request]) => request.query)).toContainEqual({
       workspaceId: 'cached',
+      shell: true,
     });
     expect((await loadShellData(client, user, 'removed')).workspace.id).toBe('w');
   });
@@ -49,7 +54,19 @@ describe('loadShellData', () => {
     expect(data.workspace).toMatchObject({ id: 'w', members: 2, icon: '🌱' });
     expect(data.documents).toMatchObject([
       { id: 'f', kind: 'folder' },
-      { id: 'doc', parentId: 'f' },
+      { id: 'doc', parentId: null },
+    ]);
+    expect(data.homePage).toMatchObject({
+      documents: [
+        { id: 'doc', title: 'Page' },
+        { id: 'new', title: 'New page' },
+      ],
+      nextOffset: 24,
+    });
+    expect(data.sidebarOffsets).toEqual({ private: null, shared: null });
+    expect(transport.mock.calls.map(([request]) => request.path)).toEqual([
+      '/api/workspaces',
+      '/api/sidebar',
     ]);
     expect(data.trash).toEqual([]);
     expect(transport.mock.calls.map(([request]) => request.path)).not.toContain(

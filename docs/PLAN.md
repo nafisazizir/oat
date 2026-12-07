@@ -6,6 +6,9 @@
 - [ ] Sixteenth scout finding 4: keep transcript excerpts visible beside long speaker labels.
   [task](tasks/search-speaker-label.md)
 
+- [ ] Fifteenth scout finding 5: remove stale Desktop playback tests and docs.
+  [task](tasks/desktop-stale-playback.md)
+
 - [ ] Thirteenth scout finding 8: name each Trash Restore button by its note and preserve keyboard focus.
   [task](tasks/trash-restore-names.md)
 
@@ -97,6 +100,9 @@
 
 - [ ] Launch scout finding 6: bound the web sidebar and Home payload, load Trash on demand,
   and measure warm navigation in a large workspace. [task](tasks/bound-shell-payload.md)
+
+- [ ] Batch 12 scout finding 2: bound Desktop Home and sidebar reads, with explicit paging for
+  older notes. [task](tasks/desktop-home-bounded.md)
 
 - [ ] Eleventh scout finding 6: return to recent notes from a stale Home page.
   [task](tasks/home-stale-page.md)

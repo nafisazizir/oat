@@ -628,6 +628,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Windowed search results](tasks/3.6-search.md#follow-up-windowed-full-search-results) ·
   with about 1,000 loaded results, the slowest 5% of scroll frames drop from 200 to 34-50 ms (4x CPU
   throttle); lists past 100 rows mount only the rows near the viewport.
+- 2026-12-07 · [Bound Desktop Home reads](tasks/desktop-home-bounded.md) · Chromium verified paging
+  in Home and the sidebar and opened an older sidebar note. At 5,000 notes, cold Home mounted 24
+  rows and the sidebar 48; decoded initial note/tree payload fell from 3.36 MB to 15.1 KB.
 - 2026-12-07 · [Trim the web Templates gallery read](tasks/template-gallery-summary.md)
   · At 100 custom templates, decoded HTML fell from 593,642 to 223,208 bytes.
   The shared list API and full editor and enhancement reads are unchanged.
@@ -638,6 +641,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   still checked by the server.
 - 2026-12-07 · [Name Trash Restore buttons](tasks/trash-restore-names.md)
   · Local Chromium verified note-specific accessible names and keyboard focus moving to the next or previous Restore button, then Close when the last row is restored.
+- 2026-12-07 · [Remove stale Desktop playback tests and docs](tasks/desktop-stale-playback.md)
+  · Tests and docs no longer expect the Desktop player #47 removed; the shared player helper tests
+  now run in `@oat/meeting-ui`. macOS Electron e2e and the acceptance journey were not run.
 - 2026-12-07 · [Recover Desktop meeting edits after failed local saves](tasks/desktop-meeting-save-recovery.md)
   · Home still opens during a locked write. Reopening the meeting restores the draft and retries
   the SQLite write without retyping.
