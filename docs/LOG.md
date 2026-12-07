@@ -647,3 +647,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Recover Desktop meeting edits after failed local saves](tasks/desktop-meeting-save-recovery.md)
   · Home still opens during a locked write. Reopening the meeting restores the draft and retries
   the SQLite write without retyping.
+- 2026-12-07 · [Wrap long URLs in public transcripts](tasks/public-transcript-wrap.md) · At 320px
+  and 390px in Chromium, the signed-out share page fits the phone viewport with the complete URL
+  still visible in the transcript.
