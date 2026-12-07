@@ -72,6 +72,7 @@ export function buildHostCommands(o: Options): SearchCommandGroup[] {
     },
     {
       heading: 'Pages',
+      kind: 'documents',
       items: o.documents.map((doc) => ({
         value: `page:${doc.id}`,
         documentId: doc.id,

@@ -1,5 +1,8 @@
 # Oat — Plan & Task Board
 
+- [ ] Tenth scout finding 4: load folder matches only when searching the command palette.
+  [task](tasks/palette-folder-search.md)
+
 - [x] Ninth scout finding 5: page My tasks past the 500-item cap.
   [task](tasks/8.4-action-items.md#my-tasks-paging)
 

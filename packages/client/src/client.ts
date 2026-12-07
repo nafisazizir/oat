@@ -273,6 +273,11 @@ export function createOatClient(transport: OatTransport) {
     },
     folders: {
       tree: endpoint<FolderSummary[]>()('GET', '/api/folders', workspaceQuery),
+      search: endpoint<Pick<FolderSummary, 'id' | 'name'>[]>()(
+        'POST',
+        '/api/folders/search',
+        bodyInput<{ workspaceId: string; q: string; excludeIds: readonly string[] }>,
+      ),
       children: endpoint<FolderContentsPage>()(
         'GET',
         '/api/folders/[id]/children',

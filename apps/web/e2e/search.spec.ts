@@ -136,6 +136,7 @@ test('⌘K reopens the command palette while the exit animation is running', asy
   await expect(
     palette.getByRole('option', { name: 'Templates', exact: true, selected: true }),
   ).toBeVisible();
+  await evidence(page, 'palette-reopened-during-exit');
   await input.press('Enter');
   await expect(page).toHaveURL(/\/templates$/);
 });
