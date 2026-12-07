@@ -576,6 +576,12 @@ test.describe('with expected HTTP errors', () => {
     await expect(page.getByTestId('thread-list')).toContainText(
       'When does the Lakeside pilot start?',
     );
+    const chats = page.getByTestId('chats-section');
+    const recent = chats.getByRole('link', {
+      name: 'When does the Lakeside pilot start?',
+      exact: true,
+    });
+    await expect(recent).toBeVisible();
     await evidence(page, 'assistant-page');
     await verifyFeatureSurface(page, 'assistant-answer');
 
@@ -607,11 +613,6 @@ test.describe('with expected HTTP errors', () => {
       await expect(page.locator('[data-highlight-block]')).toBeVisible();
     }
 
-    const chats = page.getByTestId('chats-section');
-    const recent = chats.getByRole('link', {
-      name: 'When does the Lakeside pilot start?',
-      exact: true,
-    });
     await recent.click();
     await expect(page).toHaveURL(/\/assistant\?thread=/);
     await expect(recent).toHaveAttribute('data-active', '');
@@ -744,13 +745,18 @@ test('View all opens a saved chat older than the first 100', async ({ page }) =>
   });
   try {
     const [oldest] = await db.select().from(chatThread).where(eq(chatThread.id, id));
+    const fixtureStart = Date.UTC(2025, 11, 5);
+    await db
+      .update(chatThread)
+      .set({ createdAt: new Date(fixtureStart), updatedAt: new Date(fixtureStart) })
+      .where(eq(chatThread.id, id));
     await db.insert(chatThread).values(
-      Array.from({ length: 100 }, (_, i) => ({
+      Array.from({ length: 104 }, (_, i) => ({
         workspaceId: oldest!.workspaceId,
         userId: oldest!.userId,
         scope: 'workspace' as const,
         title: `Project check-in ${String(i + 1).padStart(3, '0')}`,
-        updatedAt: new Date(oldest!.updatedAt.getTime() + 60_000 * (i + 1)),
+        updatedAt: new Date(fixtureStart + 60_000 * (i + 1)),
       })),
     );
   } finally {
@@ -759,7 +765,14 @@ test('View all opens a saved chat older than the first 100', async ({ page }) =>
 
   await page.goto('/home');
   const chats = page.getByTestId('chats-section');
-  await chats.getByRole('link', { name: 'View all', exact: true }).click();
+  await expect(chats.getByRole('link', { name: /^Project check-in/ })).toHaveCount(5);
+  await expect(chats.getByRole('link', { name: 'Project check-in 104' })).toBeVisible();
+  await expect(chats.getByRole('link', { name: 'Project check-in 100' })).toBeVisible();
+  await expect(chats.getByRole('link', { name: 'Project check-in 099' })).toHaveCount(0);
+  const viewAll = chats.getByRole('link', { name: 'View all', exact: true });
+  await expect(viewAll).toBeVisible();
+  await capture('sidebar');
+  await viewAll.click();
   const list = page.getByTestId('thread-list');
   const loadMore = list.getByRole('button', { name: 'Load more' });
   const oldest = list.getByRole('button').filter({ hasText: title });
@@ -768,7 +781,7 @@ test('View all opens a saved chat older than the first 100', async ({ page }) =>
   await loadMore.scrollIntoViewIfNeeded();
   await capture('load-more');
   await loadMore.click();
-  await expect(list.getByRole('listitem')).toHaveCount(101);
+  await expect(list.getByRole('listitem')).toHaveCount(105);
   await expect(loadMore).toHaveCount(0);
   await oldest.click();
   await expect(page).toHaveURL(new RegExp(`/assistant\\?thread=${id}$`));
@@ -783,7 +796,13 @@ test('View all opens a saved chat older than the first 100', async ({ page }) =>
     const oldestMenuItem = page.getByRole('menuitem').filter({ hasText: title });
     await oldestMenuItem.scrollIntoViewIfNeeded();
     await capture('mobile');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/assistant?thread=${id}`);
+    await expect(lastAnswer(page)).toBeVisible();
   }
+
+  await ask(page, 'Which next step should we follow up on?');
+  await expect(chats.getByRole('link', { name: title, exact: true })).toBeVisible();
 });
 
 test('a multiline Ask draft keeps the dock controls visible in a short window', async ({

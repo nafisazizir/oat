@@ -6,6 +6,9 @@
 - [x] Fifteenth scout finding 4: show the saved note title after editing without disturbing the caret.
   [task](tasks/note-title-reconcile.md)
 
+- [ ] Fifteenth scout finding 5: remove stale Desktop playback tests and docs.
+  [task](tasks/desktop-stale-playback.md)
+
 - [ ] Thirteenth scout finding 8: name each Trash Restore button by its note and preserve keyboard focus.
   [task](tasks/trash-restore-names.md)
 
@@ -29,6 +32,9 @@
 
 - [ ] Eleventh scout finding 2: prevent stale Copy during a share link reset.
   [task](tasks/share-reset-copy.md)
+
+- [ ] Twelfth scout finding 9: load only recent Chats in the sidebar.
+  [task](tasks/sidebar-recent-chats.md)
 
 - [ ] Thirteenth scout finding 7: retry a failed first Trash load without reopening the dialog.
   [task](tasks/trash-first-load-retry.md)
