@@ -1,10 +1,16 @@
 # Oat — Plan & Task Board
 
+- [ ] Eleventh scout finding 2: prevent stale Copy during a share link reset.
+  [task](tasks/share-reset-copy.md)
+
 - [ ] Tenth scout finding 4: load folder matches only when searching the command palette.
   [task](tasks/palette-folder-search.md)
 
 - [x] Ninth scout finding 5: page My tasks past the 500-item cap.
   [task](tasks/8.4-action-items.md#my-tasks-paging)
+
+- [x] Ninth scout finding 2: preserve rows and cells when pasting spreadsheet data.
+  [task](tasks/spreadsheet-paste.md)
 
 - [ ] Ninth scout finding 11: load Profile once on cold Settings entry.
   [task](tasks/settings-profile-single-read.md)
@@ -37,6 +43,9 @@
 
 - [ ] Launch scout finding 6: bound the web sidebar and Home payload, load Trash on demand,
   and measure warm navigation in a large workspace. [task](tasks/bound-shell-payload.md)
+
+- [ ] Eleventh scout finding 6: return to recent notes from a stale Home page.
+  [task](tasks/home-stale-page.md)
 
 - [ ] Run integration and web E2E gates on hosted CI alongside the fast tier.
   [task](tasks/ci-full-test-gates.md)
@@ -176,6 +185,7 @@ Exit: after a meeting, one click (or auto) produces structured notes from notes 
 - [x] 4.2 Eval harness + 5 fixture meetings (synthetic, written by us); structural tier always, quality tier only with a real key (D-13) · deps: 4.1
 - [x] 4.3 Templates (D-20): title/description/ordered sections {heading, instructions}, 5 built-ins, custom template editor, `buildMeetingContext()` · deps: 3.3, 4.1
 - [x] 4.4 Enhance pipeline (D-20): server job w/ status + idempotency key + resumable stream, structured output → TipTap JSON with `origin` attrs, raw notes kept, streaming into the editor, client re-attach after crash · deps: 3.2, 4.3
+  - Follow-up: [“Use enhanced version” after a concurrent edit restores the output](tasks/4.4-enhance.md#follow-up-use-enhanced-version-after-a-concurrent-edit).
 - [x] 4.5 Regenerate / switch template / undo + restore earlier versions / show original notes; warn when body differs from last output · deps: 4.4
 - [x] 4.6 "About me" profile used as context · deps: 4.4
 
@@ -184,7 +194,7 @@ Exit: invite a teammate, share a note to the workspace or via link, permissions 
 - [x] 5.1 Team workspace creation, switcher, settings · deps: 1.6
 - [x] 5.2 Invites (email via SMTP → Mailpit in dev) + roles + member management · deps: 5.1
 - [x] 5.3 Document visibility (private/workspace/link) + share dialog · deps: 1.7, 3.3
-- [x] 5.4 Public read-only web viewer for link shares · deps: 5.3
+- [x] 5.4 Public read-only web viewer for link shares · deps: 5.3 · [transcript paging follow-up](tasks/5.3-sharing.md#follow-up-page-long-public-transcripts)
 - [x] 5.5 Authz audit: every API route covered by permission tests · deps: 5.3
 
 ## M6 — Assistant

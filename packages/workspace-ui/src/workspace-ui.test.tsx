@@ -243,6 +243,91 @@ describe('shared workspace shell', () => {
     expect(menu.textContent?.match(/user@test.com/g)).toHaveLength(1);
   });
 
+  it.each([1, 8, 9])(
+    'only shows the workspace filter above eight memberships (%s)',
+    async (count) => {
+      const workspaces = [
+        workspace,
+        ...Array.from({ length: count - 1 }, (_, i) => ({
+          ...workspace,
+          id: `team-${i}`,
+          name: `Team ${i}`,
+        })),
+      ];
+      const { user } = setup({ ...data, workspaces });
+      await user.click(screen.getByTestId('workspace-switcher'));
+      expect(await screen.findAllByTestId('workspace-option')).toHaveLength(count);
+      expect(Boolean(screen.queryByRole('searchbox', { name: 'Filter workspaces' }))).toBe(
+        count > 8,
+      );
+      const current = screen.getByRole('menuitem', { name: 'Workspace' });
+      expect(current.querySelector('.tabler-icon-check')).not.toBeNull();
+    },
+  );
+
+  it('filters workspace names without filtering actions and resets the query on reopen', async () => {
+    const workspaces = [
+      workspace,
+      ...Array.from({ length: 8 }, (_, i) => ({
+        ...workspace,
+        id: `team-${i}`,
+        name: `Team ${i}`,
+      })),
+    ];
+    const switchWorkspace = vi.fn().mockResolvedValue(undefined);
+    const { user } = setup({ ...data, workspaces, canJoin: true }, false, 'desktop', {
+      online: false,
+      switchWorkspace,
+    });
+    const trigger = screen.getByTestId('workspace-switcher');
+    await user.click(trigger);
+    const input = await screen.findByRole('searchbox', { name: 'Filter workspaces' });
+    await user.type(input, '  eAm  ');
+    expect(document.activeElement).toBe(input);
+    expect(screen.getAllByTestId('workspace-option')).toEqual(
+      workspaces.slice(1).map(({ name }) => screen.getByRole('menuitem', { name })),
+    );
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: 'Team 0' }).hasAttribute('data-highlighted')).toBe(
+      true,
+    );
+    await user.keyboard('{ArrowDown}{ArrowUp}');
+    expect(screen.getByRole('menuitem', { name: 'Team 0' }).hasAttribute('data-highlighted')).toBe(
+      true,
+    );
+    await user.clear(input);
+    await user.type(input, 'not a workspace');
+    expect(screen.getByText('No matching workspaces')).toBeTruthy();
+    expect(screen.queryAllByTestId('workspace-option')).toHaveLength(0);
+    for (const name of [/^Settings/, 'Create workspace', 'Join a workspace']) {
+      expect(screen.getByRole('menuitem', { name })).toBeTruthy();
+    }
+    expect(input.hasAttribute('aria-activedescendant')).toBe(false);
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(input);
+    expect(input.hasAttribute('aria-activedescendant')).toBe(false);
+    expect(screen.queryByTestId('create-workspace-dialog')).toBeNull();
+    expect(switchWorkspace).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    await user.keyboard('{Enter}');
+    const reopened = await screen.findByRole('searchbox', { name: 'Filter workspaces' });
+    expect((reopened as HTMLInputElement).value).toBe('');
+    await user.type(reopened, 'Team 7');
+    await user.keyboard('{ArrowDown}{Enter}');
+    await waitFor(() => expect(switchWorkspace).toHaveBeenCalledWith('team-7'));
+
+    await user.click(trigger);
+    const createFilter = await screen.findByRole('searchbox', { name: 'Filter workspaces' });
+    await user.type(createFilter, 'not a workspace');
+    await user.keyboard('{ArrowDown}');
+    expect(
+      screen.getByRole('menuitem', { name: 'Create workspace' }).hasAttribute('data-highlighted'),
+    ).toBe(true);
+    await user.keyboard('{Enter}');
+    expect(await screen.findByTestId('create-workspace-dialog')).toBeTruthy();
+  });
+
   it('delegates cached offline switching to the host instead of REST', async () => {
     const switchWorkspace = vi.fn().mockResolvedValue(undefined);
     const { user, host } = setup(

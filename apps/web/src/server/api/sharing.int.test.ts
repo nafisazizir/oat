@@ -392,10 +392,11 @@ describe('public view (/share/[token])', () => {
     const on = await shared(owner, doc.id, { visibility: 'link', shareTranscript: true });
     expect(on.shareTranscript).toBe(true);
     const view = await resolve(tokenOf(on));
-    expect(view!.transcript).toEqual([
+    expect(view!.transcript?.lines).toEqual([
       { source: 'mic', speaker: 'Olive Owner', startMs: 0, text: 'First.' },
       { source: 'system', speaker: 'Others', startMs: 5000, text: 'Second.' },
     ]);
+    expect(view!.transcript?.nextCursor).toBeNull();
     await shared(owner, doc.id, { shareTranscript: false });
     expect((await resolve(tokenOf(on)))!.transcript).toBeNull();
   });

@@ -88,6 +88,43 @@ test('pages Home and the sidebar, expands folders, and reads trash only when ope
   expect(trashReads).toHaveLength(1);
 });
 
+test('returns to recent notes when the last note on Home page two is trashed', async ({ page }) => {
+  const { workspaceId, ownerId } = await apiCreateFolder(page, { name: 'Project notes' });
+  const oldestId = `${workspaceId}-oldest-note`;
+  const db = createDb(readFileSync(databaseUrlFile(new URL(page.url()).port), 'utf8').trim());
+  try {
+    await db.insert(document).values(
+      Array.from({ length: 25 }, (_, i) => ({
+        ...(i === 0 ? { id: oldestId } : {}),
+        workspaceId,
+        ownerId,
+        kind: 'page' as const,
+        title: i === 0 ? 'Oldest project note' : `Project note ${i}`,
+        updatedAt: new Date(Date.UTC(2026, 0, i + 1)),
+      })),
+    );
+  } finally {
+    await db.$client.end();
+  }
+
+  await page.goto('/home');
+  const notes = page.getByTestId('home-note-row');
+  await expect(notes).toHaveCount(24);
+  await page.getByRole('link', { name: 'Load more' }).click();
+  await expect(page).toHaveURL(/\/home\?page=2$/);
+  await expect(notes).toHaveText(/Oldest project note/);
+
+  const trashed = await page.request.delete(`/api/documents/${oldestId}`, {
+    headers: { origin: new URL(page.url()).origin },
+  });
+  expect(trashed.status()).toBe(200);
+  await page.reload();
+
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(notes).toHaveCount(24);
+  await expect(page.getByText('No notes yet')).toHaveCount(0);
+});
+
 test('pages Trash and restores and deletes notes from both pages', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   const { workspaceId, ownerId } = await apiCreateFolder(page, { name: 'Trash fixtures' });
@@ -161,12 +198,13 @@ test('searches unloaded folders without fetching the workspace folder tree on op
   page,
 }) => {
   const first = await apiCreateFolder(page, { name: 'First folder' });
-  const hiddenId = 'hidden-palette-folder';
+  const folderId = (index: number) => `${first.workspaceId}-palette-folder-${index}`;
+  const hiddenId = folderId(24);
   const db = createDb(readFileSync(databaseUrlFile(new URL(page.url()).port), 'utf8').trim());
   try {
     await db.insert(folderTable).values(
       Array.from({ length: 25 }, (_, i) => ({
-        id: i === 24 ? hiddenId : `palette-folder-${i}`,
+        id: folderId(i),
         workspaceId: first.workspaceId,
         ownerId: first.ownerId,
         name:
@@ -213,7 +251,9 @@ test('searches unloaded folders without fetching the workspace folder tree on op
   await expect(
     palette.getByRole('option', { name: 'Quarterly project', exact: true, selected: true }),
   ).toBeVisible();
-  await expect(palette.getByRole('status')).toHaveCount(0);
+  await expect(palette.getByRole('listbox').getByText('Searching…', { exact: true })).toHaveCount(
+    0,
+  );
   await input.press('ArrowDown');
   await expect(
     palette.getByRole('option', { name: 'Quarterly project archive', exact: true, selected: true }),
@@ -226,7 +266,7 @@ test('searches unloaded folders without fetching the workspace folder tree on op
   expect(folderReads).toHaveLength(1);
   expect(folderReads[0]).toMatchObject({
     path: '/api/folders/search',
-    body: { q: 'Quarterly project', excludeIds: expect.arrayContaining(['palette-folder-23']) },
+    body: { q: 'Quarterly project', excludeIds: expect.arrayContaining([folderId(23)]) },
   });
   expect(folderReads[0]!.body?.excludeIds).not.toContain(hiddenId);
 });
