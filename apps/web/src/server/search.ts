@@ -14,7 +14,6 @@ import { z } from 'zod';
 import {
   decodeSearchCursor,
   encodeSearchCursor,
-  MAX_SEARCH_OFFSET,
   MAX_SEARCH_QUERY_LENGTH,
   type NoteHit,
   type SearchCursor,
@@ -54,16 +53,10 @@ export type SearchInput = {
 function section<T>(
   items: T[],
   next: (DocumentSearchAfter & { startMs?: number }) | null,
-  input: SearchInput,
 ): SearchSection<T> {
-  const served = (input.cursor?.served ?? 0) + input.limit;
   return {
     items,
-    // No cursor past the offset cap (it would only be refused with a 400).
-    nextCursor:
-      next && served <= MAX_SEARCH_OFFSET
-        ? encodeSearchCursor({ ...next, served, asOf: next.asOf.getTime() })
-        : null,
+    nextCursor: next && encodeSearchCursor({ ...next, asOf: next.asOf.getTime() }),
   };
 }
 
@@ -97,7 +90,7 @@ async function noteSection(db: Db, actor: Actor, input: SearchInput) {
       titleHtml: hit.titleHtml,
       snippetHtml: hit.snippetHtml,
     }));
-  return section(hits, next, input);
+  return section(hits, next);
 }
 
 async function transcriptSection(db: Db, actor: Actor, input: SearchInput) {
@@ -121,7 +114,7 @@ async function transcriptSection(db: Db, actor: Actor, input: SearchInput) {
       updatedAt: hit.document.updatedAt.toISOString(),
       snippetHtml: hit.snippetHtml,
     }));
-  return section(hits, next, input);
+  return section(hits, next);
 }
 
 /** Notes and/or transcript hits the actor can read, best first. */
