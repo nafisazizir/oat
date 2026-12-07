@@ -3,6 +3,9 @@
 - [ ] Twelfth scout finding 5: keep an approved Assistant suggestion closed after a failed refresh.
   [task](tasks/assistant-proposal-refresh.md)
 
+- [ ] Fourteenth scout finding 4: list Desktop conflicted copies without reading note bodies.
+  [task](tasks/desktop-conflict-summaries.md)
+
 - [ ] Fourteenth scout finding 3: refresh the Notion copy age after saving a note.
   [task](tasks/notion-copy-age-refresh.md)
 

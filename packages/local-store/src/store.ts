@@ -35,6 +35,7 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 
 import {
+  type ConflictSummary,
   type DocumentKind,
   type DocumentVisibility,
   documentContentKey,
@@ -88,7 +89,7 @@ export interface LocalDocument {
   conflictAt: string | null;
 }
 
-/** A conflicted copy with what the banner/compare view needs. */
+/** Full documents for comparing or resolving one conflicted copy. */
 export interface LocalConflict {
   copy: LocalDocument;
   /** `undefined` when the original is gone (deleted, or no longer readable). */
@@ -858,16 +859,22 @@ export class LocalStore {
 
   // --- conflicted copies (3.5) -------------------------------------------------------------------------------
 
-  /** Live conflicted copies, newest first, with their originals. */
-  conflicts(): LocalConflict[] {
+  /** Live conflicted copies, newest first, with titles but no document bodies. */
+  conflicts(): ConflictSummary[] {
     return this.#all(
-      `SELECT * FROM document WHERE conflict_of_id IS NOT NULL AND deleted_at IS NULL
-       ORDER BY coalesce(conflict_at, created_at) DESC, id`,
-    ).map((r) => {
-      const copy = toDocument(r);
-      const original = this.document(copy.conflictOfId!);
-      return { copy, original };
-    });
+      `SELECT c.id, c.title, c.conflict_device, c.conflict_at, c.conflict_of_id, o.title AS original_title
+       FROM document c
+       LEFT JOIN document o ON o.id = c.conflict_of_id AND o.deleted_at IS NULL
+       WHERE c.conflict_of_id IS NOT NULL AND c.deleted_at IS NULL
+       ORDER BY coalesce(c.conflict_at, c.created_at) DESC, c.id`,
+    ).map((r) => ({
+      copyId: String(r.id),
+      title: String(r.title),
+      device: str(r.conflict_device),
+      at: str(r.conflict_at),
+      originalId: str(r.conflict_of_id),
+      originalTitle: str(r.original_title),
+    }));
   }
 
   conflict(copyId: string): LocalConflict | undefined {

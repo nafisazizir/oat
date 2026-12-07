@@ -1,6 +1,6 @@
 /** 3.5 additions to the local store and engine: search, conflicted copies, backfill, lagging, notify. */
 import type { SyncDocumentRow, SyncPullResponse } from '@oat/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MIGRATIONS } from './migrations.ts';
 import { openDatabase } from './open.ts';
@@ -167,6 +167,60 @@ describe('conflicted copies', () => {
     store.applyPull(page([{ op: 'upsert', table: 'document', row: row() }]), null);
   });
 
+  it('lists only live copy metadata, ordered by conflict time or creation time, without parsing bodies', () => {
+    const copy = (id: string, patch: Partial<SyncDocumentRow> = {}) => ({
+      op: 'upsert' as const,
+      table: 'document' as const,
+      row: row({ id, title: id, conflictOfId: 'd1', ...patch }),
+    });
+    store.applyPull(
+      page([
+        { op: 'upsert', table: 'document', row: row({ id: 'trashed', deletedAt: '2026-11-15' }) },
+        copy('trashed-copy', { deletedAt: '2026-11-15', conflictAt: '2026-11-17' }),
+        copy('c', { conflictAt: '2026-11-15', conflictOfId: 'trashed' }),
+        copy('a', { conflictAt: '2026-11-15', conflictOfId: 'missing' }),
+        copy('b', { createdAt: '2026-11-16', conflictDevice: 'Test Mac' }),
+      ]),
+      store.pullCursor(),
+    );
+    const parse = vi.spyOn(JSON, 'parse');
+    let summaries;
+    let parseCount;
+    try {
+      summaries = store.conflicts();
+      parseCount = parse.mock.calls.length;
+    } finally {
+      parse.mockRestore();
+    }
+    expect(parseCount).toBe(0);
+    expect(summaries).toEqual([
+      {
+        copyId: 'b',
+        title: 'b',
+        device: 'Test Mac',
+        at: null,
+        originalId: 'd1',
+        originalTitle: 'Plan',
+      },
+      {
+        copyId: 'a',
+        title: 'a',
+        device: null,
+        at: '2026-11-15',
+        originalId: 'missing',
+        originalTitle: null,
+      },
+      {
+        copyId: 'c',
+        title: 'c',
+        device: null,
+        at: '2026-11-15',
+        originalId: 'trashed',
+        originalTitle: null,
+      },
+    ]);
+  });
+
   it('a real conflict files our text as a copy with device and time; resolving keeps either side', () => {
     store.updateDocument('d1', { contentJson: body('mine') });
     const [entry] = store.takePushBatch(10);
@@ -181,7 +235,8 @@ describe('conflicted copies', () => {
       ],
     );
     expect(outcome).toMatchObject({ conflicts: 1, adopted: 0 });
-    const [conflict] = store.conflicts();
+    const [listed] = store.conflicts();
+    const conflict = store.conflict(listed!.copyId);
     expect(conflict!.copy).toMatchObject({
       title: 'Plan (conflicted copy)',
       conflictOfId: 'd1',
