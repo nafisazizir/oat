@@ -340,6 +340,31 @@ describe('AudioStorage', () => {
 });
 
 describe('retention sweeper', () => {
+  it('does not save or delete when a size cap would delete more audio than authorized', async () => {
+    const policy = { kind: 'size', gb: 0.1 } as const;
+    const old = await record('old', { daysAgo: 2, bytes: 30 * MB });
+    const s = storage();
+    const estimate = await s.preview(policy);
+    expect(estimate.meetings).toBe(0);
+    const recent = await record('recent', { daysAgo: 0.02, bytes: 30 * MB });
+
+    await expect(s.setPolicy(policy, estimate)).rejects.toMatchObject({ code: 'invalid_state' });
+    expect(s.policy).toEqual({ kind: 'forever' });
+    expect(existsSync(join(dir, 'audio-retention.json'))).toBe(false);
+    for (const file of [...old, ...recent]) expect(existsSync(file)).toBe(true);
+    expect((await store.list()).every((row) => row.status === 'complete')).toBe(true);
+
+    const refreshed = await s.preview(policy);
+    expect(refreshed).toMatchObject({ meetings: 1, bytes: 60 * MB, meetingIds: ['old'] });
+    await expect(s.setPolicy(policy, { meetings: 1, bytes: 59 * MB })).rejects.toMatchObject({
+      code: 'invalid_state',
+    });
+    const summary = await s.setPolicy(policy, refreshed);
+    expect(summary.policy).toEqual(policy);
+    expect(summary.meetings.map((meeting) => meeting.meetingId)).toEqual(['recent']);
+    for (const file of recent) expect(existsSync(file)).toBe(true);
+  });
+
   it('a size cap deletes the oldest meetings first and saves the policy', async () => {
     await record('m30', { daysAgo: 30, bytes: 200 * MB });
     await record('m10', { daysAgo: 10, bytes: 150 * MB });
