@@ -4,6 +4,8 @@ import { useTheme } from '@oat/settings-ui';
 import { switchWorkspace, useShellData, useWorkspaceHost, useTreeActions } from '@oat/workspace-ui';
 import { useSidebar } from '@oat/ui/components/sidebar';
 import { toast } from 'sonner';
+import { useMemo } from 'react';
+import { useTreePagination } from '@oat/workspace-ui/tree-pagination';
 
 export type DesktopSearchActions = {
   onNewMeeting(): void;
@@ -21,6 +23,14 @@ export function FeatureSearch({
   const tree = useTreeActions();
   const { toggleSidebar } = useSidebar();
   const { theme, setTheme } = useTheme();
+  const paginated = useTreePagination() !== null;
+  const loadedFolderIds = useMemo(
+    () =>
+      paginated
+        ? shell.documents.filter(({ kind }) => kind === 'folder').map(({ id }) => id)
+        : undefined,
+    [shell.documents, paginated],
+  );
   const commandGroups = buildHostCommands({
     navigate: host.navigate,
     documents: shell.documents,
@@ -42,5 +52,12 @@ export function FeatureSearch({
       );
     },
   });
-  return <SearchDialog open={open} onOpenChange={onOpenChange} commandGroups={commandGroups} />;
+  return (
+    <SearchDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      commandGroups={commandGroups}
+      loadedFolderIds={loadedFolderIds}
+    />
+  );
 }

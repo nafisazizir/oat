@@ -39,7 +39,7 @@ could stay set to Playing after leaving a note. This change fixes both in the de
 
 - `pnpm run ci`
 - On macOS, `node scripts/ci.mjs --only swift`
-- On macOS with the dev stack, `pnpm --filter @oat/desktop e2e recording.spec.ts playback.spec.ts`
+- On macOS with the dev stack, `pnpm --filter @oat/desktop e2e recording.spec.ts` (`playback.spec.ts` was removed with the Desktop player, see `desktop-stale-playback.md`)
 - Start from Home in a separate Oat profile on the Mac. Check both capture sources with permission
   granted, the transcript and final archive, and a second recording after stopping.
 
