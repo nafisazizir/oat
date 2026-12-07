@@ -11,6 +11,7 @@ export interface NotePatch {
 }
 
 export type AutosaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
+type Observer = Pick<NoteAutosaveOptions, 'onState' | 'onConflict'>;
 
 /** The stored note the editor's state is built on (D-19: saves never overwrite a newer note). */
 export interface NoteBase {
@@ -39,27 +40,31 @@ export interface NoteAutosaveOptions {
 const normalizeTitle = (title: string) => title.replace(/\s+/g, ' ').trim();
 
 export class NoteAutosave {
-  readonly #o: Required<Omit<NoteAutosaveOptions, 'onState' | 'onConflict'>> &
-    Pick<NoteAutosaveOptions, 'onState' | 'onConflict'>;
+  readonly #o: Required<Omit<NoteAutosaveOptions, keyof Observer>>;
   /** `null` after a conflict: the next stored version is adopted, whatever it holds. */
   #base: NoteBase | null;
   #pending: NotePatch | null = null;
+  #inFlight: NotePatch | null = null;
   #timer: unknown = null;
   #writing: Promise<void> | null = null;
   #state: AutosaveState = 'idle';
+  #error: string | null = null;
+  #observer: Observer;
   #failures = 0;
   #disposed = false;
 
   constructor(options: NoteAutosaveOptions) {
+    const { onState, onConflict, ...config } = options;
     this.#o = {
       delayMs: 400,
       retryMs: 1_000,
       maxRetryMs: 30_000,
       setTimer: (fn, ms) => setTimeout(fn, ms),
       clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
-      ...options,
+      ...config,
     };
     this.#base = options.base;
+    this.#observer = { onState, onConflict };
   }
 
   /** The stored note my edits build on (`null`: adopt the next one). */
@@ -78,12 +83,25 @@ export class NoteAutosave {
 
   /** Unsaved edits exist (queued or being written). */
   get dirty(): boolean {
-    return this.#pending !== null || this.#writing !== null;
+    return this.#pending !== null || this.#inFlight !== null;
+  }
+
+  get draft(): NotePatch {
+    return { ...this.#inFlight, ...this.#pending };
+  }
+
+  observe(observer: Observer): () => void {
+    this.#observer = observer;
+    observer.onState?.(this.#state, this.#error);
+    return () => {
+      this.#observer = {};
+    };
   }
 
   #set(state: AutosaveState, error: string | null = null) {
     this.#state = state;
-    this.#o.onState?.(state, error);
+    this.#error = error;
+    this.#observer.onState?.(state, error);
   }
 
   queue(patch: NotePatch): void {
@@ -110,6 +128,7 @@ export class NoteAutosave {
     const patch = this.#pending;
     if (!patch) return;
     this.#pending = null;
+    this.#inFlight = patch;
     this.#set('saving');
     this.#writing = (async () => {
       try {
@@ -118,7 +137,7 @@ export class NoteAutosave {
         this.#failures = 0;
         if (result && result.conflict) {
           this.#base = null;
-          this.#o.onConflict?.(result.conflict);
+          this.#observer.onConflict?.(result.conflict);
         } else {
           this.#base = {
             title: patch.title === undefined ? sent.title : normalizeTitle(patch.title),
@@ -135,6 +154,7 @@ export class NoteAutosave {
           this.#schedule(Math.min(this.#o.maxRetryMs, this.#o.retryMs * 2 ** (this.#failures - 1)));
         }
       } finally {
+        this.#inFlight = null;
         this.#writing = null;
       }
     })();
@@ -146,5 +166,12 @@ export class NoteAutosave {
     this.#disposed = true;
     if (this.#timer !== null) this.#o.clearTimer(this.#timer);
     this.#timer = null;
+  }
+
+  /** Restarts autosave when an editor reopens with a retained draft. */
+  resume(): void {
+    if (!this.#disposed) return;
+    this.#disposed = false;
+    if (this.dirty) this.#schedule(0);
   }
 }

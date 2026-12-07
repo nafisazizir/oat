@@ -45,6 +45,7 @@ import { HomeView } from '../meetings/home-view.tsx';
 import { useMainState } from '../main-state.ts';
 import { MeetingView } from '../meetings/meeting-view.tsx';
 import { bumpMeetingsVersion, useMeetingNotes } from '../meetings/meetings-state.ts';
+import type { NoteAutosave } from '../meetings/note-autosave.ts';
 import { useRecording } from '../recording-state.ts';
 import { isActive } from '../recording-view.ts';
 import { syncLabel, type SyncTone } from '../sync-status.ts';
@@ -298,6 +299,7 @@ function SignedInShell({
   const snapshot = useRecording();
   const fullScreen = useMainState()?.fullScreen;
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
+  const [meetingDrafts] = useState(() => new Map<string, NoteAutosave>());
   const notes = useMeetingNotes();
   // 3.9: the sidebar shows one workspace's notes; new notes go there when I can create there.
   const workspaces = useWorkspaces();
@@ -470,6 +472,7 @@ function SignedInShell({
               meeting={
                 <MeetingView
                   userId={user.id}
+                  drafts={meetingDrafts}
                   documentId={selected}
                   focus={route.view === 'document' ? route.query : undefined}
                   focusRevision={focusRevision}

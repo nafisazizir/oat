@@ -628,10 +628,15 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Trim the web Templates gallery read](tasks/template-gallery-summary.md)
   · At 100 custom templates, decoded HTML fell from 593,642 to 223,208 bytes.
   The shared list API and full editor and enhancement reads are unchanged.
+- 2026-12-07 · [Keep New page visible on phones](tasks/folder-header-wrap.md) · Long folder titles
+  wrap above the action without widening a 320px page; the 1280px desktop view is pixel-identical.
 - 2026-12-07 · [Hide obsolete Calendar event choices](tasks/calendar-stale-events.md)
   · Reopening the event menu shows Loading until the latest choices arrive; link eligibility is
   still checked by the server.
 - 2026-12-07 · [Name Trash Restore buttons](tasks/trash-restore-names.md)
   · Local Chromium verified note-specific accessible names and keyboard focus moving to the next or previous Restore button, then Close when the last row is restored.
+- 2026-12-07 · [Recover Desktop meeting edits after failed local saves](tasks/desktop-meeting-save-recovery.md)
+  · Home still opens during a locked write. Reopening the meeting restores the draft and retries
+  the SQLite write without retyping.
 - 2026-12-07 · [Show the saved note title](tasks/note-title-reconcile.md) · Adopt the normalized
   title acknowledged by autosave when the title field is no longer active and the edit is still current.
