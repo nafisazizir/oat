@@ -11,7 +11,7 @@ import {
   type WorkspaceAccess,
 } from '@oat/core';
 import { type Db, document, folder, type FolderRow, workspace } from '@oat/db';
-import { and, asc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 
 import type { FolderSummary } from './dto/api-types.ts';
 
@@ -146,6 +146,12 @@ async function subtree(db: Queryable, id: string) {
   return { folderIds, folders, documents };
 }
 
+const visibleFolders = (actor: Actor, workspaceId: string) =>
+  and(
+    eq(folder.workspaceId, workspaceId),
+    or(eq(folder.visibility, 'workspace'), eq(folder.ownerId, actor.userId)),
+  );
+
 /** Folders of a workspace the actor can see (workspace folders + their own private ones). */
 export async function listFolders(
   db: Queryable,
@@ -159,13 +165,63 @@ export async function listFolders(
     .from(folder)
     .where(
       and(
-        eq(folder.workspaceId, workspaceId),
+        visibleFolders(actor, workspaceId),
         options.parentId === undefined ? undefined : eq(folder.parentId, options.parentId),
-        or(eq(folder.visibility, 'workspace'), eq(folder.ownerId, actor.userId)),
       ),
     )
     .orderBy(asc(folder.createdAt), asc(folder.id));
   return rows.map((row) => toFolderSummary(actor, row));
+}
+
+/** Compact palette matches, including nested folders that the sidebar hasn't loaded. */
+export async function searchFolders(
+  db: Queryable,
+  actor: Actor,
+  workspaceId: string,
+  query: string,
+  excludeIds: readonly string[],
+): Promise<Pick<FolderSummary, 'id' | 'name'>[]> {
+  requireMember(actor, workspaceId);
+  const q = query.replaceAll('-', ' ');
+  const escapeLike = (text: string) => text.replace(/[\\%_]/g, '\\$&');
+  const literal = escapeLike(q);
+  const letters = Array.from(q, escapeLike);
+  const name = sql`replace(${folder.name}, '-', ' ')`;
+  const inOrder = ilike(name, `%${letters.join('%')}%`);
+  const transpositions = letters.flatMap((letter, i) => {
+    const next = letters[i + 1];
+    if (next === undefined || next === letter) return [];
+    return [`%${[...letters.slice(0, i), next + letter, ...letters.slice(i + 2)].join('%')}%`];
+  });
+  const transposed = transpositions.length
+    ? sql`length(${name}) >= ${letters.length} and ${name} ilike any(array[${sql.join(
+        transpositions.map((pattern) => sql`${pattern}`),
+        sql`, `,
+      )}])`
+    : undefined;
+  return db
+    .select({ id: folder.id, name: folder.name })
+    .from(folder)
+    .where(
+      and(
+        visibleFolders(actor, workspaceId),
+        or(inOrder, transposed),
+        excludeIds.length
+          ? sql`${folder.id} not in (select jsonb_array_elements_text(${JSON.stringify(excludeIds)}::jsonb))`
+          : undefined,
+      ),
+    )
+    .orderBy(
+      sql`case when ${ilike(name, literal)} then 0
+                   when ${ilike(name, `${literal}%`)} then 1
+                   when ${ilike(name, `%${literal}%`)} then 2
+                   when ${inOrder} then 3
+                   else 4 end`,
+      sql`length(${folder.name})`,
+      asc(folder.createdAt),
+      asc(folder.id),
+    )
+    .limit(20);
 }
 
 export async function createFolder(
