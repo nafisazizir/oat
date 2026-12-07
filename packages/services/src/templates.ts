@@ -16,12 +16,14 @@ import {
   type WorkspaceAccess,
 } from '@oat/core';
 import { type Db, template, type TemplateRow, upsertBuiltinTemplates, workspace } from '@oat/db';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, type SQL, sql } from 'drizzle-orm';
 
 import type {
   TemplateDetail,
   TemplateDto,
+  TemplateGalleryList,
   TemplateList,
+  TemplateSummary,
   UpdateTemplateInput,
 } from './dto/templates.ts';
 
@@ -133,31 +135,73 @@ async function customNames(db: Db, workspaceId: string): Promise<string[]> {
 // Operations
 // ---------------------------------------------------------------------------------------------------------
 
+async function listTemplateRows<T extends { id: string }>(
+  db: Db,
+  ctx: PermissionContext,
+  workspaceId: string,
+  select: (where: SQL | undefined, order: SQL[]) => PromiseLike<T[]>,
+) {
+  const ws = await memberWorkspace(db, ctx, workspaceId);
+  await ensureBuiltinTemplates(db);
+  const [builtins, custom] = await Promise.all([
+    select(eq(template.isBuiltin, true), []),
+    select(and(eq(template.workspaceId, workspaceId), eq(template.isBuiltin, false)), [
+      asc(template.name),
+      asc(template.createdAt),
+    ]),
+  ]);
+  return {
+    // Only the built-ins this release defines (a retired one stays in the DB for old references).
+    builtins: builtins
+      .filter((r) => BUILTIN_ORDER.has(r.id))
+      .toSorted((a, b) => BUILTIN_ORDER.get(a.id)! - BUILTIN_ORDER.get(b.id)!),
+    custom,
+    canCreate: canCreateInWorkspace(ctx, ws),
+  };
+}
+
 /** Built-ins (in their fixed order) and the workspace's custom templates (by name). */
 export async function listTemplates(
   db: Db,
   ctx: PermissionContext,
   workspaceId: string,
 ): Promise<TemplateList> {
-  const ws = await memberWorkspace(db, ctx, workspaceId);
-  await ensureBuiltinTemplates(db);
-  const [builtins, custom] = await Promise.all([
-    db.select().from(template).where(eq(template.isBuiltin, true)),
-    db
-      .select()
-      .from(template)
-      .where(and(eq(template.workspaceId, workspaceId), eq(template.isBuiltin, false)))
-      .orderBy(asc(template.name), asc(template.createdAt)),
-  ]);
-  return {
-    // Only the built-ins this release defines (a retired one stays in the DB for old references).
-    builtins: builtins
-      .filter((r) => BUILTIN_ORDER.has(r.id))
-      .toSorted((a, b) => BUILTIN_ORDER.get(a.id)! - BUILTIN_ORDER.get(b.id)!)
-      .map(toDto),
-    custom: custom.map(toDto),
-    canCreate: canCreateInWorkspace(ctx, ws),
+  const { builtins, custom, canCreate } = await listTemplateRows(
+    db,
+    ctx,
+    workspaceId,
+    (where, order) =>
+      db
+        .select()
+        .from(template)
+        .where(where)
+        .orderBy(...order),
+  );
+  return { builtins: builtins.map(toDto), custom: custom.map(toDto), canCreate };
+}
+
+export async function listTemplateGallery(
+  db: Db,
+  ctx: PermissionContext,
+  workspaceId: string,
+): Promise<TemplateGalleryList> {
+  const fields = {
+    id: template.id,
+    name: template.name,
+    instructions: template.instructions,
+    isBuiltin: template.isBuiltin,
+    sections: sql<TemplateSummary['sections']>`coalesce((
+      select jsonb_agg(jsonb_build_object('heading', section -> 'heading') order by position)
+      from jsonb_array_elements(${template.sectionsJson}) with ordinality as s(section, position)
+    ), '[]'::jsonb)`,
   };
+  return listTemplateRows(db, ctx, workspaceId, (where, order) =>
+    db
+      .select(fields)
+      .from(template)
+      .where(where)
+      .orderBy(...order),
+  );
 }
 
 /**
