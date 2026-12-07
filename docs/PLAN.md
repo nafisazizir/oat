@@ -15,8 +15,14 @@
 - [ ] Fourteenth scout finding 5: stop the Calendar event menu offering obsolete events.
   [task](tasks/calendar-stale-events.md)
 
+- [ ] Fourteenth scout finding 4: list Desktop conflicted copies without reading note bodies.
+  [task](tasks/desktop-conflict-summaries.md)
+
 - [ ] Fourteenth scout finding 3: refresh the Notion copy age after saving a note.
   [task](tasks/notion-copy-age-refresh.md)
+
+- [ ] Fourteenth scout finding 8: keep the folder's New page action visible on phones.
+  [task](tasks/folder-header-wrap.md)
 
 - [ ] Thirteenth scout finding 6: stop sending unused section instructions to the web Templates gallery.
   [task](tasks/template-gallery-summary.md)
@@ -91,6 +97,9 @@
 
 - [ ] Launch scout finding 6: bound the web sidebar and Home payload, load Trash on demand,
   and measure warm navigation in a large workspace. [task](tasks/bound-shell-payload.md)
+
+- [ ] Batch 12 scout finding 2: bound Desktop Home and sidebar reads, with explicit paging for
+  older notes. [task](tasks/desktop-home-bounded.md)
 
 - [ ] Eleventh scout finding 6: return to recent notes from a stale Home page.
   [task](tasks/home-stale-page.md)

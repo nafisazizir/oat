@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { Button } from '@oat/ui/components/button';
-import { FolderView } from '@oat/workspace-ui/folder-view';
-import { useWorkspaceHost } from '@oat/workspace-ui/host';
+import { FolderView } from './folder-view';
+import { useWorkspaceHost } from './host';
 
-import type { FolderContentsPage, FolderSummary } from '@/lib/api-types';
+import type { FolderContentsPage, FolderSummary } from '@oat/services/dto/api-types';
 
 function appendPage(current: FolderContentsPage, next: FolderContentsPage): FolderContentsPage {
   const seen = new Set(current.nodes.map(({ id }) => id));

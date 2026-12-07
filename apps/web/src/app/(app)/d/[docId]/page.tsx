@@ -7,7 +7,7 @@ import { DocumentAssistant } from '@/components/assistant/document-assistant';
 import { MeetingEventLine } from '@/components/calendar/meeting-event-line';
 import { ConflictBannerSlot } from '@/components/document/conflict-banner-slot';
 import { DocumentEditor } from '@/components/document/document-editor';
-import { PagedFolderView } from '@/components/document/paged-folder-view';
+import { PagedFolderView } from '@oat/workspace-ui/paged-folder-view';
 import { MeetingNote } from '@/components/meeting/meeting-note';
 import { parseDeepLink, wantsTranscript } from '@/lib/transcript';
 import { titleOf } from '@/lib/tree';
