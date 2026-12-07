@@ -114,7 +114,7 @@ export function useNoteVersions({
 
   /**
    * Runs `action` (something that replaces the body) right away if the body is stored somewhere, else after
-   * the user confirms. Unsaved edits: the action runs and refuses by itself (it saves first too).
+   * the user confirms. A failed save blocks the replacement before the history check.
    */
   const guard = useCallback(
     async (kind: ReplaceKind, action: () => void) => {
@@ -122,7 +122,7 @@ export function useNoteVersions({
       toast.dismiss(toastId);
       setChecking(true);
       try {
-        if (!(await settle())) return action();
+        if (!(await settle())) throw new Error('Try again once they are saved.');
         const fresh = await refresh();
         if (fresh && !fresh.body.edited) return action();
         setPending({ kind, unchecked: !fresh, run: action });

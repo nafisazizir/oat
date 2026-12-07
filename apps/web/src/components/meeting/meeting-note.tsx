@@ -44,7 +44,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@oat/ui/components/empty';
-import { IconWaveSine } from '@tabler/icons-react';
+import { IconMicrophoneOff, IconWaveSine } from '@tabler/icons-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
@@ -552,7 +552,8 @@ export function MeetingNote({
             renderMeta={header}
             overflowActions={
               local && !browserLive ? (
-                <Button variant="ghost" onClick={() => setDeleteOpen(true)}>
+                <Button size="sm" variant="ghost" onClick={() => setDeleteOpen(true)}>
+                  <IconMicrophoneOff data-icon="inline-start" />
                   Delete audio from this browser
                 </Button>
               ) : null

@@ -106,7 +106,7 @@ function setup(
   return { ...rendered, apply, host, handler };
 }
 
-it('explains a failed history load instead of showing first-run Enhance, and can retry', async () => {
+it('explains a failed history load, keeps Enhance available, and can retry history', async () => {
   const options = { missingHistory: true };
   const env = setup(options);
   const controls = () => (
@@ -118,7 +118,7 @@ it('explains a failed history load instead of showing first-run Enhance, and can
 
   await act(async () => {});
   const view = render(controls());
-  expect(screen.queryByTestId('enhance-button')).toBeNull();
+  expect(screen.getByTestId('enhance-button').textContent).toBe('Enhance');
   const retry = screen.getByRole('button', { name: 'Couldn’t load history. Retry' });
 
   options.missingHistory = false;
@@ -126,6 +126,46 @@ it('explains a failed history load instead of showing first-run Enhance, and can
   view.rerender(controls());
   expect(screen.getByTestId('enhance-button').textContent).toContain('Enhanced');
   expect(screen.getByRole('button', { name: 'History' })).toBeTruthy();
+});
+
+it('requires confirmation before Enhance can replace the note when history is unavailable', async () => {
+  const env = setup({ missingHistory: true });
+  const controls = () => (
+    <>
+      {env.result.current.enhance('workspace')}
+      {env.result.current.beforeEditor}
+    </>
+  );
+  await act(async () => {});
+  const view = render(controls());
+  const enhance = screen.getByTestId('enhance-button');
+  await act(async () => fireEvent.click(enhance));
+  view.rerender(controls());
+  expect(screen.getByRole('alertdialog', { name: 'Replace the current note?' })).toBeTruthy();
+  expect(env.handler.mock.calls.some(([req]) => req.method === 'POST')).toBe(false);
+  expect(env.apply).not.toHaveBeenCalled();
+
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })));
+  view.rerender(controls());
+  expect(env.result.current.versions.pending).toBeNull();
+  expect(env.handler.mock.calls.some(([req]) => req.method === 'POST')).toBe(false);
+
+  await act(async () => fireEvent.click(enhance));
+  view.rerender(controls());
+  await act(async () => fireEvent.click(screen.getByTestId('replace-confirm-action')));
+  expect(env.handler.mock.calls.filter(([req]) => req.method === 'POST')).toHaveLength(1);
+});
+
+it('does not start a guarded replacement if the initial save fails', async () => {
+  const env = setup({ missingHistory: true });
+  vi.mocked(env.host.settle).mockResolvedValueOnce(false);
+  const start = vi.fn();
+  await act(() => env.result.current.versions.guard('regenerate', start));
+  expect(start).not.toHaveBeenCalled();
+  expect(model.toast.error).toHaveBeenCalledWith(
+    'Your latest edits aren’t saved yet',
+    expect.anything(),
+  );
 });
 
 it('settles, captures the writer before POST and applies the completed body before offering Undo', async () => {

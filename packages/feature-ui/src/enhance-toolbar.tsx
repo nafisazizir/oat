@@ -109,7 +109,7 @@ export function useEnhanceControls({
     : null;
 
   const busy = enhancement.state.phase === 'starting' || enhancement.state.phase === 'streaming';
-  const showEnhance = versions.historyStatus === 'ready' || Boolean(latest) || busy;
+  const showEnhance = versions.historyStatus !== 'loading' || Boolean(latest) || busy;
   const enhanceButton = (workspaceId: string): ReactNode =>
     showEnhance && (
       <EnhanceButton
@@ -139,10 +139,13 @@ export function useEnhanceControls({
       >
         <IconHistory data-icon="inline-start" />
         <span className="text-gray-900">Couldn’t load history</span>
-        <span className="ms-2 text-gray-1000">Retry</span>
+        <span className="ms-auto ps-2 text-gray-1000">Retry</span>
       </Button>
     ) : versions.historyStatus === 'loading' ? (
-      <div role="status" className="flex h-8 items-center gap-1 px-2.5 text-copy-14 text-gray-900">
+      <div
+        role="status"
+        className="flex h-8 items-center gap-1 border border-transparent ps-2.5 pe-3 text-button-14 text-gray-900"
+      >
         <Spinner aria-hidden />
         Loading history…
       </div>

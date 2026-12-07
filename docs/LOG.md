@@ -557,5 +557,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   continues after the previous page's last hit instead of an offset, so trashing a result on screen
   no longer skips the next matching note or transcript line.
 - 2026-12-07 · [Retry enhancement history](tasks/4.5-regenerate-versions.md#follow-up-enhancement-history-load-failure) ·
-  A failed history load no longer shows the first-run Enhance action. Local Chromium recovered
+  A failed history load offers a retry; Enhance asks before replacing the note if history still
+  can't be checked. Local Chromium recovered
   Enhanced and History by retrying after an isolated HTTP 503; native macOS/Electron was not tested.
