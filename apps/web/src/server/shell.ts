@@ -31,7 +31,6 @@ import {
   type Area,
   displayName,
   documentNode,
-  type DocumentNode,
   folderNode,
   type ShellData,
   type ShellUser,
@@ -44,7 +43,7 @@ import type { Actor } from './actor';
 import { ApiError } from './api/errors';
 import { findCalendarEventByKey } from './calendar';
 import { getDb } from './db';
-import { getDocument, listRecentDocuments } from './documents';
+import { getDocument } from './documents';
 import { loadMeetingInfo } from './meeting';
 import { requireSession } from './session';
 import { loadTranscript } from './transcript';
@@ -207,20 +206,6 @@ export const loadDocumentPage = cache(async (id: string): Promise<DocumentPageDa
   }
   return undefined;
 });
-
-/** Meeting notes for Home's "Recent notes", newest edit first. */
-export async function listRecentMeetings(limit: number): Promise<DocumentNode[]> {
-  const { db, actor, active } = await getContext();
-  const docs = await listRecentDocuments(db, actor, active.id, { kind: 'meeting', limit });
-  return docs.map(documentNode);
-}
-
-/** Most recently edited pages for Home's "Jump back in". */
-export async function listRecentPages(limit: number): Promise<DocumentNode[]> {
-  const { db, actor, active } = await getContext();
-  const docs = await listRecentDocuments(db, actor, active.id, { kind: 'page', limit });
-  return docs.map(documentNode);
-}
 
 /**
  * A meeting note's times and attendees (plus the transcript for moment links or live recordings);
