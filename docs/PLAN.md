@@ -6,6 +6,9 @@
 - [x] Ninth scout finding 5: page My tasks past the 500-item cap.
   [task](tasks/8.4-action-items.md#my-tasks-paging)
 
+- [x] Ninth scout finding 2: preserve rows and cells when pasting spreadsheet data.
+  [task](tasks/spreadsheet-paste.md)
+
 - [ ] Ninth scout finding 11: load Profile once on cold Settings entry.
   [task](tasks/settings-profile-single-read.md)
 
@@ -175,6 +178,7 @@ Exit: after a meeting, one click (or auto) produces structured notes from notes 
 - [x] 4.2 Eval harness + 5 fixture meetings (synthetic, written by us); structural tier always, quality tier only with a real key (D-13) · deps: 4.1
 - [x] 4.3 Templates (D-20): title/description/ordered sections {heading, instructions}, 5 built-ins, custom template editor, `buildMeetingContext()` · deps: 3.3, 4.1
 - [x] 4.4 Enhance pipeline (D-20): server job w/ status + idempotency key + resumable stream, structured output → TipTap JSON with `origin` attrs, raw notes kept, streaming into the editor, client re-attach after crash · deps: 3.2, 4.3
+  - Follow-up: [“Use enhanced version” after a concurrent edit restores the output](tasks/4.4-enhance.md#follow-up-use-enhanced-version-after-a-concurrent-edit).
 - [x] 4.5 Regenerate / switch template / undo + restore earlier versions / show original notes; warn when body differs from last output · deps: 4.4
 - [x] 4.6 "About me" profile used as context · deps: 4.4
 

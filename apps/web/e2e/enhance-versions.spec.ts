@@ -4,7 +4,7 @@ import { createDb, meeting, transcriptSegment } from '@oat/db';
 import type { Page } from '@playwright/test';
 
 import { SIGNED_OUT, signInWithMagicLink, uniqueAddress } from './auth-helpers';
-import { apiCreateDocument, unique } from './docs-helpers';
+import { apiCreateDocument, apiUpdateDocument, unique } from './docs-helpers';
 import { expect, test } from './fixtures';
 import { databaseUrlFile, EVIDENCE_4_5, mocksUrlFile } from './paths';
 
@@ -277,4 +277,61 @@ test('About me reaches the prompt; regenerate warns; restore v1; undo brings my 
   await expect(page.getByTestId('history-snapshot').first()).toContainText(
     'Saved before restoring',
   );
+});
+
+test('a note saved elsewhere mid-enhance: “Use enhanced version” restores the output and keeps that note', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/sign-in');
+  await signInWithMagicLink(page, uniqueAddress('e2e-unapplied'), baseURL!);
+  await expect(page).toHaveURL(/\/home$/);
+  const doc = await apiCreateDocument(page, { title: unique('Unapplied call'), kind: 'meeting' });
+  await seedMeeting(page, doc.id);
+  await page.goto(`/d/${doc.id}`);
+  await editor(page).click();
+  await page.keyboard.type('pilot in two clinics');
+  await saved(page);
+
+  // Another tab saves the note while the AI is writing, so the run can't apply its output.
+  await page.getByTestId('enhance-button').click();
+  await expect(page.getByTestId('enhance-preview')).toBeVisible();
+  const latest = await page.request.get(`/api/documents/${doc.id}`);
+  const { version } = (await latest.json()) as { version: number };
+  const elsewhere = {
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Saved in another tab' }] }],
+  };
+  expect(
+    (
+      await apiUpdateDocument(page, doc.id, { baseVersion: version, contentJson: elsewhere })
+    ).status(),
+  ).toBe(200);
+  const activeToasts = page.locator(
+    '[data-sonner-toast][data-mounted="true"][data-removed="false"]',
+  );
+  const offer = activeToasts.filter({ hasText: 'This note changed while the AI was writing' });
+  await expect(offer).toBeVisible({ timeout: 60_000 });
+  await expect(editor(page).locator('[data-origin="ai"]')).toHaveCount(0);
+
+  // The explicit choice asks first, then restores on top of the note saved elsewhere (no 409).
+  await offer.getByRole('button', { name: 'Use enhanced version' }).click();
+  const confirm = page.getByTestId('replace-confirm');
+  await expect(confirm).toContainText('This note changed elsewhere');
+  await page.getByTestId('replace-confirm-action').click();
+  await expect(activeToasts.getByText('Enhanced version in use')).toBeVisible();
+  await expect(activeToasts.getByText('Couldn’t use the enhanced version')).toHaveCount(0);
+  await expect(editor(page).locator('[data-origin="ai"]').first()).toBeVisible();
+  await expect(editor(page)).not.toContainText('Saved in another tab');
+
+  // Stored, and the note it replaced is in Note history.
+  await page.reload();
+  await expect(editor(page).locator('[data-origin="ai"]').first()).toBeVisible();
+  await page.getByTestId('document-more').click();
+  await page.getByTestId('history-button').click();
+  const snapshots = page.getByTestId('history-snapshot');
+  await expect(snapshots).toHaveCount(1);
+  await snapshots.first().click();
+  await expect(page.getByTestId('history-preview')).toContainText('Saved in another tab');
 });
