@@ -95,4 +95,9 @@ export type ChatSendInput = {
   timeZone?: string;
 };
 export type ChatThreadList = { threads: ChatThreadSummary[]; nextCursor: string | null };
-export type ChatThreadsQuery = { workspaceId: string; documentId?: string; cursor?: string };
+export type ChatThreadsQuery = {
+  workspaceId: string;
+  documentId?: string;
+  cursor?: string;
+  limit?: number;
+};

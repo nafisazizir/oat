@@ -644,6 +644,32 @@ describe('GET /api/chat/threads', () => {
     expect(second.status).toBe(200);
     expect(second.body.threads.map(({ id }) => id)).toEqual([oldestId]);
     expect(second.body.nextCursor).toBeNull();
+
+    const recent = await call<{ threads: ChatThreadSummary[]; nextCursor: string | null }>(
+      api.threads.GET,
+      'GET',
+      `/api/chat/threads?workspaceId=${workspaceId}&limit=5`,
+      { as: bob },
+    );
+    expect(recent.status).toBe(200);
+    expect(recent.body.threads.map(({ id }) => id)).toEqual(newerIds.toReversed().slice(0, 5));
+    expect(recent.body.nextCursor).toEqual(expect.any(String));
+    const afterRecent = await list(recent.body.nextCursor!);
+    expect(afterRecent.body.threads.map(({ id }) => id)).toEqual([
+      ...newerIds.toReversed().slice(5),
+      oldestId,
+    ]);
+    expect(afterRecent.body.nextCursor).toBeNull();
+  });
+
+  it.each(['0', '101', '1.5', 'not-a-number'])('rejects invalid page size %s', async (limit) => {
+    const result = await call(
+      api.threads.GET,
+      'GET',
+      `/api/chat/threads?workspaceId=${team}&limit=${limit}`,
+      { as: bob },
+    );
+    expect(result.status).toBe(400);
   });
 
   it('rejects malformed chat history cursors', async () => {

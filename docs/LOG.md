@@ -628,6 +628,10 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Windowed search results](tasks/3.6-search.md#follow-up-windowed-full-search-results) ·
   with about 1,000 loaded results, the slowest 5% of scroll frames drop from 200 to 34-50 ms (4x CPU
   throttle); lists past 100 rows mount only the rows near the viewport.
+- 2026-12-07 · [Sidebar recent chats](tasks/sidebar-recent-chats.md) · The sidebar requests five
+  chats and refreshes after a save or a document access change instead of on route changes.
+  The 105-chat browser benchmark cut the initial decoded payload from 23,092 to 1,242 bytes and
+  removed all three navigation reads.
 - 2026-12-07 · [Bound Desktop Home reads](tasks/desktop-home-bounded.md) · Chromium verified paging
   in Home and the sidebar and opened an older sidebar note. At 5,000 notes, cold Home mounted 24
   rows and the sidebar 48; decoded initial note/tree payload fell from 3.36 MB to 15.1 KB.

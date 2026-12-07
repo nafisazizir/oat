@@ -33,6 +33,9 @@
 - [ ] Eleventh scout finding 2: prevent stale Copy during a share link reset.
   [task](tasks/share-reset-copy.md)
 
+- [ ] Twelfth scout finding 9: load only recent Chats in the sidebar.
+  [task](tasks/sidebar-recent-chats.md)
+
 - [ ] Thirteenth scout finding 7: retry a failed first Trash load without reopening the dialog.
   [task](tasks/trash-first-load-retry.md)
 
