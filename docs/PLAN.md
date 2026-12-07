@@ -18,6 +18,9 @@
 - [ ] Twelfth scout finding 6: keep unsent questions when the note Ask dock closes.
   [task](tasks/ask-dock-draft.md)
 
+- [ ] Twelfth scout finding 10: remove the unused desktop meeting list.
+  [task](tasks/remove-meeting-list.md)
+
 - [x] Ninth scout finding 5: page My tasks past the 500-item cap.
   [task](tasks/8.4-action-items.md#my-tasks-paging)
 
