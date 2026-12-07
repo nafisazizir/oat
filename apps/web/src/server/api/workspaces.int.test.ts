@@ -263,6 +263,14 @@ describe('members and invitations REST', () => {
       (
         await send(api.invites.GET, 'GET', {
           params: inTeam(),
+          path: `/api/workspaces/${team}/invites?q=${'a'.repeat(240)}@example.test`,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await send(api.invites.GET, 'GET', {
+          params: inTeam(),
           path: `/api/workspaces/${team}/invites?cursor=not-a-cursor`,
         })
       ).status,

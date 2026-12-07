@@ -51,7 +51,7 @@ import { ApiError, badRequest, notFound, unauthorized } from './errors';
 import { apiRoute, readJson, type ApiDeps } from './route';
 
 const InviteListQuerySchema = z.object({
-  q: z.string().max(200).optional(),
+  q: z.string().max(254).optional(),
   cursor: z.string().min(1).max(512).optional(),
   limit: z.coerce.number().int().min(1).max(MAX_PENDING_INVITES_PAGE_SIZE).optional(),
 });
