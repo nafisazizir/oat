@@ -88,6 +88,43 @@ test('pages Home and the sidebar, expands folders, and reads trash only when ope
   expect(trashReads).toHaveLength(1);
 });
 
+test('returns to recent notes when the last note on Home page two is trashed', async ({ page }) => {
+  const { workspaceId, ownerId } = await apiCreateFolder(page, { name: 'Project notes' });
+  const oldestId = `${workspaceId}-oldest-note`;
+  const db = createDb(readFileSync(databaseUrlFile(new URL(page.url()).port), 'utf8').trim());
+  try {
+    await db.insert(document).values(
+      Array.from({ length: 25 }, (_, i) => ({
+        ...(i === 0 ? { id: oldestId } : {}),
+        workspaceId,
+        ownerId,
+        kind: 'page' as const,
+        title: i === 0 ? 'Oldest project note' : `Project note ${i}`,
+        updatedAt: new Date(Date.UTC(2026, 0, i + 1)),
+      })),
+    );
+  } finally {
+    await db.$client.end();
+  }
+
+  await page.goto('/home');
+  const notes = page.getByTestId('home-note-row');
+  await expect(notes).toHaveCount(24);
+  await page.getByRole('link', { name: 'Load more' }).click();
+  await expect(page).toHaveURL(/\/home\?page=2$/);
+  await expect(notes).toHaveText(/Oldest project note/);
+
+  const trashed = await page.request.delete(`/api/documents/${oldestId}`, {
+    headers: { origin: new URL(page.url()).origin },
+  });
+  expect(trashed.status()).toBe(200);
+  await page.reload();
+
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(notes).toHaveCount(24);
+  await expect(page.getByText('No notes yet')).toHaveCount(0);
+});
+
 test('pages Trash and restores and deletes notes from both pages', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   const { workspaceId, ownerId } = await apiCreateFolder(page, { name: 'Trash fixtures' });

@@ -1,5 +1,8 @@
 # Oat — Plan & Task Board
 
+- [ ] Eleventh scout finding 6: return to recent notes from a stale Home page.
+  [task](tasks/home-stale-page.md)
+
 - [ ] Ninth scout finding 11: load Profile once on cold Settings entry.
   [task](tasks/settings-profile-single-read.md)
 
