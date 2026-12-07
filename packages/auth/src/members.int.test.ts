@@ -427,6 +427,22 @@ describe('invitations', () => {
     expect(searched.invites.map((i) => i.id)).toEqual(['inv-2']);
 
     expect(decodePendingInviteCursor('not-valid-base64-json')).toBeNull();
+
+    // Sub-millisecond timestamps in Postgres must not lose precision across page boundaries.
+    const futureIso = future.toISOString();
+    await db.$client`
+      INSERT INTO "invite" ("id", "workspace_id", "email", "role", "status", "token", "inviter_id", "expires_at", "created_at")
+      VALUES
+        ('inv-us-2', ${ws}, 'us2@example.test', 'member', 'pending', 'tok-us-2', ${owner.id}, ${futureIso}::timestamptz, '2026-11-02T12:00:00.123456Z'::timestamptz),
+        ('inv-us-1', ${ws}, 'us1@example.test', 'member', 'pending', 'tok-us-1', ${owner.id}, ${futureIso}::timestamptz, '2026-11-02T12:00:00.123111Z'::timestamptz)
+    `;
+    const usPage1 = await listPendingInvitesPage(db, ws, { limit: 1 });
+    expect(usPage1.invites.map((i) => i.id)).toEqual(['inv-us-2']);
+    const usPage2 = await listPendingInvitesPage(db, ws, {
+      limit: 1,
+      cursor: decodePendingInviteCursor(usPage1.nextCursor!),
+    });
+    expect(usPage2.invites.map((i) => i.id)).toEqual(['inv-us-1']);
   });
 });
 

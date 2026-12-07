@@ -464,15 +464,16 @@ export interface PendingInvitesPage {
 }
 
 export interface PendingInviteCursor {
-  createdAt: Date;
+  createdAtIso: string;
   id: string;
 }
 
+const ISO_TIMESTAMPTZ_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
+
 export function encodePendingInviteCursor(cursor: PendingInviteCursor): string {
-  return Buffer.from(
-    JSON.stringify({ c: cursor.createdAt.toISOString(), i: cursor.id }),
-    'utf8',
-  ).toString('base64url');
+  return Buffer.from(JSON.stringify({ c: cursor.createdAtIso, i: cursor.id }), 'utf8').toString(
+    'base64url',
+  );
 }
 
 export function decodePendingInviteCursor(raw: string): PendingInviteCursor | null {
@@ -484,9 +485,8 @@ export function decodePendingInviteCursor(raw: string): PendingInviteCursor | nu
     if (typeof c !== 'string' || typeof i !== 'string' || i.length === 0 || i.length > 100) {
       return null;
     }
-    const createdAt = new Date(c);
-    if (!Number.isFinite(createdAt.getTime())) return null;
-    return { createdAt, id: i };
+    if (!ISO_TIMESTAMPTZ_RE.test(c) || !Number.isFinite(Date.parse(c))) return null;
+    return { createdAtIso: c, id: i };
   } catch {
     return null;
   }
@@ -565,8 +565,11 @@ export async function listPendingInvitesPage(
     ? and(
         baseWhere,
         or(
-          lt(invite.createdAt, cursor.createdAt),
-          and(eq(invite.createdAt, cursor.createdAt), lt(invite.id, cursor.id)),
+          sql`${invite.createdAt} < ${cursor.createdAtIso}::timestamptz`,
+          and(
+            sql`${invite.createdAt} = ${cursor.createdAtIso}::timestamptz`,
+            lt(invite.id, cursor.id),
+          ),
         ),
       )
     : baseWhere;
@@ -581,6 +584,7 @@ export async function listPendingInvitesPage(
         status: invite.status,
         expiresAt: invite.expiresAt,
         createdAt: invite.createdAt,
+        createdAtIso: sql<string>`to_char(${invite.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
         inviterName: user.name,
         inviterEmail: user.email,
       })
@@ -600,7 +604,7 @@ export async function listPendingInvitesPage(
     total: Number(countRows[0]?.total ?? 0),
     nextCursor:
       hasMore && last
-        ? encodePendingInviteCursor({ createdAt: last.createdAt, id: last.id })
+        ? encodePendingInviteCursor({ createdAtIso: last.createdAtIso, id: last.id })
         : null,
   };
 }
