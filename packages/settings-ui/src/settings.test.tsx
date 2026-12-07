@@ -764,6 +764,29 @@ it('paginates, searches, resends, and revokes pending invites on Members without
   expect(await screen.findByText(/No pending invites match/)).toBeTruthy();
 });
 
+it('refills the invite list after revoking the last loaded invite when more pages exist', async () => {
+  const many: InviteView[] = Array.from({ length: 3 }, (_, i) => ({
+    id: `inv-${i + 1}`,
+    email: `refill-${i + 1}@example.test`,
+    role: 'member',
+    state: 'pending',
+    expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+    invitedBy: 'Ada',
+    canResend: true,
+  }));
+  show('members', { invites: many, invitesPageSize: 1 });
+
+  expect(await screen.findAllByTestId('invite-row')).toHaveLength(1);
+  expect(screen.getByTestId('invite-row').textContent).toContain('refill-1@example.test');
+  await userEvent.click(
+    within(screen.getByTestId('invite-row')).getByRole('button', { name: 'Revoke' }),
+  );
+  await waitFor(() =>
+    expect(screen.getByTestId('invite-row').textContent).toContain('refill-2@example.test'),
+  );
+  expect(screen.getByTestId('invite-count').textContent).toBe('Showing 1 of 2');
+});
+
 it('does not fetch pending invites for non-manager members', async () => {
   const { transport } = show('members', { canManage: false });
   expect((await screen.findByTestId('member-row')).textContent).toContain('Ada');

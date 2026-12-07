@@ -57,7 +57,6 @@ import { applyMembersAction, type MembersAction, runOptimistic } from './members
 import { settingsCacheKeys, useSettingsCacheRead, useSettingsCacheWrite } from './resource';
 import { expiresIn, isRole, ROLE_INFO, ROLES_DESC } from './workspace';
 import {
-  MAX_PENDING_INVITES_PAGE_SIZE,
   PENDING_INVITES_PAGE_SIZE,
   type InvitePage,
   type InviteView,
@@ -77,6 +76,7 @@ type Apply = (action: MembersAction) => void;
  */
 const ROW = 'px-0 py-3 not-last:border-b not-last:border-b-gray-alpha-400 rounded-none';
 const MAX_TIMEOUT_MS = 2_147_483_647;
+const INVITE_TTL_MS = 7 * 86_400_000;
 
 function RoleControl({
   workspaceId,
@@ -231,7 +231,7 @@ function InviteRow({
 }: {
   invite: InviteView;
   apply: Apply;
-  onResent: () => Promise<void>;
+  onResent: (inviteId: string) => void;
   onRevoked: (inviteId: string) => void;
 }) {
   const { client, workspaceId } = useSettings();
@@ -289,7 +289,7 @@ function InviteRow({
                   (error) => toast.error('Couldn’t resend the invite', { description: error }),
                 );
                 if (ok) {
-                  await onResent();
+                  onResent(invite.id);
                   toast.success(`Invite resent to ${invite.email}`);
                 }
               })
@@ -530,7 +530,41 @@ export function MembersPanel({ settings }: { settings: WorkspaceSettings }) {
       activeRequest.current?.abort();
       loadMoreRequest.current?.abort();
     };
-  }, [cacheKey, client, fetchInvites, query, settings.canManage, workspace.id, writeCache]);
+  }, [cacheKey, client, fetchInvites, query, settings, workspace.id, writeCache]);
+
+  // When every currently loaded invite is revoked while more pages exist on the server, refill automatically.
+  useEffect(() => {
+    if (!settings.canManage) return;
+    if (!invitePage || invitePage.invites.length > 0 || !invitePage.nextCursor) return;
+    if (loadingInvites || invitesError) return;
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    void client.workspaces
+      .invites(workspace.id, invitePage.query ? { q: invitePage.query } : {}, {
+        signal: controller.signal,
+      })
+      .then((page) => {
+        if (controller.signal.aborted) return;
+        setInvitePage({ ...page, query: invitePage.query });
+        setInvitesError(null);
+        if (!invitePage.query) writeCache(cacheKey, page);
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        setInvitesError(errorMessage(error, 'Couldn’t load pending invites.'));
+      });
+    return () => controller.abort();
+  }, [
+    cacheKey,
+    client,
+    invitePage,
+    invitesError,
+    loadingInvites,
+    settings.canManage,
+    workspace.id,
+    writeCache,
+  ]);
 
   const loadMoreInvites = async () => {
     const current = invitePage;
@@ -578,41 +612,46 @@ export function MembersPanel({ settings }: { settings: WorkspaceSettings }) {
     await fetchInvites('');
   }, [fetchInvites, query]);
 
-  const handleResent = useCallback(async () => {
-    const search = invitePage?.query ?? query.trim();
-    const loadedCount = invitePage?.invites.length ?? 0;
-    const limit =
-      loadedCount > PENDING_INVITES_PAGE_SIZE
-        ? Math.min(loadedCount, MAX_PENDING_INVITES_PAGE_SIZE)
-        : undefined;
-    await fetchInvites(search, limit);
-  }, [fetchInvites, invitePage, query]);
+  const handleResent = useCallback(
+    (inviteId: string) => {
+      const expiresAt = new Date(Date.now() + INVITE_TTL_MS).toISOString();
+      setInvitePage((current) => {
+        if (!current) return current;
+        const invites = current.invites.map((item) =>
+          item.id === inviteId ? { ...item, state: 'pending' as const, expiresAt } : item,
+        );
+        const updated = { ...current, invites };
+        if (current.query === '' && updated.invites.length <= PENDING_INVITES_PAGE_SIZE) {
+          writeCache(cacheKey, {
+            invites: updated.invites,
+            total: updated.total,
+            nextCursor: updated.nextCursor,
+          });
+        }
+        return updated;
+      });
+    },
+    [cacheKey, writeCache],
+  );
 
   const handleRevoked = useCallback(
     (inviteId: string) => {
-      let shouldReload = false;
       setInvitePage((current) => {
         if (!current) return current;
         const invites = current.invites.filter((item) => item.id !== inviteId);
         const total = Math.max(0, current.total - 1);
         const updated = { ...current, invites, total };
-        if (current.query === '') {
+        if (current.query === '' && updated.invites.length <= PENDING_INVITES_PAGE_SIZE) {
           writeCache(cacheKey, {
-            invites: updated.invites.slice(0, PENDING_INVITES_PAGE_SIZE),
+            invites: updated.invites,
             total: updated.total,
             nextCursor: updated.nextCursor,
           });
         }
-        if (invites.length === 0 && updated.nextCursor !== null) {
-          shouldReload = true;
-        }
         return updated;
       });
-      if (shouldReload) {
-        void fetchInvites(query.trim());
-      }
     },
-    [cacheKey, fetchInvites, query, writeCache],
+    [cacheKey, writeCache],
   );
 
   const [{ members, invites }, apply] = useOptimistic(
@@ -681,29 +720,31 @@ export function MembersPanel({ settings }: { settings: WorkspaceSettings }) {
             ) : undefined
           }
         >
-          {invitesError && invites.length === 0 ? (
+          {invitesError ? (
             <Alert variant="destructive" className="items-center *:[svg]:translate-y-0">
               <IconAlertCircle />
               <AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span>Couldn’t load pending invites.</span>
+                <span>{invitesError}</span>
                 <Button size="sm" variant="outline" onClick={() => void fetchInvites(trimmedQuery)}>
                   Try again
                 </Button>
               </AlertDescription>
             </Alert>
-          ) : invites.length > 0 ? (
+          ) : invites.length > 0 || invitePage?.nextCursor ? (
             <>
-              <ItemGroup className="gap-0" data-testid="invite-list">
-                {invites.map((invite) => (
-                  <InviteRow
-                    key={invite.id}
-                    invite={invite}
-                    apply={apply}
-                    onResent={handleResent}
-                    onRevoked={handleRevoked}
-                  />
-                ))}
-              </ItemGroup>
+              {invites.length > 0 && (
+                <ItemGroup className="gap-0" data-testid="invite-list">
+                  {invites.map((invite) => (
+                    <InviteRow
+                      key={invite.id}
+                      invite={invite}
+                      apply={apply}
+                      onResent={handleResent}
+                      onRevoked={handleRevoked}
+                    />
+                  ))}
+                </ItemGroup>
+              )}
               {(invitePage?.nextCursor || loadMoreError) && (
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <p className="text-copy-13 text-gray-900" data-testid="invite-count">
