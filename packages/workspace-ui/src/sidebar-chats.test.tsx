@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
-import { NEW_WORKSPACE_CHAT_EVENT } from '@oat/ui/lib/assistant-events';
+import { act, render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
+import { announceChatSaved, NEW_WORKSPACE_CHAT_EVENT } from '@oat/ui/lib/assistant-events';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SidebarProvider } from '@oat/ui/components/sidebar';
@@ -81,11 +81,12 @@ describe('sidebar chats', () => {
   });
   it('shows five newest threads, active selection and new/all links; collapses independently', async () => {
     model.threads.mockResolvedValue({
-      threads: Array.from({ length: 7 }, (_, i) => ({
-        id: `t${i}`,
-        title: `Chat ${i}`,
-        updatedAt: `2026-01-0${i + 1}`,
+      threads: Array.from({ length: 5 }, (_, i) => ({
+        id: `t${6 - i}`,
+        title: `Chat ${6 - i}`,
+        updatedAt: `2026-01-0${7 - i}`,
       })),
+      nextCursor: 'older',
     });
     renderChats();
     await screen.findByText('Chat 6');
@@ -101,7 +102,7 @@ describe('sidebar chats', () => {
     await userEvent.keyboard('{Enter}');
     expect(screen.getByText('Chat 6')).toBeTruthy();
     expect(model.threads).toHaveBeenCalledWith(
-      { workspaceId: 'w' },
+      { workspaceId: 'w', limit: 5 },
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   });
@@ -139,7 +140,7 @@ describe('sidebar chats', () => {
     await screen.findByText('Chat 0');
     expect(screen.queryByRole('link', { name: 'View all' })).toBeNull();
   });
-  it('refreshes recent threads on navigation after a conversation is saved', async () => {
+  it('refreshes after a save in the current workspace but not on navigation', async () => {
     model.threads
       .mockResolvedValueOnce({ threads: [] })
       .mockResolvedValue({ threads: [{ id: 'new', title: 'New conversation', updatedAt: '' }] });
@@ -151,6 +152,9 @@ describe('sidebar chats', () => {
         <ChatsSection key={model.workspace} />
       </SidebarProvider>,
     );
+    act(() => announceChatSaved('other'));
+    expect(model.threads).toHaveBeenCalledTimes(1);
+    act(() => announceChatSaved('w'));
     expect(await screen.findByText('New conversation')).toBeTruthy();
     expect(model.threads).toHaveBeenCalledTimes(2);
   });
