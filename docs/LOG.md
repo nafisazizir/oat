@@ -619,3 +619,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   throttle); lists past 100 rows mount only the rows near the viewport.
 - 2026-12-07 · [Notion update toast](tasks/notion-update-toast.md) · Notion updates confirm the
   original page without naming the default destination; first sends still show their destination.
+- 2026-12-07 · [Hide obsolete Calendar event choices](tasks/calendar-stale-events.md)
+  · Reopening the event menu shows Loading until the latest choices arrive; link eligibility is
+  still checked by the server.

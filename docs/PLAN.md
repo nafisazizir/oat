@@ -3,11 +3,14 @@
 - [ ] Twelfth scout finding 5: keep an approved Assistant suggestion closed after a failed refresh.
   [task](tasks/assistant-proposal-refresh.md)
 
-- [ ] Fourteenth scout finding 7: confirm Notion updates without naming the default destination.
-  [task](tasks/notion-update-toast.md)
+- [ ] Fourteenth scout finding 5: stop the Calendar event menu offering obsolete events.
+  [task](tasks/calendar-stale-events.md)
 
 - [ ] Fourteenth scout finding 3: refresh the Notion copy age after saving a note.
   [task](tasks/notion-copy-age-refresh.md)
+
+- [ ] Fourteenth scout finding 7: confirm Notion updates without naming the default destination.
+  [task](tasks/notion-update-toast.md)
 
 - [ ] Eleventh scout finding 2: prevent stale Copy during a share link reset.
   [task](tasks/share-reset-copy.md)
