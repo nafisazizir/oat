@@ -25,7 +25,9 @@ export function WebInviteResponse({ token, initial }: { token: string; initial: 
         router.refresh();
       }}
       onSwitchAccount={async () => {
-        await authClient.signOut();
+        // Still signed in, the sign-in page would send this account straight back here.
+        const result = await authClient.signOut().catch(() => null);
+        if (!result || result.error) throw new Error('Couldn’t sign out. Try again.');
         router.replace(signInPath(`/invite/${encodeURIComponent(token)}`) as Route);
         router.refresh();
       }}
