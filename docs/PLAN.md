@@ -30,6 +30,9 @@
 - [ ] Tenth scout finding 4: load folder matches only when searching the command palette.
   [task](tasks/palette-folder-search.md)
 
+- [ ] Thirteenth scout finding 3: bound the Move to picker and search folder paths on demand.
+  [task](tasks/move-folder-destinations.md)
+
 - [ ] Twelfth scout finding 6: keep unsent questions when the note Ask dock closes.
   [task](tasks/ask-dock-draft.md)
 
