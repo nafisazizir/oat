@@ -2,7 +2,12 @@
 
 import { buttonVariants } from '@oat/ui/components/button';
 import { DropdownMenuSeparator } from '@oat/ui/components/dropdown-menu';
-import { SidebarInset, SidebarMenuItem, SidebarMenuButton } from '@oat/ui/components/sidebar';
+import {
+  SidebarInset,
+  SidebarMenuItem,
+  SidebarMenuButton,
+  useSidebar,
+} from '@oat/ui/components/sidebar';
 import { IconEdit } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
@@ -56,9 +61,14 @@ function HostLink({
 }
 
 function WebSidebar() {
+  const { route } = useWorkspaceHost();
+  const { setOpenMobile } = useSidebar();
   const { setOpen } = useCommandMenu();
   const newNote = useNewNote();
   const { canCreate } = useTreeActions();
+  useEffect(() => {
+    setOpenMobile(false);
+  }, [route, setOpenMobile]);
   return (
     <AppSidebar
       onSearch={() => setOpen(true)}

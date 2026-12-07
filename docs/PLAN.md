@@ -15,6 +15,9 @@
 - [ ] Fourteenth scout finding 5: stop the Calendar event menu offering obsolete events.
   [task](tasks/calendar-stale-events.md)
 
+- [ ] Fifteenth scout finding 2: dismiss the mobile web sidebar after navigating to a note.
+  [task](tasks/mobile-sidebar-navigation.md)
+
 - [ ] Fourteenth scout finding 4: list Desktop conflicted copies without reading note bodies.
   [task](tasks/desktop-conflict-summaries.md)
 

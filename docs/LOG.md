@@ -640,6 +640,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   The shared list API and full editor and enhancement reads are unchanged.
 - 2026-12-07 · [Keep New page visible on phones](tasks/folder-header-wrap.md) · Long folder titles
   wrap above the action without widening a 320px page; the 1280px desktop view is pixel-identical.
+- 2026-12-07 · [Dismiss the mobile sidebar after navigation](tasks/mobile-sidebar-navigation.md)
+  · Tapping a note in the drawer now reveals it once navigation commits. Verified in light and dark
+  touch Chromium; the desktop web comparison is pixel-identical.
 - 2026-12-07 · [Hide obsolete Calendar event choices](tasks/calendar-stale-events.md)
   · Reopening the event menu shows Loading until the latest choices arrive; link eligibility is
   still checked by the server.
