@@ -181,17 +181,15 @@ export function ProposalCard({
       {refreshStatus !== 'idle' && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p role="status" className="text-copy-13 text-gray-900">
-            {refreshStatus === 'error'
-              ? 'Couldn’t refresh this suggestion.'
-              : 'Refreshing suggestion…'}
+            The latest details for this edit couldn’t be loaded.
           </p>
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             disabled={refreshStatus === 'loading'}
             onClick={() => void retryRefresh()}
           >
-            Retry refresh
+            {refreshStatus === 'loading' ? 'Retrying…' : 'Retry'}
           </Button>
         </div>
       )}

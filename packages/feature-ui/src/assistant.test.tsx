@@ -1146,9 +1146,13 @@ describe('proposal decisions', () => {
     expect(card.getAttribute('data-status')).toBe('applied');
     expect(within(card).queryByRole('button', { name: /Approve|Reject/ })).toBeNull();
 
-    await userEvent.click(await within(card).findByRole('button', { name: 'Retry refresh' }));
+    expect(await within(card).findByRole('status')).toHaveProperty(
+      'textContent',
+      'The latest details for this edit couldn’t be loaded.',
+    );
+    await userEvent.click(within(card).getByRole('button', { name: 'Retry' }));
     expect(await within(card).findByText('A note you can’t open anymore')).toBeTruthy();
-    expect(within(card).queryByRole('button', { name: 'Retry refresh' })).toBeNull();
+    expect(within(card).queryByRole('status')).toBeNull();
     expect(card.getAttribute('data-status')).toBe('applied');
     expect(env.transport.mock.calls.map(([request]) => request.method)).toEqual([
       'POST',

@@ -26,14 +26,15 @@ and version checks in [D-27](../DECISIONS.md#d-27--2026-11-14--accepted--agent) 
 ## Design notes
 
 The decision response closes the suggestion immediately. The targeted message read still reconciles
-the saved message and its sources, but a failed read only offers Retry refresh; that action never
-resends the decision.
+the saved message and its sources. On failure, the card quietly says “The latest details for this
+edit couldn’t be loaded.” and offers Retry, matching Home Calendar’s small secondary retry button.
+Retry never resends the decision.
 
 ## Evidence
 
 Before the fix, both the component regression and Chromium reported `expected applied, received pending`
 after a successful decision and failed message read. With the fix, all 226 feature UI tests passed.
 Chromium verified the real 200 approval, the persisted edit at the next document version, a single 503
-message refresh, and a 200 after Retry refresh without reopening the proposal. Light and dark before/after
+message refresh, and a 200 after Retry without reopening the proposal. Light and dark before/after
 screenshots were captured from those runs. `pnpm run ci --fast` passed; native Electron, live model providers,
 and the full integration and web E2E suites were not run locally.

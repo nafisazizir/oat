@@ -444,11 +444,13 @@ test.describe('with expected HTTP errors', () => {
     await expect(card).toHaveAttribute('data-status', 'applied');
     await expect(card.getByRole('button', { name: /Approve|Reject/ })).toHaveCount(0);
 
-    const retry = card.getByRole('button', { name: 'Retry refresh' });
+    const status = card.getByRole('status');
+    await expect(status).toHaveText('The latest details for this edit couldn’t be loaded.');
+    const retry = card.getByRole('button', { name: 'Retry', exact: true });
     const retried = page.waitForResponse((res) => messageRead(new URL(res.url())));
     await retry.click();
     expect((await retried).status()).toBe(200);
-    await expect(retry).toHaveCount(0);
+    await expect(status).toHaveCount(0);
     await expect(card).toHaveAttribute('data-status', 'applied');
   });
 
