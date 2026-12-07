@@ -10,6 +10,7 @@ import { StarterKit } from '@tiptap/starter-kit';
 import { BLOCK_TYPES, generateBlockId } from './blocks.ts';
 import { Callout } from './callout.ts';
 import { OriginAttribute } from './origin.ts';
+import { SpreadsheetPaste } from './spreadsheet-paste.ts';
 import { OatTaskItem } from './task-item.ts';
 
 export interface MentionItem {
@@ -102,6 +103,7 @@ export function createExtensions(options: CreateExtensionsOptions = {}): AnyExte
       generateID: generateId ?? generateBlockId,
     }),
     OriginAttribute,
+    SpreadsheetPaste,
   ];
 
   if (placeholder !== false) {

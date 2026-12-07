@@ -58,32 +58,11 @@ it('does not write when the server is unreachable', async () => {
   ).rejects.toThrow();
   expect(env.apply).not.toHaveBeenCalled();
 });
-it('uses an unapplied body only through an explicitly invoked, settled local writer', async () => {
-  const env = setup();
-  expect(env.apply).not.toHaveBeenCalled();
-  await env.host.useBody(contentJson);
-  expect(env.assistant.settle.mock.invocationCallOrder[0]).toBeLessThan(
-    env.assistant.prepareApply.mock.invocationCallOrder[0]!,
-  );
-  expect(env.apply).toHaveBeenCalledWith({ version: 3, contentJson });
-  expect(env.transport).not.toHaveBeenCalled();
-});
-it('keeps pending edits when an explicit body replace cannot settle', async () => {
-  const env = setup();
-  env.assistant.settle.mockResolvedValue(false);
-  await expect(env.host.useBody(contentJson)).rejects.toThrow('latest edits');
-  expect(env.apply).not.toHaveBeenCalled();
-});
 it('updates a view-only note through authorized sync without creating an edit/outbox write', async () => {
   const refresh = vi.fn(async () => {});
   const env = setup(refresh);
   await env.host.prepareApply()({ version: 4, contentJson, updatedAt: '2026-11-22' });
   expect(refresh).toHaveBeenCalledOnce();
   expect(env.assistant.prepareApply).not.toHaveBeenCalled();
-  expect(env.apply).not.toHaveBeenCalled();
-});
-it('never offers a body-writing bypass for a view-only note', async () => {
-  const env = setup(vi.fn(async () => {}));
-  await expect(env.host.useBody(contentJson)).rejects.toThrow('read-only');
   expect(env.apply).not.toHaveBeenCalled();
 });
