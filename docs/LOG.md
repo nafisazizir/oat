@@ -593,3 +593,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Responsive large search](tasks/3.6-search.md#follow-up-responsive-search-with-a-thousand-loaded-results) ·
   with about 1,000 loaded results, typing drops from 296 to 80 ms per keystroke and Load more from about
   450 to 160 ms (4x CPU throttle); rows are memoized and both tab panels stay mounted.
+- 2026-12-07 · [Windowed search results](tasks/3.6-search.md#follow-up-windowed-full-search-results) ·
+  with about 1,000 loaded results, the slowest 5% of scroll frames drop from 200 to 34-50 ms (4x CPU
+  throttle); lists past 100 rows mount only the rows near the viewport.

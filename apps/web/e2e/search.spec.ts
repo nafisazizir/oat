@@ -10,6 +10,7 @@ import { apiCreateDocument } from './docs-helpers';
 import { expect, test } from './fixtures';
 import { databaseUrlFile, EVIDENCE_3_6 } from './paths';
 import { verifyFeatureSurface } from './feature-surfaces';
+import { seedMatchingNotes } from './search-helpers';
 
 /**
  * Task 3.6 in the browser: ⌘K shows ranked note + transcript hits and opens them from the keyboard; the
@@ -392,6 +393,67 @@ test('Load more still finds the next note after a note on screen is trashed', as
   await main.getByRole('button', { name: 'Load more' }).click();
   await expect(notes).toHaveCount(21);
   await expect(notes.last()).toContainText(`Note 1 ${word}`);
+});
+
+test('a windowed result list keeps Load more, announcements, Tab order and tabs intact', async ({
+  page,
+}) => {
+  const word = uniqueWord();
+  await page.goto('/home');
+  await seedMatchingNotes(page, word, 130);
+  await page.goto(`/search?q=${word}`);
+  const main = page.getByRole('main');
+  const notes = main.getByTestId('search-page-note');
+  const status = main.getByRole('status');
+  const more = main.getByRole('button', { name: 'Load more' });
+  await expect(status).toHaveText('20 notes shown.');
+  for (let shown = 40; shown <= 120; shown += 20) {
+    await more.click();
+    await expect(status).toHaveText(`20 more notes loaded. ${shown} notes shown.`);
+  }
+  await more.press('Enter');
+  await expect(status).toHaveText('10 more notes loaded. 130 notes shown.');
+  await expect(more).toHaveCount(0);
+
+  // Only rows near the viewport are mounted; each still names its place in the whole list.
+  expect(await notes.count()).toBeLessThan(60);
+  const rows = main.getByRole('listitem').filter({ has: page.getByTestId('search-page-note') });
+  await expect(rows.first()).toHaveAttribute('aria-setsize', '130');
+  // Load more left the page scrolled to the end; the top rows mount again when scrolled back.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(rows.first()).toHaveAttribute('aria-posinset', '1');
+
+  const focusedRow = () =>
+    page.evaluate(() => {
+      const row = document.activeElement?.closest('li');
+      return {
+        pos: row?.getAttribute('aria-posinset'),
+        title: document.activeElement?.textContent,
+      };
+    });
+  await notes.first().focus();
+  const titles = new Set<string>();
+  for (let pos = 1; pos <= 130; pos++) {
+    if (pos > 1) await page.keyboard.press('Tab');
+    const row = await focusedRow();
+    expect(row.pos).toBe(String(pos));
+    titles.add(row.title ?? '');
+  }
+  expect(titles.size).toBe(130);
+  await expect(page.locator(':focus')).toBeInViewport();
+  for (let pos = 129; pos >= 110; pos--) {
+    await page.keyboard.press('Shift+Tab');
+    expect((await focusedRow()).pos).toBe(String(pos));
+  }
+  await expect(page.locator(':focus')).toBeInViewport();
+
+  const notesTab = main.getByRole('tab', { name: /^Notes/ });
+  await main.getByRole('tab', { name: /^Transcripts/ }).click();
+  await expect(status).toHaveText('No transcript lines match.');
+  await notesTab.click();
+  await expect(status).toHaveText('130 notes shown.');
+  await expect(notesTab).toContainText('130');
+  await expect(rows.first()).toHaveAttribute('aria-setsize', '130');
 });
 
 test('⌘K Enter does not open a stale search hit while a new query is pending', async ({ page }) => {
