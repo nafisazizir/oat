@@ -65,6 +65,47 @@ test('the templates gallery fits narrow phone viewports', async ({ page }) => {
   }
 });
 
+test('the template preview wraps long text within the viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/templates/new');
+
+  const url = `https://docs.example.com/document/d/${'a'.repeat(200)}/edit`;
+  const name = 'CustomerDiscoveryCallNorthAmericaProcurementModernizationProgram';
+  const heading = 'CustomerDiscoveryInterviewDecisionMakingAndProcurementProcess';
+  await page.getByRole('textbox', { name: 'Template name' }).fill(name);
+  await page
+    .getByRole('textbox', { name: 'Description' })
+    .fill(`Follow the interview guide: ${url}`);
+  await headings(page).first().fill(heading);
+  await row(page, 0)
+    .getByRole('textbox', { name: /instructions$/ })
+    .fill(`Capture the workflow in the customer's own words and compare it with ${url}`);
+  await page.getByRole('tab', { name: 'Preview' }).click();
+
+  const preview = page.getByTestId('template-preview');
+  await expect(preview.getByRole('heading', { name: heading })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const documentWidth = () => page.evaluate(() => document.documentElement.scrollWidth);
+  expect.soft(await documentWidth(), 'enhanced notes preview width').toBe(320);
+
+  await preview.getByText('What the AI reads', { exact: true }).click();
+  const prompt = preview.locator('pre');
+  await expect(prompt).toBeVisible();
+  expect(await prompt.textContent()).toContain(
+    `Template: ${name}\nAbout this template: Follow the interview guide: ${url}\nSections, in this order:\n1. ${heading}`,
+  );
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect.soft(await documentWidth(), `expanded preview width at ${width}px`).toBe(width);
+    expect
+      .soft(
+        await prompt.evaluate((pre) => pre.scrollWidth - pre.clientWidth),
+        `prompt overflow at ${width}px`,
+      )
+      .toBe(0);
+  }
+});
+
 test('create a custom template from a built-in, reorder sections and save', async ({ page }) => {
   await page.goto('/templates');
   await expect(page.getByRole('heading', { level: 1, name: 'Templates' })).toBeVisible();

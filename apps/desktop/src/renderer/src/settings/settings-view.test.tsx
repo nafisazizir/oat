@@ -107,7 +107,7 @@ function show(overrides: SettingsProps = {}) {
 }
 
 describe('grouped desktop settings', () => {
-  it('keeps native settings mounted across section navigation, including empty storage', async () => {
+  it('defers device settings until first visit, then keeps them mounted across section navigation', async () => {
     show();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Appearance');
     expect(screen.getByRole('navigation', { name: 'Settings sections' }).textContent).toContain(
@@ -116,21 +116,48 @@ describe('grouped desktop settings', () => {
     expect(screen.getByRole('navigation', { name: 'Settings sections' }).textContent).toContain(
       'Workspace',
     );
-    await screen.findByTestId('autostop-enabled');
+    expect(screen.queryByTestId('storage-settings')).toBeNull();
+    expect(screen.queryByTestId('recording-settings')).toBeNull();
+    expect(screen.queryByTestId('setup-settings')).toBeNull();
+    expect(model.invoke.mock.calls.filter(([c]) => c === 'storage:list')).toHaveLength(0);
+    expect(model.invoke.mock.calls.filter(([c]) => c === 'autostop:get-settings')).toHaveLength(0);
+
     await userEvent.click(screen.getByTestId('settings-section-recording'));
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Recording');
-    await userEvent.click(screen.getByTestId('autostop-enabled'));
+    await userEvent.click(await screen.findByTestId('autostop-enabled'));
     await waitFor(() =>
       expect(model.invoke).toHaveBeenCalledWith('autostop:set-settings', { enabled: false }),
     );
+    expect(model.invoke.mock.calls.filter(([c]) => c === 'storage:list')).toHaveLength(0);
+
     await userEvent.click(screen.getByTestId('settings-section-storage'));
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Storage');
-    expect(screen.getByText('No recordings on this Mac')).toBeTruthy();
+    expect(await screen.findByText('No recordings on this Mac')).toBeTruthy();
     expect(document.querySelector('[data-slot="card"]')).toBeNull();
+
     await userEvent.click(screen.getByTestId('settings-section-recording'));
     expect(
       (screen.getByTestId('autostop-enabled') as HTMLInputElement).getAttribute('aria-checked'),
     ).toBe('false');
+    await userEvent.click(screen.getByTestId('settings-section-storage'));
+    expect(screen.getByText('No recordings on this Mac')).toBeTruthy();
+    expect(model.invoke.mock.calls.filter(([c]) => c === 'storage:list')).toHaveLength(1);
+    expect(model.invoke.mock.calls.filter(([c]) => c === 'autostop:get-settings')).toHaveLength(1);
+  });
+
+  it('mounts only the initial device section when opened directly on Storage', async () => {
+    show({ initialSection: 'storage' });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Storage');
+    expect(await screen.findByText('No recordings on this Mac')).toBeTruthy();
+    expect(screen.queryByTestId('recording-settings')).toBeNull();
+    expect(screen.queryByTestId('setup-settings')).toBeNull();
+    expect(model.invoke.mock.calls.filter(([c]) => c === 'storage:list')).toHaveLength(1);
+    expect(model.invoke.mock.calls.filter(([c]) => c === 'autostop:get-settings')).toHaveLength(0);
+
+    await userEvent.click(screen.getByTestId('settings-section-preferences'));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Appearance');
+    await userEvent.click(screen.getByTestId('settings-section-storage'));
+    expect(screen.getByText('No recordings on this Mac')).toBeTruthy();
     expect(model.invoke.mock.calls.filter(([c]) => c === 'storage:list')).toHaveLength(1);
   });
 
@@ -148,9 +175,8 @@ describe('grouped desktop settings', () => {
     expect(close).toHaveBeenCalledTimes(2);
   });
 
-  it('offers General and Members for every workspace (D-36: one kind)', async () => {
+  it('offers General and Members for every workspace (D-36: one kind)', () => {
     show();
-    await screen.findByTestId('autostop-enabled');
     expect(screen.getByRole('button', { name: 'General' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Members' })).toBeTruthy();
   });
