@@ -70,7 +70,7 @@ vi.mock('../recording/transcript-panel.tsx', () => ({
   ),
 }));
 vi.mock('./meetings-state.ts', async (original) => ({
-  ...(await original<typeof import('./meetings-state.ts')>()),
+  ...(await original<object>()),
   useMeetingNote: () => ({
     note: model.note,
     loaded: model.loaded,
