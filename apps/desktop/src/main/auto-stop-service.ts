@@ -29,7 +29,7 @@ import {
 } from '@oat/detection';
 
 import type { NotifyRequest, ShownNotification } from './detection-service.ts';
-import type { Logger } from './ipc.ts';
+import { BridgeError, type Logger } from './ipc.ts';
 
 export interface AutoStopServiceOptions {
   /** `<userData>/auto-stop.json`. */
@@ -85,14 +85,16 @@ export class AutoStopService {
   }
 
   setSettings(patch: Partial<AutoStopSettingsSnapshot>): AutoStopSettingsSnapshot {
-    this.#settings = { ...this.#settings, ...patch };
+    const next = { ...this.#settings, ...patch };
     try {
-      writeFileSync(this.#o.settingsFile, `${JSON.stringify(this.#settings)}\n`);
+      writeFileSync(this.#o.settingsFile, `${JSON.stringify(next)}\n`);
     } catch (error) {
       this.#o.log?.warn(`auto-stop: couldn't save the settings: ${String(error)}`);
+      throw new BridgeError('unavailable', 'Couldn’t save the setting.');
     }
-    this.#stopper.dispatch({ type: 'settings', settings: this.#settings });
-    return this.#settings;
+    this.#settings = next;
+    this.#stopper.dispatch({ type: 'settings', settings: next });
+    return next;
   }
 
   /** Every recording snapshot: start/stop, pause, levels. */

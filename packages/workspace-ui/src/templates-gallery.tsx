@@ -1,6 +1,6 @@
 'use client';
 
-import type { TemplateDto, TemplateList } from '@oat/services/dto/templates';
+import type { TemplateGalleryList, TemplateSummary } from '@oat/services/dto/templates';
 import { Badge } from '@oat/ui/components/badge';
 import { Button } from '@oat/ui/components/button';
 import { IconLayout, IconPlus } from '@tabler/icons-react';
@@ -11,9 +11,9 @@ import { useShellData } from './shell-data';
 import { TemplateIcon } from './template-icon';
 import { TemplateLoading, useTemplateResource } from './template-resource';
 
-type Props = { initialData?: TemplateList; workspace?: { id: string; name: string } };
+type Props = { initialData?: TemplateGalleryList; workspace?: { id: string; name: string } };
 
-function TemplateCard({ template }: { template: TemplateDto }) {
+function TemplateCard({ template }: { template: TemplateSummary }) {
   const { Link } = useWorkspaceHost();
   return (
     <li className="min-w-0">
@@ -49,7 +49,7 @@ export function TemplatesGallery(props: Props) {
 function Gallery({ initialData, workspace }: Props & { workspace: { id: string; name: string } }) {
   const { client, Link } = useWorkspaceHost();
   const load = useCallback(() => client.templates.list(workspace.id), [client, workspace.id]);
-  const { data, error, retry } = useTemplateResource(initialData, load);
+  const { data, error, retry } = useTemplateResource<TemplateGalleryList>(initialData, load);
   if (!data) return <TemplateLoading error={error} retry={retry} />;
   const { builtins, custom, canCreate } = data;
   const create = (

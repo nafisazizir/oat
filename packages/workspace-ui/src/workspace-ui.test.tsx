@@ -634,7 +634,7 @@ describe('shared workspace shell', () => {
   it('restores trash with client.documents.restore', async () => {
     const { user, restore, host } = setup();
     await user.click(screen.getByRole('button', { name: 'Open trash' }));
-    await user.click(await screen.findByRole('button', { name: 'Restore' }));
+    await user.click(await screen.findByRole('button', { name: 'Restore Deleted page' }));
     expect(restore).toHaveBeenCalledWith('t');
     await waitFor(() => expect(host.refresh).toHaveBeenCalled());
     expect(screen.queryByTestId('trash-item')).toBeNull();
@@ -667,7 +667,7 @@ describe('shared workspace shell', () => {
     expect(threads).toHaveBeenCalledTimes(2);
 
     await user.click(screen.getByRole('button', { name: 'Open trash' }));
-    await user.click(await screen.findByRole('button', { name: 'Restore' }));
+    await user.click(await screen.findByRole('button', { name: 'Restore Private page' }));
     await user.keyboard('{Escape}');
     await screen.findByRole('link', { name: 'About this note' });
     expect(threads).toHaveBeenCalledTimes(3);
@@ -684,7 +684,7 @@ describe('shared workspace shell', () => {
     await user.click(screen.getByRole('button', { name: 'Open trash' }));
     expect(await screen.findByText('Deleted page')).toBeTruthy();
     expect(loadTrash).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole('button', { name: 'Restore' }));
+    await user.click(screen.getByRole('button', { name: 'Restore Deleted page' }));
     expect(restore).toHaveBeenCalledWith('t');
     await waitFor(() => expect(screen.queryByTestId('trash-item')).toBeNull());
   });
@@ -730,7 +730,7 @@ describe('shared workspace shell', () => {
     expect(loadTrash.mock.calls.map(([cursor]) => cursor)).toEqual([null, 'cursor-2', 'cursor-2']);
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
 
-    await user.click(screen.getAllByRole('button', { name: 'Restore' })[0]!);
+    await user.click(screen.getByRole('button', { name: 'Restore Deleted page' }));
     expect(restore).toHaveBeenCalledWith('t');
     await waitFor(() => expect(host.refresh).toHaveBeenCalledOnce());
     refresh({ ...value });
