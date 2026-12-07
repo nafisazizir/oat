@@ -9,6 +9,9 @@
 - [x] Ninth scout finding 5: page My tasks past the 500-item cap.
   [task](tasks/8.4-action-items.md#my-tasks-paging)
 
+- [x] Ninth scout finding 2: preserve rows and cells when pasting spreadsheet data.
+  [task](tasks/spreadsheet-paste.md)
+
 - [ ] Ninth scout finding 11: load Profile once on cold Settings entry.
   [task](tasks/settings-profile-single-read.md)
 
