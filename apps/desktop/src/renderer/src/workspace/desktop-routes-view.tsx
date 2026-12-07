@@ -87,6 +87,7 @@ export function DesktopRoutesView({
     if (node?.kind === 'folder') {
       return (
         <FolderRoute
+          key={`${route.id}:${shell.workspace.id}`}
           node={node}
           workspaceId={shell.workspace.id}
           recordingControls={recordingControls}

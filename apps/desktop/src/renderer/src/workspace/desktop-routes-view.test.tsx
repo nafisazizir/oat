@@ -230,7 +230,7 @@ it('renders empty and non-empty folders from shell data across repeated opens wi
       access: { edit: true, delete: true },
     },
   ];
-  const { rerender } = render(
+  const { container, rerender } = render(
     <DesktopRoutesView
       route={{ view: 'document', id: 'folder-empty' }}
       notes={[]}
@@ -255,6 +255,8 @@ it('renders empty and non-empty folders from shell data across repeated opens wi
     />,
   );
   expect(screen.getByRole('heading', { name: 'Clinic resources' })).toBeTruthy();
+  const firstScrollContainer = container.querySelector('[data-selectable]');
+  expect(firstScrollContainer).toBeTruthy();
 
   rerender(
     <DesktopRoutesView
@@ -265,6 +267,7 @@ it('renders empty and non-empty folders from shell data across repeated opens wi
   );
   expect(screen.getByRole('heading', { name: 'Team notes' })).toBeTruthy();
   expect(screen.getByText('Sprint plan')).toBeTruthy();
+  expect(container.querySelector('[data-selectable]')).not.toBe(firstScrollContainer);
   expect(model.folderTree).not.toHaveBeenCalled();
   expect(model.get).not.toHaveBeenCalled();
 });
