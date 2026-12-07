@@ -120,14 +120,12 @@ it('explains a failed history load instead of showing first-run Enhance, and can
   const view = render(controls());
   expect(screen.queryByTestId('enhance-button')).toBeNull();
   const retry = screen.getByRole('button', { name: 'Couldn’t load history. Retry' });
-  expect(retry.getAttribute('data-more-actions-align')).toBe('start');
 
   options.missingHistory = false;
   await act(async () => fireEvent.click(retry));
   view.rerender(controls());
   expect(screen.getByTestId('enhance-button').textContent).toContain('Enhanced');
   expect(screen.getByRole('button', { name: 'History' })).toBeTruthy();
-  expect(view.container.querySelector('[data-more-actions-align]')).toBeNull();
 });
 
 it('settles, captures the writer before POST and applies the completed body before offering Undo', async () => {

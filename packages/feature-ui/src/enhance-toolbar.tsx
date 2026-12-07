@@ -135,7 +135,6 @@ export function useEnhanceControls({
         size="sm"
         variant="ghost"
         aria-label="Couldn’t load history. Retry"
-        data-more-actions-align="start"
         onClick={versions.retry}
       >
         <IconHistory data-icon="inline-start" />
