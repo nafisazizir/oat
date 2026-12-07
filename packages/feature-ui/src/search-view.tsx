@@ -14,7 +14,7 @@ import {
   IconWaveSine,
   type Icon,
 } from '@tabler/icons-react';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 
 import { formatDay } from './format';
 import { featureListClass, featureRowClass } from './list-styles';
@@ -39,7 +39,7 @@ const PAGE = 20;
 const rowClass = `${featureRowClass} flex gap-3 px-3 py-4 outline-none focus-visible:bg-gray-alpha-100 focus-visible:ring-3 focus-visible:ring-gray-600/50 focus-visible:ring-inset`;
 const listClass = featureListClass;
 
-function NoteRow({ hit }: { hit: NoteHit }) {
+const NoteRow = memo(function NoteRow({ hit }: { hit: NoteHit }) {
   const RowIcon = hit.kind === 'meeting' ? IconNotes : IconFileText;
   return (
     <li>
@@ -67,9 +67,9 @@ function NoteRow({ hit }: { hit: NoteHit }) {
       </TargetLink>
     </li>
   );
-}
+});
 
-function TranscriptRow({ hit }: { hit: TranscriptHit }) {
+const TranscriptRow = memo(function TranscriptRow({ hit }: { hit: TranscriptHit }) {
   const speaker = hit.speakerLabel ?? (hit.source === 'mic' ? 'Me' : 'Them');
   return (
     <li>
@@ -99,7 +99,7 @@ function TranscriptRow({ hit }: { hit: TranscriptHit }) {
       </TargetLink>
     </li>
   );
-}
+});
 
 /** Same box as a result row with a one-line snippet, so results land without a jump. */
 function ResultsSkeleton() {
@@ -349,7 +349,7 @@ export function SearchView({
           {(['notes', 'transcripts'] as const).map((which) => {
             const section = which === 'notes' ? notes : transcripts;
             return (
-              <TabsContent key={which} value={which} className="flex flex-col gap-4">
+              <TabsContent key={which} value={which} keepMounted className="flex flex-col gap-4">
                 {!data ? (
                   <ResultsSkeleton />
                 ) : section.items.length === 0 ? (

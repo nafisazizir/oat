@@ -177,6 +177,7 @@ Exit: create/edit pages and meeting notes on desktop and web; content syncs; Mar
   - Follow-up: [explain overlong search queries](tasks/3.6-search.md#follow-up-query-length-validation).
   - Follow-up: [keep Load more from skipping hits after a trash](tasks/3.6-search.md#follow-up-stable-load-more-pages).
   - Follow-up: [Load more reaches matches past the first 1,000](tasks/3.6-search.md#follow-up-load-more-past-1000-notes).
+  - Follow-up: [responsive search with a thousand loaded results](tasks/3.6-search.md#follow-up-responsive-search-with-a-thousand-loaded-results).
 - [x] 3.7 Audio playback in meeting view: player (mic/system/mixed), click segment → seek, highlight segment while playing; "audio on another device" state · deps: 2.8, 3.4
 - [x] 3.8 Storage settings: retention policy (forever / N days / max GB), per-meeting delete, disk usage, show in Finder · deps: 2.8
 
