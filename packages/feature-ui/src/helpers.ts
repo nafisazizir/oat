@@ -15,15 +15,17 @@ export type {
 
 export const MAX_SEARCH_QUERY_LENGTH = 200;
 export const SEARCH_QUERY_TOO_LONG_MESSAGE = `Search queries can be up to ${MAX_SEARCH_QUERY_LENGTH} characters.`;
-export const MAX_SEARCH_OFFSET = 1000;
+
+export function searchResultCount(count: number, type: 'notes' | 'transcripts', more = false) {
+  const noun = type === 'notes' ? 'note' : 'transcript line';
+  return `${count}${more ? ' more' : ''} ${noun}${count === 1 ? '' : 's'}`;
+}
 
 /**
- * Where a page ended (opaque to clients): how many rows were served so far (capped at
- * {@link MAX_SEARCH_OFFSET}), the first page's time, and the last row's sort key. `startMs` is set for
- * transcript pages only.
+ * Where a page ended (opaque to clients): the first page's time and the last row's sort key. `startMs` is
+ * set for transcript pages only.
  */
 export type SearchCursor = {
-  served: number;
   asOf: number;
   rank: number;
   updatedAt: string;
@@ -43,10 +45,8 @@ const fromBase64url = (s: string) =>
   );
 
 export function encodeSearchCursor(cursor: SearchCursor): string {
-  const { served, asOf, rank, updatedAt, id, startMs } = cursor;
-  return base64url(
-    JSON.stringify({ n: served, t: asOf, r: rank, u: updatedAt, i: id, s: startMs }),
-  );
+  const { asOf, rank, updatedAt, id, startMs } = cursor;
+  return base64url(JSON.stringify({ t: asOf, r: rank, u: updatedAt, i: id, s: startMs }));
 }
 
 /** `updated_at` with microseconds, as `@oat/db` keys it. */
@@ -54,7 +54,7 @@ const UPDATED_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 
 const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 
-/** The cursor's contents, or `null` when it is malformed or past the offset cap. */
+/** The cursor's contents, or `null` when it is malformed. */
 export function decodeSearchCursor(cursor: string): SearchCursor | null {
   let raw: unknown;
   try {
@@ -63,10 +63,8 @@ export function decodeSearchCursor(cursor: string): SearchCursor | null {
     return null;
   }
   if (typeof raw !== 'object' || raw === null) return null;
-  const { n, t, r, u, i, s } = raw as Record<string, unknown>;
+  const { t, r, u, i, s } = raw as Record<string, unknown>;
   if (
-    !isCount(n) ||
-    n > MAX_SEARCH_OFFSET ||
     !isCount(t) ||
     typeof r !== 'number' ||
     !Number.isFinite(r) ||
@@ -78,7 +76,6 @@ export function decodeSearchCursor(cursor: string): SearchCursor | null {
     return null;
   }
   return {
-    served: n,
     asOf: t,
     rank: r,
     updatedAt: u,

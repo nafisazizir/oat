@@ -4,7 +4,7 @@
  * directly. Deny cases: anonymous, another member's private notes, non-members, other workspaces.
  */
 import { findFirstWorkspaceId } from '@oat/auth';
-import { meeting, newId, transcriptSegment } from '@oat/db';
+import { document, meeting, newId, transcriptSegment } from '@oat/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { DocumentDetail } from '@/lib/api-types';
@@ -183,6 +183,36 @@ describe('GET /api/search', () => {
     const all = [first, second, third].flatMap((r) => r.body.notes!.items.map((n) => n.id));
     expect(new Set(all).size).toBe(5); // roadmap, standup, Bob's three
     expect(third.body.notes!.nextCursor).toBeNull();
+  });
+
+  it('Load more reaches every match past the first 1,000', async () => {
+    const total = 1070;
+    await h.db.insert(document).values(
+      Array.from({ length: total }, (_, i) => ({
+        id: newId(),
+        workspaceId: aliceOwnWs,
+        ownerId: alice.id,
+        kind: 'page' as const,
+        title: `Kestrel note ${i}`,
+        contentMd: '',
+        visibility: 'private' as const,
+      })),
+    );
+    const seen = new Set<string>();
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const page = await search(
+        alice,
+        `q=kestrel&type=notes&limit=50${cursor ? `&cursor=${cursor}` : ''}`,
+      );
+      expect(page.status).toBe(200);
+      for (const note of page.body.notes!.items) seen.add(note.id);
+      cursor = page.body.notes!.nextCursor;
+      pages++;
+    } while (cursor && pages < 30);
+    expect(seen.size).toBe(total);
+    expect(cursor).toBeNull();
   });
 
   it('Load more after an earlier result is trashed still returns the next match', async () => {
