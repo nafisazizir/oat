@@ -36,7 +36,7 @@ import {
 import { Skeleton } from '@oat/ui/components/skeleton';
 import { Spinner } from '@oat/ui/components/spinner';
 import { IconFolderOpen, IconMicrophone, IconTrash, IconUsers } from '@tabler/icons-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { BridgeCallError, bridge, call } from '../bridge.ts';
 import {
@@ -144,7 +144,8 @@ const KIND_LABELS: Record<PolicyKind, string> = {
   size: 'Limit total size to…',
 };
 
-type RetentionEstimate = { key: string; inventoryVersion: number; preview: RetentionPreview };
+type RetentionRequest = { policyKey: string; inventoryVersion: number; attempt: number };
+type RetentionEstimate = { request: RetentionRequest; preview: RetentionPreview | null };
 
 function RetentionCard({
   summary,
@@ -160,6 +161,7 @@ function RetentionCard({
   const saved = summary.policy;
   const [kind, setKind] = useState<PolicyKind>(saved.kind);
   const [amount, setAmount] = useState(policyAmount(saved) || '30');
+  const [attempt, setAttempt] = useState(0);
   const [previewOf, setPreviewOf] = useState<RetentionEstimate | null>(null);
   const [confirmingEstimate, setConfirming] = useState<RetentionEstimate | null>(null);
   const [saving, setSaving] = useState(false);
@@ -167,30 +169,33 @@ function RetentionCard({
   const policy = policyFromForm(kind, amount);
   const policyKey = JSON.stringify(policy);
   const dirty = !samePolicy(policy, saved);
-  const estimate =
-    previewOf?.key === policyKey && previewOf.inventoryVersion === inventoryVersion
-      ? previewOf
-      : null;
+  const request = useMemo(
+    () => ({ policyKey, inventoryVersion, attempt }),
+    [policyKey, inventoryVersion, attempt],
+  );
+  const estimate = previewOf?.request === request ? previewOf : null;
   const preview = estimate?.preview ?? null;
+  const previewFailed = estimate !== null && preview === null;
   const confirming = confirmingEstimate === estimate ? preview : null;
   // Saving can delete audio right away: require the dry run for this policy and inventory.
   const ready = policy !== null && (policy.kind === 'forever' || preview !== null);
 
   // Dry run whenever the form holds a valid policy (debounced while typing).
   useEffect(() => {
-    const parsed = JSON.parse(policyKey) as RetentionPolicy | null;
+    const parsed = JSON.parse(request.policyKey) as RetentionPolicy | null;
     if (!parsed || parsed.kind === 'forever') return;
     let live = true;
     const timer = setTimeout(() => {
-      void call('storage:preview-policy', { policy: parsed })
-        .then((p) => live && setPreviewOf({ key: policyKey, inventoryVersion, preview: p }))
-        .catch(() => {});
+      void call('storage:preview-policy', { policy: parsed }).then(
+        (preview) => live && setPreviewOf({ request, preview }),
+        () => live && setPreviewOf({ request, preview: null }),
+      );
     }, 250);
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [policyKey, inventoryVersion]);
+  }, [request]);
 
   function changeKind(next: PolicyKind) {
     setKind(next);
@@ -202,7 +207,7 @@ function RetentionCard({
   /** Save button / Enter: asks first when the policy would delete audio now. */
   function requestSave() {
     if (!dirty || !ready || !policy || saving) return;
-    if (estimate && estimate.preview.meetings > 0) setConfirming(estimate);
+    if (estimate && preview && preview.meetings > 0) setConfirming(estimate);
     else void save();
   }
 
@@ -292,13 +297,26 @@ function RetentionCard({
             Save
           </Button>
         </form>
-        <p className="text-copy-14 text-gray-900" role="status" data-testid="retention-preview">
-          {policy
-            ? describePreview(policy, preview)
-            : kind === 'age'
-              ? 'Enter a whole number of days (1–3650).'
-              : 'Enter a size between 0.1 and 10000 GB.'}
-        </p>
+        <div className="flex flex-wrap items-center gap-x-2" data-testid="retention-preview">
+          <p className="text-copy-14 text-gray-900" role="status">
+            {previewFailed
+              ? 'Couldn’t estimate audio deletions.'
+              : policy
+                ? describePreview(policy, preview)
+                : kind === 'age'
+                  ? 'Enter a whole number of days (1–3650).'
+                  : 'Enter a size between 0.1 and 10000 GB.'}
+          </p>
+          {previewFailed && (
+            <button
+              type="button"
+              className="text-copy-14 text-gray-1000 underline"
+              onClick={() => setAttempt((value) => value + 1)}
+            >
+              Retry
+            </button>
+          )}
+        </div>
         {summary.lastSweep && saved.kind !== 'forever' && (
           <p className="text-label-12 text-gray-900" data-testid="last-sweep">
             Last cleanup {formatWhen(summary.lastSweep.at)}:{' '}
