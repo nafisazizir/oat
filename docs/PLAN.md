@@ -1,5 +1,8 @@
 # Oat — Plan & Task Board
 
+- [ ] Ninth scout finding 11: load Profile once on cold Settings entry.
+  [task](tasks/settings-profile-single-read.md)
+
 - [ ] Eighth scout finding 8: show when post-meeting status is unavailable.
   [task](tasks/pipeline-status-unavailable.md)
 
