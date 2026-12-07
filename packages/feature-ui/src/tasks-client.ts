@@ -55,11 +55,17 @@ export type TasksState =
   | { status: 'done'; data: TaskListResponse }
   | { status: 'error'; message: string; data?: TaskListResponse };
 
+type TaskContinuation = {
+  firstPage: TaskListResponse;
+  data: TaskListResponse;
+  status: 'loading' | 'done' | 'error';
+};
+
 /**
  * Loads `/api/tasks` for `query`; refetches when it changes or `attempt` is bumped. Only a previous result
  * for the same query can stay visible during a refresh.
  */
-export function useTasks(query: TaskQuery, attempt: number): TasksState {
+export function useTasks(query: TaskQuery, attempt: number) {
   const { client } = useFeatureUi();
   const { view, status, due, today, workspaceId } = query;
   const queryKey = JSON.stringify([view, status, due, today, workspaceId]);
@@ -68,6 +74,8 @@ export function useTasks(query: TaskQuery, attempt: number): TasksState {
     { key: string; data: TaskListResponse } | { key: string; error: string } | undefined
   >();
   const [last, setLast] = useState<{ queryKey: string; data: TaskListResponse } | undefined>();
+  const [continuation, setContinuation] = useState<TaskContinuation>();
+  const continuationRequest = useRef<AbortController | null>(null);
   const staleData = last?.queryKey === queryKey ? last.data : undefined;
 
   useEffect(() => {
@@ -88,13 +96,57 @@ export function useTasks(query: TaskQuery, attempt: number): TasksState {
           });
         },
       );
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      continuationRequest.current?.abort();
+      continuationRequest.current = null;
+    };
   }, [key, queryKey, client, view, status, due, today, workspaceId]);
 
+  let state: TasksState = { status: 'loading', data: staleData };
   if (result?.key === key) {
-    return 'data' in result
-      ? { status: 'done', data: result.data }
-      : { status: 'error', message: result.error, data: staleData };
+    state =
+      'data' in result
+        ? { status: 'done', data: result.data }
+        : { status: 'error', message: result.error, data: staleData };
   }
-  return { status: 'loading', data: staleData };
+  const more = continuation?.firstPage === state.data ? continuation : undefined;
+  const data = more?.data ?? state.data;
+
+  async function loadMore() {
+    const firstPage = state.data;
+    if (state.status !== 'done' || !firstPage || !data?.nextCursor || continuationRequest.current)
+      return;
+    const controller = new AbortController();
+    continuationRequest.current = controller;
+    setContinuation({ firstPage, data, status: 'loading' });
+    try {
+      const page = await client.tasks.list(
+        { view, status, due, today, workspaceId, cursor: data.nextCursor },
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      const seen = new Set(data.items.map((item) => item.id));
+      setContinuation({
+        firstPage,
+        data: {
+          ...page,
+          items: [...data.items, ...page.items.filter((item) => !seen.has(item.id))],
+        },
+        status: 'done',
+      });
+    } catch {
+      if (!controller.signal.aborted) setContinuation({ firstPage, data, status: 'error' });
+    } finally {
+      if (continuationRequest.current === controller) continuationRequest.current = null;
+    }
+  }
+
+  return {
+    ...state,
+    items: data?.items,
+    nextCursor: data?.nextCursor,
+    more: more?.status,
+    loadMore,
+  };
 }
