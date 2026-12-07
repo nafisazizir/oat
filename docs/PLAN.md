@@ -6,14 +6,20 @@
 - [ ] Thirteenth scout finding 8: name each Trash Restore button by its note and preserve keyboard focus.
   [task](tasks/trash-restore-names.md)
 
+- [ ] Fifteenth scout finding 1: keep Desktop meeting edits when a local save fails during navigation.
+  [task](tasks/desktop-meeting-save-recovery.md)
+
 - [ ] Fourteenth scout finding 5: stop the Calendar event menu offering obsolete events.
   [task](tasks/calendar-stale-events.md)
 
-- [ ] Fifteenth scout finding 3: batch refreshes of already-loaded web folder pages.
-  [task](tasks/folder-rename-replay.md)
+- [ ] Fourteenth scout finding 4: list Desktop conflicted copies without reading note bodies.
+  [task](tasks/desktop-conflict-summaries.md)
 
 - [ ] Fourteenth scout finding 3: refresh the Notion copy age after saving a note.
   [task](tasks/notion-copy-age-refresh.md)
+
+- [ ] Fourteenth scout finding 8: keep the folder's New page action visible on phones.
+  [task](tasks/folder-header-wrap.md)
 
 - [ ] Thirteenth scout finding 6: stop sending unused section instructions to the web Templates gallery.
   [task](tasks/template-gallery-summary.md)
@@ -212,6 +218,7 @@ Exit: create/edit pages and meeting notes on desktop and web; content syncs; Mar
   - Follow-up: [failed-save draft recovery across tabs, conflict review, and web navigation](tasks/3.3-documents.md#follow-up-failed-save-drafts).
   - Follow-up: [coalesce local draft writes while typing](tasks/3.3-documents.md#follow-up-coalesced-draft-writes).
   - Follow-up: [page large web folders](tasks/folder-pagination.md).
+  - Follow-up: [batch refreshes of already-loaded web folder pages](tasks/folder-rename-replay.md) (scout batch 15, finding 3).
 - [x] 3.4 Meeting note view: editor + collapsible transcript panel + meeting header (time, attendees) · deps: 2.5, 3.3
 - [x] 3.5 (incl. from 2.6 review: lost-ack false-conflict fix via sent-content hash; subtree backfill when a client first sees a document it gained access to; from 1.5 re-review: statement/idle timeouts vs xmin stalls, deletes on access loss) Desktop sync per D-19: outbox push w/ version acks, cursor pull, 409 → conflicted copy / full resync, SSE invalidation channel + poll backstop, offline property tests · deps: 2.6, 3.3
 - [x] 3.6 Full-text search: Postgres FTS (web/API) + desktop-local SQLite FTS5 (trigram) over notes and segments · deps: 3.3
@@ -224,6 +231,7 @@ Exit: create/edit pages and meeting notes on desktop and web; content syncs; Mar
 - [x] 3.7 Audio playback in meeting view: player (mic/system/mixed), click segment → seek, highlight segment while playing; "audio on another device" state · deps: 2.8, 3.4
 - [x] 3.8 Storage settings: retention policy (forever / N days / max GB), per-meeting delete, disk usage, show in Finder · deps: 2.8
   - Follow-up: [Confirm audio cap deletions against a fresh estimate](tasks/3.8-storage-settings.md#follow-up-confirm-audio-cap-deletions-against-a-fresh-estimate).
+  - Follow-up: [Retry failed retention estimates](tasks/3.8-storage-settings.md#follow-up-retry-failed-retention-estimates).
 
 - [x] 3.9 Desktop workspace switcher — record meetings into team workspaces (found by 9.4) · deps: 9.2, 5.1, 2.6
 
