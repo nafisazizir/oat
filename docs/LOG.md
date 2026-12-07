@@ -567,3 +567,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Search past 1,000 notes](tasks/3.6-search.md#follow-up-load-more-past-1000-notes) · Load more
   no longer stops at 1,020 notes with that shown as the full count; the 1,000-row cap left over from
   offset paging is gone.
+- 2026-12-07 · [Responsive large search](tasks/3.6-search.md#follow-up-responsive-search-with-a-thousand-loaded-results) ·
+  with about 1,000 loaded results, typing drops from 296 to 80 ms per keystroke and Load more from about
+  450 to 160 ms (4x CPU throttle); rows are memoized and both tab panels stay mounted.
