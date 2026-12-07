@@ -36,6 +36,9 @@
 - [ ] Twelfth scout finding 10: remove the unused desktop meeting list.
   [task](tasks/remove-meeting-list.md)
 
+- [ ] Fourteenth scout finding 2: roll back Desktop Auto-stop when its settings write fails.
+  [task](tasks/desktop-auto-stop-save.md)
+
 - [x] Ninth scout finding 5: page My tasks past the 500-item cap.
   [task](tasks/8.4-action-items.md#my-tasks-paging)
 
