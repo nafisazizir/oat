@@ -593,3 +593,7 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Responsive large search](tasks/3.6-search.md#follow-up-responsive-search-with-a-thousand-loaded-results) ·
   with about 1,000 loaded results, typing drops from 296 to 80 ms per keystroke and Load more from about
   450 to 160 ms (4x CPU throttle); rows are memoized and both tab panels stay mounted.
+- 2026-12-07 · [Audio cap confirmation](tasks/3.8-storage-settings.md#follow-up-confirm-audio-cap-deletions-against-a-fresh-estimate)
+  · Storage changes invalidate the dry run and any open confirmation. The immediate sweep cannot
+  exceed the authorized estimate. Verified with renderer and storage regressions plus fixture-only
+  Chromium runs in light and dark.
