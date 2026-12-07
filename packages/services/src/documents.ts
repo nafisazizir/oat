@@ -143,33 +143,6 @@ export async function listDocuments(
   return rows.filter((row) => canReadDocument(actor.ctx, row)).map((row) => toSummary(actor, row));
 }
 
-/** Most recently edited live documents of one kind (Home). */
-export async function listRecentDocuments(
-  db: Db,
-  actor: Actor,
-  workspaceId: string,
-  options: { kind?: DocumentKind; limit: number },
-): Promise<DocumentSummary[]> {
-  requireMember(actor, workspaceId);
-  const rows = await db
-    .select(summaryColumns)
-    .from(document)
-    .where(
-      and(
-        eq(document.workspaceId, workspaceId),
-        isNull(document.deletedAt),
-        options.kind ? eq(document.kind, options.kind) : undefined,
-        or(ne(document.visibility, 'private'), eq(document.ownerId, actor.userId)),
-      ),
-    )
-    .orderBy(desc(document.updatedAt), asc(document.id))
-    .limit(options.limit * 2);
-  return rows
-    .filter((row) => canReadDocument(actor.ctx, row))
-    .slice(0, options.limit)
-    .map((row) => toSummary(actor, row));
-}
-
 export async function createDocument(
   db: Db,
   actor: Actor,
