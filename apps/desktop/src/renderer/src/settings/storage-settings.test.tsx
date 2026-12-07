@@ -73,7 +73,7 @@ async function setup(first: RetentionPreview) {
   );
   const combo = await screen.findByRole('combobox', { name: 'Retention policy' });
   await userEvent.click(combo);
-  await userEvent.click(screen.getByRole('option', { name: 'Limit total size to…' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Limit total size to…' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Gigabytes' }), { target: { value: '1' } });
   const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
   await waitFor(() => expect(save.disabled).toBe(false));
