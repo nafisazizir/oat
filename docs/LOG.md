@@ -636,3 +636,5 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Recover Desktop meeting edits after failed local saves](tasks/desktop-meeting-save-recovery.md)
   · Home still opens during a locked write. Reopening the meeting restores the draft and retries
   the SQLite write without retyping.
+- 2026-12-07 · [Update the open web Search page from the palette](tasks/search-same-route.md)
+  · Same-route URL changes now update the input, selected tab, and results without a reload.
