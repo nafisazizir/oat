@@ -1,6 +1,7 @@
 'use server';
 
 import type { Role } from '@oat/core';
+import type { UpdateWorkspaceInput } from '@oat/services/dto/workspaces';
 import { refresh, revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -11,11 +12,9 @@ import { requireSession } from '../session';
 
 export type MemberActionResult = { ok: true } | { ok: false; error: string };
 
-export async function updateWorkspace(input: {
-  workspaceId: string;
-  name: string;
-  icon: string | null;
-}): Promise<MemberActionResult> {
+export async function updateWorkspace(
+  input: UpdateWorkspaceInput & { workspaceId: string },
+): Promise<MemberActionResult> {
   const { user } = await requireSession();
   const result = await operations.updateWorkspace(operationContext(user, await headers()), input);
   if (!result.ok) return { ok: false, error: result.error };

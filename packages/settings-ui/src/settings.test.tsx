@@ -685,7 +685,7 @@ it('updates workspace details and delegates the ZIP export', async () => {
       expect.objectContaining({
         method: 'PATCH',
         path: '/api/workspaces/team',
-        body: { name: 'Studio', icon: null },
+        body: { name: 'Studio' },
       }),
     ),
   );
