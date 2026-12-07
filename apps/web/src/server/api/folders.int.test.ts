@@ -9,6 +9,7 @@ import { document, folder } from '@oat/db';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listDocumentPage } from '@oat/services/document-pages';
+import type { HomePage } from '@oat/services/dto/api-types';
 import { loadActor } from '@oat/services/actor';
 
 import type {
@@ -229,6 +230,7 @@ describe('folders', () => {
 
   it('paginates the sidebar without showing private or trashed documents', async () => {
     denies('GET /api/sidebar');
+    denies('GET /api/documents/home');
     const ws = await h.teamWorkspace(owner, [[member, 'member']]);
     const [shared] = await h.db
       .insert(folder)
@@ -314,6 +316,25 @@ describe('folders', () => {
     const actor = await loadActor(h.db, member.id);
     const homeFirst = await listDocumentPage(h.db, actor, ws, 0);
     const homeLast = await listDocumentPage(h.db, actor, ws, 24);
+    const desktopHome = (as: TestUser, offset: string) =>
+      call<HomePage>(
+        h.api.homePage.GET,
+        'GET',
+        `/api/documents/home?workspaceId=${ws}&offset=${offset}`,
+        { as },
+      );
+    expect((await desktopHome(outsider, '0')).status).toBe(404);
+    expect((await desktopHome(member, '-1')).status).toBe(400);
+    const homeSummaries = ({ documents }: typeof homeFirst) =>
+      documents.map(({ id, title, kind, updatedAt }) => ({ id, title, kind, updatedAt }));
+    expect((await desktopHome(member, '0')).body).toEqual({
+      documents: homeSummaries(homeFirst),
+      nextOffset: 24,
+    });
+    expect((await desktopHome(member, '24')).body).toEqual({
+      documents: homeSummaries(homeLast),
+      nextOffset: null,
+    });
     expect(homeFirst.documents).toHaveLength(24);
     expect(homeFirst.hasMore).toBe(true);
     expect(homeLast.documents).toHaveLength(2);

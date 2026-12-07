@@ -47,14 +47,14 @@ describe('cached desktop workspace selection', () => {
         })),
       });
       vi.spyOn(api.workspaces, 'joinable').mockResolvedValue({ invites: [], workspaces: [] });
-      vi.spyOn(api.documents, 'list').mockResolvedValue([]);
+      vi.spyOn(api.sidebar, 'page').mockResolvedValue({ nodes: [], nextOffset: null });
       let release!: () => void;
       const pending = new Promise<void>((resolve, reject) => {
         release = fail ? () => reject(new OatApiError(503, 'unavailable', 'Unavailable')) : resolve;
       });
-      vi.spyOn(api.folders, 'tree').mockImplementation(async (workspaceId) => {
+      vi.spyOn(api.documents, 'homePage').mockImplementation(async ({ workspaceId }) => {
         if (workspaceId === 'next') await pending;
-        return [];
+        return { documents: [], nextOffset: null };
       });
       await observeApi(async () => ({ status: 200, json: async () => [] }))({
         method: 'GET',
@@ -104,14 +104,14 @@ describe('cached desktop workspace selection', () => {
       ],
     });
     vi.spyOn(api.workspaces, 'joinable').mockResolvedValue({ invites: [], workspaces: [] });
-    vi.spyOn(api.documents, 'list').mockResolvedValue([]);
+    vi.spyOn(api.sidebar, 'page').mockResolvedValue({ nodes: [], nextOffset: null });
     let release!: () => void;
     const pending = new Promise<void>((resolve) => {
       release = resolve;
     });
-    vi.spyOn(api.folders, 'tree').mockImplementation(async () => {
+    vi.spyOn(api.documents, 'homePage').mockImplementation(async () => {
       await pending;
-      return [];
+      return { documents: [], nextOffset: null };
     });
     await observeApi(async () => ({ status: 200, json: async () => [] }))({
       method: 'GET',
@@ -155,14 +155,14 @@ describe('cached desktop workspace selection', () => {
       })),
     });
     vi.spyOn(api.workspaces, 'joinable').mockResolvedValue({ invites: [], workspaces: [] });
-    vi.spyOn(api.folders, 'tree').mockResolvedValue([]);
-    vi.spyOn(api.documents, 'list').mockResolvedValue([]);
+    vi.spyOn(api.sidebar, 'page').mockResolvedValue({ nodes: [], nextOffset: null });
+    vi.spyOn(api.documents, 'homePage').mockResolvedValue({ documents: [], nextOffset: null });
     const snapshot = { workspaces: [workspace, next], activeId: 'w', targetId: 'w' };
     const { result, rerender, unmount } = renderHook(
       ({ activeId }) => useDesktopShellData(user, { ...snapshot, activeId }, null, 0),
       { initialProps: { activeId: 'w' } },
     );
-    await waitFor(() => expect(api.documents.list).toHaveBeenCalled());
+    await waitFor(() => expect(api.documents.homePage).toHaveBeenCalled());
     call.mockClear();
     await act(async () => {
       await observeApi(async () => {
@@ -180,7 +180,10 @@ describe('cached desktop workspace selection', () => {
     });
     await waitFor(() => expect(result.current.online).toBe(true));
     expect(result.current.data.workspace.id).toBe('next');
-    expect(api.documents.list).toHaveBeenCalledWith({ workspaceId: 'next' });
+    expect(api.documents.homePage).toHaveBeenCalledWith(
+      { workspaceId: 'next', offset: 0 },
+      { signal: expect.any(AbortSignal) },
+    );
     unmount();
   });
 });

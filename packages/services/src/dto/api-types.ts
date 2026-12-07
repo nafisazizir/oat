@@ -32,6 +32,10 @@ export type DocumentSummary = {
 };
 
 export type DocumentDetail = DocumentSummary & { contentJson: JSONContent };
+export const HOME_PAGE_SIZE = 24;
+export type HomeNoteSummary = Pick<DocumentSummary, 'id' | 'title' | 'kind' | 'updatedAt'>;
+export type HomePage = { documents: HomeNoteSummary[]; nextOffset: number | null };
+export type HomePageQuery = { workspaceId: string; offset: number };
 export type TrashPage = { documents: DocumentSummary[]; nextCursor: string | null };
 export type TrashPageQuery = { workspaceId: string; cursor?: string };
 
@@ -69,6 +73,7 @@ export type SidebarNode = {
 
 export type SidebarPage = { nodes: SidebarNode[]; nextOffset: number | null };
 export type FolderContentsPage = { nodes: SidebarNode[]; nextCursor: string | null };
+export type FolderContents = FolderContentsPage & { folder: FolderSummary };
 export const SIDEBAR_ID_BATCH_SIZE = 24;
 export type SidebarPageQuery = {
   workspaceId: string;

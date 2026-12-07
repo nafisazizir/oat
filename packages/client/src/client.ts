@@ -5,6 +5,8 @@ import type {
   DocumentListQuery,
   DocumentSummary,
   DocumentDetail,
+  HomePage,
+  HomePageQuery,
   TrashPage,
   TrashPageQuery,
   DocumentSharing,
@@ -13,7 +15,7 @@ import type {
   RenameFolderInput,
   MoveFolderInput,
   FolderSummary,
-  FolderContentsPage,
+  FolderContents,
   FolderDestination,
   DeleteFolderResult,
   SidebarPage,
@@ -191,6 +193,7 @@ export function createOatClient(transport: OatTransport) {
     },
     documents: {
       list: endpoint<DocumentSummary[]>()('GET', '/api/documents', queryInput<DocumentListQuery>),
+      homePage: endpoint<HomePage>()('GET', '/api/documents/home', queryInput<HomePageQuery>),
       trashPage: endpoint<TrashPage>()('GET', '/api/documents/trash', queryInput<TrashPageQuery>),
       trashByIds: endpoint<DocumentSummary[]>()(
         'GET',
@@ -285,10 +288,10 @@ export function createOatClient(transport: OatTransport) {
         '/api/folders/search',
         bodyInput<{ workspaceId: string; q: string; excludeIds: readonly string[] }>,
       ),
-      children: endpoint<FolderContentsPage>()(
+      children: endpoint<FolderContents>()(
         'GET',
         '/api/folders/[id]/children',
-        (id: string, cursor: string, options: RequestOptions = {}) => ({
+        (id: string, cursor?: string, options: RequestOptions = {}) => ({
           params: { id },
           query: { cursor },
           ...options,

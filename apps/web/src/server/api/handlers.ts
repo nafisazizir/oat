@@ -1,11 +1,17 @@
 import { DocumentKindSchema, DocumentVisibilitySchema, FolderVisibilitySchema } from '@oat/core';
 import { z } from 'zod';
-import { listSidebarNodesById, listSidebarPage } from '@oat/services/document-pages';
+import {
+  listDocumentPage,
+  listSidebarNodesById,
+  listSidebarPage,
+} from '@oat/services/document-pages';
 import { listFolderPage } from '@oat/services/folder-pages';
 import {
+  HOME_PAGE_SIZE,
   SIDEBAR_ID_BATCH_SIZE,
   TRASH_LOOKUP_BATCH_SIZE,
-  type FolderContentsPage,
+  type FolderContents,
+  type HomePage,
   type SidebarPage,
 } from '@oat/services/dto/api-types';
 import { listTrashPage } from '@oat/services/trash-pages';
@@ -71,6 +77,7 @@ import { type ApiDeps, apiRoute, readJson } from './route';
  */
 
 const Id = z.string().min(1).max(100);
+const PageOffset = z.coerce.number().int().min(0).max(2_147_483_000);
 const Title = z.string().max(1000);
 /** TipTap JSON; the shape is checked by `validateDoc` in the data layer. */
 const Content = z.looseObject({ type: z.literal('doc') });
@@ -158,7 +165,7 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
           .object({
             area: z.enum(['private', 'shared']),
             parentId: Id.optional(),
-            offset: z.coerce.number().int().min(0).max(2_147_483_000),
+            offset: PageOffset,
           })
           .safeParse(Object.fromEntries(url.searchParams));
         if (!parsed.success) throw badRequest('Invalid sidebar page.');
@@ -205,6 +212,28 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
           createDocument(db, actor, await readJson(request, CreateDocument)),
         { status: 201 },
       ),
+    },
+    homePage: {
+      GET: apiRoute(deps, async ({ db, actor, url }) => {
+        const parsed = PageOffset.safeParse(url.searchParams.get('offset') ?? '0');
+        if (!parsed.success) throw badRequest('Invalid Home page.');
+        const offset = parsed.data;
+        const { documents, hasMore } = await listDocumentPage(
+          db,
+          actor,
+          workspaceParam(url),
+          offset,
+        );
+        return {
+          documents: documents.map(({ id, title, kind, updatedAt }) => ({
+            id,
+            title,
+            kind,
+            updatedAt,
+          })),
+          nextOffset: hasMore ? offset + HOME_PAGE_SIZE : null,
+        } satisfies HomePage;
+      }),
     },
     trashPage: {
       GET: apiRoute(deps, async ({ db, actor, url }) =>
@@ -314,16 +343,17 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
     },
     folderChildren: {
       GET: apiRoute<IdParams>(deps, async ({ db, actor, params, url }) => {
-        const { folders, documents, nextCursor } = await listFolderPage(
+        const { folder, folders, documents, nextCursor } = await listFolderPage(
           db,
           actor,
           params.id,
           url.searchParams.get('cursor'),
         );
         return {
+          folder,
           nodes: [...folders.map(folderNode), ...documents.map(documentNode)],
           nextCursor,
-        } satisfies FolderContentsPage;
+        } satisfies FolderContents;
       }),
     },
     /** `/api/folders/[id]/move` */
