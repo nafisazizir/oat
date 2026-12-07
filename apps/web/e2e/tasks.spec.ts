@@ -75,6 +75,65 @@ async function evidence(page: Page, name: string, fullPage = false) {
 const taskRow = (page: Page, text: string) =>
   editor(page).locator('li[data-type="taskItem"]').filter({ hasText: text });
 
+test('note task metadata wraps without squeezing the task text', async ({ page }) => {
+  const text = 'Send the revised proposal before the kickoff';
+  const doc = await apiCreateDocument(page, { title: 'Kickoff notes' });
+  const updated = await apiUpdateDocument(page, doc.id, {
+    baseVersion: doc.version,
+    contentJson: {
+      type: 'doc',
+      content: [
+        {
+          type: 'taskList',
+          content: [
+            {
+              type: 'taskItem',
+              attrs: {
+                checked: false,
+                owner: { name: 'Alexandria Catherine Montgomery-Wellington' },
+                due: '2027-01-26',
+              },
+              content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+            },
+          ],
+        },
+      ],
+    },
+  });
+  expect(updated.status(), await updated.text()).toBe(200);
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto(`/d/${doc.id}`);
+  const row = taskRow(page, text);
+  const content = row.locator('.oat-task-content');
+  const meta = row.getByTestId('task-meta');
+  const due = meta.getByRole('button', { name: /^Due / });
+  await expect(content).toHaveText(text);
+  await expect(meta.getByRole('button', { name: /^Assigned to / })).toBeVisible();
+  await expect(due).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    const task = (await content.boundingBox())!;
+    const chips = (await meta.boundingBox())!;
+
+    expect(task.width).toBeGreaterThan(180);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    if (width < 1280) {
+      expect(chips.y).toBeGreaterThanOrEqual(task.y + task.height);
+      expect(chips.x).toBeCloseTo(task.x);
+    } else {
+      const date = (await due.boundingBox())!;
+      expect(chips.y).toBeCloseTo(task.y);
+      expect(chips.x).toBeGreaterThan(task.x + task.width);
+      expect(date.x + date.width).toBeCloseTo(chips.x + chips.width);
+    }
+  }
+});
+
 test('native due date follows the app theme rather than the OS', async ({ page }) => {
   const doc = await apiCreateDocument(page, { title: 'Pilot kickoff' });
   const path = `/d/${doc.id}`;

@@ -14,6 +14,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { SettingsPanel, type SettingsSectionId, type SettingsServices } from './index';
+import { SettingsResourceCache } from './resource';
 
 const profile: ProfileDto = {
   name: 'Ada',
@@ -183,20 +184,22 @@ function show(
   }));
   render(
     <TooltipProvider>
-      <SettingsPanel
-        active={active}
-        workspaceName="Design"
-        theme="light"
-        setTheme={vi.fn()}
-        services={{
-          client: createOatClient(transport),
-          workspaceId: 'team',
-          connect,
-          exportNotes,
-          onWorkspaceExited: vi.fn(),
-          recordingActive: options.recordingActive,
-        }}
-      />
+      <SettingsResourceCache>
+        <SettingsPanel
+          active={active}
+          workspaceName="Design"
+          theme="light"
+          setTheme={vi.fn()}
+          services={{
+            client: createOatClient(transport),
+            workspaceId: 'team',
+            connect,
+            exportNotes,
+            onWorkspaceExited: vi.fn(),
+            recordingActive: options.recordingActive,
+          }}
+        />
+      </SettingsResourceCache>
     </TooltipProvider>,
   );
   return { transport, connect, exportNotes };
@@ -222,6 +225,17 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it('loads Profile only once when it is the active settings panel', async () => {
+  const { transport } = show('profile');
+  expect(await screen.findByLabelText('Name')).toHaveProperty('value', profile.name);
+
+  expect(
+    transport.mock.calls.filter(
+      ([{ method, path }]) => method === 'GET' && path === '/api/profile',
+    ),
+  ).toHaveLength(1);
 });
 
 it('saves profile fields through the typed client', async () => {

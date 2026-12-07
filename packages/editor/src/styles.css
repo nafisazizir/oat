@@ -148,14 +148,14 @@
   cursor: default;
 }
 .oat-editor ul[data-type='taskList'] li[data-checked='true'] > div:not(.oat-task),
-.oat-editor .oat-task[data-checked='true'] > .oat-task-content {
+.oat-editor .oat-task[data-checked='true'] > .oat-task-body > .oat-task-content {
   color: var(--ds-gray-900);
   text-decoration: line-through;
   text-decoration-color: color-mix(in oklch, var(--ds-gray-900) 60%, transparent);
 }
 
 /* ── Action items (8.4): owner + due chips on task items ─────────────
- * Editor: li > .oat-task (React node view) > label.oat-task-check, .oat-task-content, .oat-task-meta.
+ * Editor: li > .oat-task (React node view) > label.oat-task-check, .oat-task-body (content + chips).
  * Static HTML (share view): li > label, div, span[data-task-meta] ("@Name, due 2026-11-20").
  */
 .oat-editor .oat-task {
@@ -172,8 +172,16 @@
   height: var(--type-base-leading);
   user-select: none;
 }
-.oat-editor .oat-task-content {
+.oat-editor .oat-task-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space) calc(var(--space) * 2);
   flex: 1 1 auto;
+  min-width: 0;
+}
+.oat-editor .oat-task-content {
+  flex: 1 1 min(12rem, 100%);
   min-width: 0;
 }
 .oat-editor .oat-task-meta,
@@ -187,6 +195,10 @@
   line-height: var(--type-xs-leading);
   color: var(--ds-gray-900);
   user-select: none;
+}
+.oat-editor .oat-task-meta {
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 .oat-editor .oat-task-chip {
   display: inline-flex;
@@ -213,6 +225,7 @@
   color: var(--ds-gray-1000);
 }
 .oat-editor .oat-task-chip[data-kind='owner'] {
+  min-width: 0;
   padding-left: calc(var(--space) * 0.75);
 }
 .oat-editor .oat-task-chip[data-state='overdue'] {
