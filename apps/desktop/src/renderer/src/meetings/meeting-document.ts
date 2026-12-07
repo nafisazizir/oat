@@ -33,10 +33,5 @@ export function meetingDocumentAdapter({
         await apply(next);
       };
     },
-    async useBody(contentJson) {
-      if (readOnlyRefresh) throw new Error('This note is read-only.');
-      if (!(await assistant.settle())) throw new Error('Your latest edits aren’t saved yet.');
-      await assistant.prepareApply!()({ version: assistant.currentVersion(), contentJson });
-    },
   };
 }
