@@ -9,7 +9,7 @@ export type HomeDocument = {
   pending?: boolean;
 };
 export function homeDocuments(
-  server: readonly DocumentNode[],
+  server: readonly Pick<DocumentNode, 'id' | 'title' | 'kind' | 'updatedAt' | 'deletedAt'>[],
   local: readonly HomeDocument[] = [],
   {
     trash = [],

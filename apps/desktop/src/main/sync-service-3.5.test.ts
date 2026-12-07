@@ -199,6 +199,7 @@ describe('SyncService (3.5)', () => {
       originalTitle: 'Plan',
     });
     const detail = s.conflict(c!.copyId)!;
+    expect(detail.summary).toEqual(c);
     expect(detail.original).toEqual([
       { text: 'Plan', changed: false },
       { text: 'theirs line', changed: true },

@@ -40,7 +40,7 @@ import { TreeActionsProvider, useTreeActions } from '@oat/workspace-ui/tree-acti
 import { useSyncEvents } from './use-sync-events';
 import { WebFeatureProvider } from './feature-provider';
 import { TreePaginationContext } from '@oat/workspace-ui/tree-pagination';
-import { useSidebarPages } from './use-sidebar-pages';
+import { useSidebarPages } from '@oat/workspace-ui/use-sidebar-pages';
 
 function HostLink({
   route,

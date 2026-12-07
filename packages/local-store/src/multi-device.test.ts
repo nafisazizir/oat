@@ -330,7 +330,8 @@ describe('multi-device sync (property)', () => {
 
       // Resolve every copy (alternating keep copy / keep original) on A; everything converges again.
       let i = 0;
-      for (const { copy, original } of A.store.conflicts()) {
+      for (const { copyId } of A.store.conflicts()) {
+        const { copy, original } = A.store.conflict(copyId)!;
         expect(original).toBeDefined();
         expect(A.store.resolveConflict(copy.id, i++ % 2 ? 'copy' : 'original')).toBe(true);
       }
