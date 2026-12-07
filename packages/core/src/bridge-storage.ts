@@ -160,9 +160,15 @@ export const storageInvokeChannels = {
     request: z.strictObject({ policy: retentionPolicySchema }),
     response: retentionPreviewSchema,
   },
-  /** Saves the policy and sweeps with it; resolves with the new summary. */
+  /** Saves the policy and sweeps with it; absent confirmation authorizes no immediate deletions. */
   'storage:set-policy': {
-    request: z.strictObject({ policy: retentionPolicySchema }),
+    request: z.strictObject({
+      policy: retentionPolicySchema,
+      confirmedDeletion: retentionPreviewSchema
+        .pick({ meetings: true, bytes: true })
+        .strict()
+        .optional(),
+    }),
     response: storageSummarySchema,
   },
   /** Audio hint for one meeting (3.7: "Audio deleted" / "Audio on another device"). */

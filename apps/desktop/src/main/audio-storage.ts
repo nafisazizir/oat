@@ -307,7 +307,7 @@ export class AudioStorage {
     if (!this.#o.currentUser()) {
       return { meetings: 0, bytes: 0, meetingIds: [], overCapAfter: false };
     }
-    const plan = planRetention(this.#usages((await this.#scan()).mine), policy, this.#now());
+    const { plan } = await this.#planSweep(policy);
     return {
       meetings: plan.meetingIds.length,
       bytes: plan.bytes,
@@ -320,15 +320,12 @@ export class AudioStorage {
    * Saves the signed-in account's policy (live only once it is on disk), applies it right away and returns
    * the new summary.
    */
-  async setPolicy(policy: RetentionPolicy): Promise<StorageSummary> {
+  async setPolicy(
+    policy: RetentionPolicy,
+    confirmedDeletion?: Pick<RetentionPreview, 'meetings' | 'bytes'>,
+  ): Promise<StorageSummary> {
     const parsed = retentionPolicySchema.parse(policy);
-    await this.#serial(async () => {
-      const user = this.#o.currentUser();
-      if (!user) throw new StorageError('unauthorized', 'Sign in first.');
-      await this.#commit(user, { policy: parsed });
-      this.#o.log.info(`storage: retention policy ${JSON.stringify(parsed)}`);
-    });
-    await this.sweep('policy');
+    await this.#sweep('policy', { policy: parsed, confirmedDeletion });
     this.#o.onChanged?.();
     return this.summary();
   }
@@ -379,18 +376,57 @@ export class AudioStorage {
    * failures are logged. Signed out: nothing happens.
    */
   sweep(reason: SweepResult['reason']): Promise<SweepResult> {
+    return this.#sweep(reason);
+  }
+
+  // --- internals ---------------------------------------------------------------------------------
+
+  async #planSweep(policy: RetentionPolicy) {
+    const { mine } = await this.#scan();
+    return { mine, plan: planRetention(this.#usages(mine), policy, this.#now()) };
+  }
+
+  #sweep(
+    reason: SweepResult['reason'],
+    update?: {
+      policy: RetentionPolicy;
+      confirmedDeletion?: Pick<RetentionPreview, 'meetings' | 'bytes'>;
+    },
+  ): Promise<SweepResult> {
     return this.#serial(async () => {
       const user = this.#o.currentUser();
-      const policy = user ? this.#account(user).policy : DEFAULT_RETENTION_POLICY;
-      if (!user || policy.kind === 'forever') {
-        return { at: this.#now(), reason, meetings: 0, freedBytes: 0, skipped: 0 };
+      const noSweep = () => ({ at: this.#now(), reason, meetings: 0, freedBytes: 0, skipped: 0 });
+      if (!user) {
+        if (update) throw new StorageError('unauthorized', 'Sign in first.');
+        return noSweep();
       }
+      const policy = update?.policy ?? this.#account(user).policy;
+      const confirmed = update?.confirmedDeletion;
+      const checked = confirmed && policy.kind !== 'forever' ? await this.#planSweep(policy) : null;
+      if (checked && confirmed) {
+        if (this.#o.currentUser() !== user) {
+          throw new StorageError('unauthorized', 'The signed-in account changed.');
+        }
+        if (
+          checked.plan.meetingIds.length > confirmed.meetings ||
+          checked.plan.bytes > confirmed.bytes
+        ) {
+          throw new StorageError(
+            'invalid_state',
+            'Audio storage changed. Review the new estimate before saving.',
+          );
+        }
+      }
+      if (update) {
+        await this.#commit(user, { policy });
+        this.#o.log.info(`storage: retention policy ${JSON.stringify(policy)}`);
+      }
+      if (policy.kind === 'forever' || this.#o.currentUser() !== user) return noSweep();
       let meetings = 0;
       let freedBytes = 0;
       let skipped = 0;
       try {
-        const { mine } = await this.#scan();
-        const plan = planRetention(this.#usages(mine), policy, this.#now());
+        const { mine, plan } = checked ?? (await this.#planSweep(policy));
         for (const meetingId of plan.meetingIds) {
           const meeting = mine.get(meetingId)!;
           // Re-checked right before deleting: a recording may have started since the plan.
@@ -419,8 +455,6 @@ export class AudioStorage {
       return result;
     });
   }
-
-  // --- internals ---------------------------------------------------------------------------------
 
   #serial<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.#queue.then(fn, fn);

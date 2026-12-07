@@ -95,7 +95,12 @@ export function StorageSettings() {
       {summary ? (
         <>
           <UsageCard summary={summary} />
-          <RetentionCard summary={summary} onSaved={setSummary} />
+          <RetentionCard
+            summary={summary}
+            inventoryVersion={version}
+            onSaved={setSummary}
+            onChanged={reload}
+          />
           <RecordingsList
             meetings={summary.meetings}
             hidden={summary.meetingCount - summary.meetings.length}
@@ -139,29 +144,37 @@ const KIND_LABELS: Record<PolicyKind, string> = {
   size: 'Limit total size to…',
 };
 
+type RetentionEstimate = { key: string; inventoryVersion: number; preview: RetentionPreview };
+
 function RetentionCard({
   summary,
+  inventoryVersion,
   onSaved,
+  onChanged,
 }: {
   summary: StorageSummary;
+  inventoryVersion: number;
   onSaved: (summary: StorageSummary) => void;
+  onChanged: () => void;
 }) {
   const saved = summary.policy;
   const [kind, setKind] = useState<PolicyKind>(saved.kind);
   const [amount, setAmount] = useState(policyAmount(saved) || '30');
-  // The dry run of the policy currently in the form (keyed, so a stale one is never shown).
-  const [previewOf, setPreviewOf] = useState<{ key: string; preview: RetentionPreview } | null>(
-    null,
-  );
+  const [previewOf, setPreviewOf] = useState<RetentionEstimate | null>(null);
+  const [confirmingEstimate, setConfirming] = useState<RetentionEstimate | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const policy = policyFromForm(kind, amount);
   const policyKey = JSON.stringify(policy);
   const dirty = !samePolicy(policy, saved);
-  const preview = previewOf?.key === policyKey ? previewOf.preview : null;
-  // Saving can delete audio right away: only once the dry run of exactly this policy is known.
+  const estimate =
+    previewOf?.key === policyKey && previewOf.inventoryVersion === inventoryVersion
+      ? previewOf
+      : null;
+  const preview = estimate?.preview ?? null;
+  const confirming = confirmingEstimate === estimate ? preview : null;
+  // Saving can delete audio right away: require the dry run for this policy and inventory.
   const ready = policy !== null && (policy.kind === 'forever' || preview !== null);
-  const [confirming, setConfirming] = useState<RetentionPreview | null>(null);
 
   // Dry run whenever the form holds a valid policy (debounced while typing).
   useEffect(() => {
@@ -170,14 +183,14 @@ function RetentionCard({
     let live = true;
     const timer = setTimeout(() => {
       void call('storage:preview-policy', { policy: parsed })
-        .then((p) => live && setPreviewOf({ key: policyKey, preview: p }))
+        .then((p) => live && setPreviewOf({ key: policyKey, inventoryVersion, preview: p }))
         .catch(() => {});
     }, 250);
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [policyKey, summary]);
+  }, [policyKey, inventoryVersion]);
 
   function changeKind(next: PolicyKind) {
     setKind(next);
@@ -189,19 +202,27 @@ function RetentionCard({
   /** Save button / Enter: asks first when the policy would delete audio now. */
   function requestSave() {
     if (!dirty || !ready || !policy || saving) return;
-    if (preview && preview.meetings > 0) setConfirming(preview);
+    if (estimate && estimate.preview.meetings > 0) setConfirming(estimate);
     else void save();
   }
 
-  async function save() {
+  async function save(confirmed?: RetentionPreview) {
     setConfirming(null);
-    if (!policy) return;
+    if (!policy || !ready || saving) return;
     setSaving(true);
     setError(null);
     try {
-      onSaved(await call('storage:set-policy', { policy }));
+      onSaved(
+        await call('storage:set-policy', {
+          policy,
+          ...(confirmed && {
+            confirmedDeletion: { meetings: confirmed.meetings, bytes: confirmed.bytes },
+          }),
+        }),
+      );
     } catch (e) {
       setError(message(e));
+      if (e instanceof BridgeCallError && e.code === 'invalid_state') onChanged();
     } finally {
       setSaving(false);
     }
@@ -306,7 +327,7 @@ function RetentionCard({
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction variant="destructive" onClick={() => void save()}>
+              <AlertDialogAction variant="destructive" onClick={() => void save(confirming)}>
                 Delete audio and save
               </AlertDialogAction>
             </AlertDialogFooter>
