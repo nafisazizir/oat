@@ -197,7 +197,9 @@ export function SettingsPanel({
   const { client, workspaceId } = services;
   // The cheap reads behind the other pages, so switching to one doesn't start from "Loading".
   useSettingsPrefetch({
-    [settingsCacheKeys.profile]: (signal) => client.profile.get({ signal }),
+    ...(active !== 'profile' && {
+      [settingsCacheKeys.profile]: (signal) => client.profile.get({ signal }),
+    }),
     [settingsCacheKeys.environment]: (signal) => client.settings.environment({ signal }),
     ...(workspaceId && {
       [settingsCacheKeys.workspace(workspaceId)]: (signal) =>

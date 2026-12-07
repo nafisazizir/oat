@@ -534,6 +534,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-05 · [Page large web folders](tasks/folder-pagination.md) · The 1,000-note folder
   now mounts 24 rows initially and sends 117,808 rather than 1,882,854 decoded HTML bytes in
   the local Chromium benchmark. Continuation checks the folder and each child's visibility.
+- 2026-12-05 · [Unavailable post-meeting status](tasks/pipeline-status-unavailable.md) ·
+  Local Chromium shows a quiet notice after two failed status reads and removes it on recovery.
+  The existing idle cadence and mock-backed enhancement and Notion export still pass.
 - 2026-12-05 · [Recover a web recording after losing its tab](tasks/stale-live-recording.md) ·
   Reproduced the Live badge and start failure after Chromium released the recording lock; added
   same-browser recovery without changing the guard for another device.
@@ -547,7 +550,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-06 · [Shift+Tab dismissal](tasks/3.1-editor.md#follow-up-shifttab-dismissal) · Keyboard-only
   Chromium tests reproduced block and mention insertion; the shared popup now dismisses without
   accepting the option or changing the note.
+- 2026-12-06 · [Settings Profile single read](tasks/settings-profile-single-read.md) · Ready for
+  review: cold production Chromium loads completed one Profile GET instead of two on all six
+  trials; save, vocabulary validation and Try again still worked.
 - 2026-12-07 · [Stable search pages](tasks/3.6-search.md#follow-up-stable-load-more-pages) · Load more
   continues after the previous page's last hit instead of an offset, so trashing a result on screen
   no longer skips the next matching note or transcript line.
-

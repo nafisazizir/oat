@@ -1,6 +1,7 @@
 'use client';
 
 import type { SyncEvent } from '@oat/core/sync';
+import { IconInfoCircle } from '@tabler/icons-react';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -10,6 +11,7 @@ import { isLivePipelineStatus, type PipelineRunResponse } from '@/lib/pipeline';
 
 const POLL_LIVE_MS = 2_000;
 const POLL_IDLE_MS = 15_000;
+const UNAVAILABLE_AFTER_FAILURES = 2;
 
 function pollIn(status: PipelineRunResponse): number | null {
   if (status.run && isLivePipelineStatus(status.run.status)) return POLL_LIVE_MS;
@@ -17,9 +19,9 @@ function pollIn(status: PipelineRunResponse): number | null {
 }
 
 /**
- * Silent watcher for a meeting's post-meeting pipeline (8.3): polls `GET /api/documents/:id/pipeline`
+ * Watcher for a meeting's post-meeting pipeline (8.3): polls `GET /api/documents/:id/pipeline`
  * while a run is live or the meeting is still going so `onEnhancing` lets the editor follow the live
- * enhancement, and surfaces a toast if a run fails. Renders no header chrome.
+ * enhancement. A failed run gets a toast; repeated read failures get an inline status notice.
  */
 export function PipelineStatus({
   documentId,
@@ -33,9 +35,11 @@ export function PipelineStatus({
   onEnhancing?: () => void;
 }) {
   const [state, setState] = useState<PipelineRunResponse | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   const [revision, refresh] = useReducer((count: number) => count + 1, 0);
   const enhancing = useRef(onEnhancing);
   const failedAttempt = useRef<string | null>(null);
+  const consecutiveReadFailures = useRef(0);
   useEffect(() => {
     enhancing.current = onEnhancing;
   });
@@ -60,8 +64,12 @@ export function PipelineStatus({
       const next = await pipelineApi.run(documentId).catch(() => undefined);
       if (cancelled) return;
       if (next) {
+        consecutiveReadFailures.current = 0;
+        setUnavailable(false);
         delay = pollIn(next);
         apply(next);
+      } else if (++consecutiveReadFailures.current === UNAVAILABLE_AFTER_FAILURES) {
+        setUnavailable(true);
       }
       if (delay !== null) timer = setTimeout(tick, (next ? delay : undefined) ?? POLL_IDLE_MS);
     };
@@ -118,5 +126,24 @@ export function PipelineStatus({
     });
   }, [run, mayRun, documentId, apply]);
 
-  return null;
+  return (
+    <p
+      role="status"
+      className={
+        unavailable
+          ? 'flex w-fit items-start gap-2 rounded-lg bg-gray-100 px-2.5 py-2 text-copy-13 text-gray-900'
+          : 'sr-only'
+      }
+    >
+      {unavailable && (
+        <>
+          <IconInfoCircle aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span>
+            <span className="text-label-13 text-gray-1000">Post-meeting status unavailable</span>.
+            We’ll check again automatically.
+          </span>
+        </>
+      )}
+    </p>
+  );
 }
