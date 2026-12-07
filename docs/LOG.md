@@ -628,6 +628,10 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Windowed search results](tasks/3.6-search.md#follow-up-windowed-full-search-results) ·
   with about 1,000 loaded results, the slowest 5% of scroll frames drop from 200 to 34-50 ms (4x CPU
   throttle); lists past 100 rows mount only the rows near the viewport.
+- 2026-12-07 · [Sidebar recent chats](tasks/sidebar-recent-chats.md) · The sidebar requests five
+  chats and refreshes after a save or a document access change instead of on route changes.
+  The 105-chat browser benchmark cut the initial decoded payload from 23,092 to 1,242 bytes and
+  removed all three navigation reads.
 - 2026-12-07 · [Bound Desktop Home reads](tasks/desktop-home-bounded.md) · Chromium verified paging
   in Home and the sidebar and opened an older sidebar note. At 5,000 notes, cold Home mounted 24
   rows and the sidebar 48; decoded initial note/tree payload fell from 3.36 MB to 15.1 KB.
@@ -647,6 +651,12 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Recover Desktop meeting edits after failed local saves](tasks/desktop-meeting-save-recovery.md)
   · Home still opens during a locked write. Reopening the meeting restores the draft and retries
   the SQLite write without retyping.
+- 2026-12-07 · [Keep transcript excerpts visible beside long speaker labels](tasks/search-speaker-label.md)
+  · At 320px, the long-label excerpt grew from 0px to 98.7px and the page no longer scrolls
+  sideways. The short-label row is unchanged in light and dark.
+- 2026-12-07 · [Give phone transcript excerpts the full line](tasks/search-speaker-label.md)
+  · Stacking the timestamp and speaker above the match gives both excerpts 220px at 320px,
+  versus 0px and 141px on main. The 1280px layout stays inline.
 - 2026-12-07 · [Wrap long URLs in public transcripts](tasks/public-transcript-wrap.md) · At 320px
   and 390px in Chromium, the signed-out share page fits the phone viewport with the complete URL
   still visible in the transcript.

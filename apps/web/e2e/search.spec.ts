@@ -27,20 +27,25 @@ const paragraph = (text: string) => ({
   content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
 });
 
-async function addTranscript(page: Page, documentId: string, lines: Array<[number, string]>) {
+async function addTranscript(
+  page: Page,
+  documentId: string,
+  lines: Array<[startMs: number, text: string, speakerLabel?: string]>,
+) {
   const port = new URL(page.url()).port || '80';
   const db = createDb(readFileSync(databaseUrlFile(port), 'utf8').trim(), { max: 1 });
   try {
     const meetingId = newId();
     await db.insert(meeting).values({ id: meetingId, documentId });
     await db.insert(transcriptSegment).values(
-      lines.map(([startMs, text], i) => ({
+      lines.map(([startMs, text, speakerLabel], i) => ({
         id: newId(),
         meetingId,
         source: i % 2 ? ('system' as const) : ('mic' as const),
         startMs,
         endMs: startMs + 4000,
         text,
+        speakerLabel,
       })),
     );
   } finally {
@@ -286,6 +291,47 @@ test('⌘K finds notes and transcript lines; Enter opens the hit; /search has ta
   await main.getByRole('searchbox').fill('');
   await expect(main.getByText('Search your workspace')).toBeVisible();
   await evidence(page, 'search-page-empty');
+});
+
+test('transcript excerpts stay visible beside long speaker labels on phones', async ({ page }) => {
+  const call = await apiCreateDocument(page, {
+    title: 'Regional planning workshop',
+    kind: 'meeting',
+  });
+  const longName = 'Elizabeth Montgomery-Sutherland (Regional Implementation Lead)';
+  await addTranscript(page, call.id, [
+    [30_000, 'Brightsmile is launching the first clinic in March.', longName],
+    [40_000, 'Brightsmile will publish the timeline on Friday.', 'Riley'],
+  ]);
+
+  await page.setViewportSize({ width: 320, height: 820 });
+  await page.goto('/search?q=Brightsmile');
+  await page.getByRole('tab', { name: /Transcripts/ }).click();
+  const rows = page.getByTestId('search-page-transcript');
+  await expect(rows).toHaveCount(2);
+  await page.evaluate(() => document.fonts.ready);
+  for (const speaker of [longName, 'Riley']) {
+    const row = rows.filter({ has: page.getByText(speaker, { exact: true }) });
+    const match = row.locator('mark');
+    await expect(match).toHaveText('Brightsmile');
+    const { excerptWidth, matchEnd, excerptEnd } = await match.evaluate((mark) => {
+      const excerpt = mark.parentElement!.getBoundingClientRect();
+      return {
+        excerptWidth: excerpt.width,
+        matchEnd: mark.getBoundingClientRect().right,
+        excerptEnd: excerpt.right,
+      };
+    });
+    expect(excerptWidth, `excerpt width for ${speaker}`).toBeGreaterThanOrEqual(210);
+    expect(matchEnd, `highlight fits for ${speaker}`).toBeLessThanOrEqual(excerptEnd);
+  }
+
+  const { clientWidth, scrollWidth } = await page.evaluate(() => ({
+    clientWidth: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+  }));
+  expect(clientWidth).toBe(320);
+  expect(scrollWidth).toBe(clientWidth);
 });
 
 test('switching URL tabs retains loaded pages without refetching the first page', async ({

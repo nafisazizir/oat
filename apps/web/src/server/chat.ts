@@ -61,7 +61,7 @@ import { aiProfile } from './profile';
  *   POST /api/chat                           { threadId?, scope, messages } → AI SDK UI message stream.
  *        Only the last message (the new user turn) is taken from the client; history comes from the thread.
  *        Response header `x-oat-thread-id`; the `start` part's metadata carries `{ threadId, userMessageId }`.
- *   GET  /api/chat/threads?workspaceId=…[&documentId=…][&cursor=…]  ChatThreadList (newest first)
+ *   GET  /api/chat/threads?workspaceId=…[&documentId=…][&cursor=…][&limit=…]  ChatThreadList (newest first)
  *   GET  /api/chat/threads/:id[?before=…|?messageId=…]          A page of messages, newest page by default
  *        (+ `sources`: citations and proposals re-resolved against the reader's current access, 6.4)
  *   POST /api/chat/threads/:id/proposals/:proposalId           { decision: approve|reject }
@@ -232,6 +232,7 @@ export async function listThreads(
   input: ChatThreadsQuery,
 ): Promise<ChatThreadList> {
   const cursor = input.cursor === undefined ? undefined : readChatCursor(input.cursor);
+  const limit = input.limit ?? THREAD_PAGE_SIZE;
   if (roleIn(actor.ctx, input.workspaceId) === undefined) throw notFound('Workspace');
   if (input.documentId) await readableDocument(db, actor, input.documentId);
   const rows = await db
@@ -268,8 +269,8 @@ export async function listThreads(
       ),
     )
     .orderBy(desc(chatThread.updatedAt), desc(chatThread.id))
-    .limit(THREAD_PAGE_SIZE + 1);
-  const page = rows.slice(0, THREAD_PAGE_SIZE);
+    .limit(limit + 1);
+  const page = rows.slice(0, limit);
   const last = page.at(-1);
   return {
     threads: page
@@ -279,7 +280,7 @@ export async function listThreads(
       )
       .map(({ thread }) => summary(thread)),
     nextCursor:
-      rows.length > THREAD_PAGE_SIZE && last
+      rows.length > limit && last
         ? Buffer.from(JSON.stringify([last.timestamp, last.thread.id])).toString('base64url')
         : null,
   };
@@ -865,6 +866,7 @@ const ListQuery = z.object({
   workspaceId: Id,
   documentId: Id.optional(),
   cursor: z.string().max(1024).optional(),
+  limit: z.coerce.number().int().min(1).max(THREAD_PAGE_SIZE).optional(),
 });
 const DetailQuery = z
   .object({ before: z.string().max(1024).optional(), messageId: Id.optional() })
@@ -883,6 +885,8 @@ export function createChatApi(deps: ApiDeps, chatDeps: ChatDeps) {
         if (!parsed.success) {
           if (parsed.error.issues.some((issue) => issue.path[0] === 'cursor'))
             throw badRequest('Invalid chat history cursor.');
+          if (parsed.error.issues.some((issue) => issue.path[0] === 'limit'))
+            throw badRequest('Invalid chat history limit.');
           throw badRequest('workspaceId is required.');
         }
         return listThreads(db, actor, parsed.data);
