@@ -19,7 +19,7 @@ import { cssString, type DeepLinkFocus, focusedLine, type TranscriptLine } from 
 import type { ResolvedCitation } from '@oat/services/dto/chat';
 import { useAppShortcut } from '@oat/ui/hooks/use-app-shortcut';
 
-import { AssistantChat } from './assistant-chat';
+import { AssistantChat, type ConversationDraft } from './assistant-chat';
 import { DockControlsContext } from './note-dock-controls';
 import { TranscriptReader } from './transcript-reader';
 import {
@@ -180,6 +180,7 @@ export function DocumentAssistant({
   const hydrated = useHydrated();
   const wide = useWide();
   const [choice, setChoice] = useState<boolean | null>(null);
+  const draftState = useState<ConversationDraft>(null);
   const dock = layout === 'dock';
   const open = available && (choice ?? (!dock && hydrated && wide && rememberedOpen()));
 
@@ -309,6 +310,7 @@ export function DocumentAssistant({
       workspaceId={workspaceId}
       layout={layout}
       onClose={() => toggle(false)}
+      {...(dock ? { draftState } : {})}
     />
   );
   const dockNode =
