@@ -4,6 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import type { CalendarSourceState } from '@oat/services/dto/calendar';
 import type {
   CalendarConnectionStatus,
+  InvitePage,
   WorkspaceSettings,
   WorkspaceList,
   WorkspaceMutationResult,
@@ -65,6 +66,7 @@ type Options = {
   params?: Record<string, string>;
   bearer?: boolean;
   origin?: string | null;
+  path?: string;
 };
 const send = (handler: unknown, method: string, options: Options = {}) =>
   call<
@@ -72,8 +74,9 @@ const send = (handler: unknown, method: string, options: Options = {}) =>
       WorkspaceList &
       WorkspaceMutationResult &
       CalendarConnectionStatus &
+      InvitePage &
       unknown[] & { error: { message: string } }
-  >(handler as RouteHandler<never>, method, '/api/workspaces', {
+  >(handler as RouteHandler<never>, method, options.path ?? '/api/workspaces', {
     as: options.as === undefined ? owner : options.as,
     bearer: true,
     ...options,
@@ -239,8 +242,31 @@ describe('members and invitations REST', () => {
         (await send(api.invites.POST, 'POST', { as: actor, params: inTeam(), body })).status,
       ).toBeGreaterThanOrEqual(400);
     }
-    expect((await send(api.invites.GET, 'GET', { params: inTeam() })).body).toEqual([]);
+    expect((await send(api.invites.GET, 'GET', { params: inTeam() })).body).toEqual({
+      invites: [],
+      total: 0,
+      nextCursor: null,
+    });
+    expect('invites' in (await send(api.workspace.GET, 'GET', { params: inTeam() })).body).toBe(
+      false,
+    );
     expect((await send(api.invites.POST, 'POST', { params: inTeam(), body })).status).toBe(200);
+    const page1 = await send(api.invites.GET, 'GET', {
+      params: inTeam(),
+      path: `/api/workspaces/${team}/invites?q=rest-invite&limit=1`,
+    });
+    expect(page1.status).toBe(200);
+    expect(page1.body.total).toBe(1);
+    expect(page1.body.invites.map((i) => i.email)).toEqual([email]);
+    expect(page1.body.nextCursor).toBeNull();
+    expect(
+      (
+        await send(api.invites.GET, 'GET', {
+          params: inTeam(),
+          path: `/api/workspaces/${team}/invites?cursor=not-a-cursor`,
+        })
+      ).status,
+    ).toBe(400);
     const [row] = await h.db.select().from(invite).where(eq(invite.email, email));
     const params = inTeam({ inviteId: row!.id });
     for (const actor of [member, outsider]) {

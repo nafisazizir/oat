@@ -1,4 +1,5 @@
 import {
+  decodePendingInviteCursor,
   findGoogleCalendarConnection,
   findInvite,
   findLiveWorkspace,
@@ -7,9 +8,11 @@ import {
   lastActiveWorkspaceId,
   listJoinRequests,
   listMembers,
-  listPendingInvites,
+  listPendingInvitesPage,
   listUserWorkspaces,
   loadPermissionContext,
+  MAX_PENDING_INVITES_PAGE_SIZE,
+  PENDING_INVITES_PAGE_SIZE,
   pickActiveWorkspace,
   type GoogleCalendarConnection,
 } from '@oat/auth';
@@ -27,11 +30,13 @@ import {
   RemoveDomainSchema,
   UpdateWorkspaceSchema,
   type CalendarConnectionStatus,
+  type InvitePage,
   type WorkspaceList,
   type WorkspaceSettings,
   type JoinChoices,
 } from '@oat/services/dto/workspaces';
 import { and, eq } from 'drizzle-orm';
+import { z } from 'zod';
 
 import { workspaceIcon } from '@/lib/workspace';
 
@@ -41,9 +46,15 @@ import * as joining from '../operations/joining';
 import * as members from '../operations/members';
 import * as workspaces from '../operations/workspaces';
 import { loadInviteLanding } from '../invite-landing';
-import { buildWorkspaceSettings } from '../workspace-settings';
-import { ApiError, notFound, unauthorized } from './errors';
+import { buildInviteViews, buildWorkspaceSettings } from '../workspace-settings';
+import { ApiError, badRequest, notFound, unauthorized } from './errors';
 import { apiRoute, readJson, type ApiDeps } from './route';
+
+const InviteListQuerySchema = z.object({
+  q: z.string().max(200).optional(),
+  cursor: z.string().min(1).max(512).optional(),
+  limit: z.coerce.number().int().min(1).max(MAX_PENDING_INVITES_PAGE_SIZE).optional(),
+});
 
 export type WorkspaceApiDeps = {
   context(userId: string, headers: Headers): Promise<OperationContext>;
@@ -83,9 +94,8 @@ export function createWorkspaceApi(deps: ApiDeps, operations: WorkspaceApiDeps) 
     ]);
     if (!row || !ctx.memberships.has(id)) throw notFound('Workspace');
     const manages = ctx.memberships.get(id) === 'owner' || ctx.memberships.get(id) === 'admin';
-    const [people, invites, policy, requests] = await Promise.all([
+    const [people, policy, requests] = await Promise.all([
       listMembers(db, id),
-      manages ? listPendingInvites(db, id) : [],
       manages ? getJoinSettings(db, id) : undefined,
       manages ? listJoinRequests(db, id) : [],
     ]);
@@ -94,7 +104,6 @@ export function createWorkspaceApi(deps: ApiDeps, operations: WorkspaceApiDeps) 
       ctx,
       workspace: { id: row.id, name: row.name, slug: row.slug, icon: workspaceIcon(row.logo) },
       members: people,
-      invites,
       viewer: user,
       joining: policy,
       joinRequests: requests,
@@ -104,6 +113,7 @@ export function createWorkspaceApi(deps: ApiDeps, operations: WorkspaceApiDeps) 
     const ctx = await loadPermissionContext(context.db, context.user.id);
     if (!ctx.memberships.has(id)) throw notFound('Workspace');
     assertCan('manageMembers', ctx, { id });
+    return ctx;
   }
   async function invitation(context: OperationContext, id: string, inviteId: string) {
     await manage(context, id);
@@ -192,9 +202,33 @@ export function createWorkspaceApi(deps: ApiDeps, operations: WorkspaceApiDeps) 
       ),
     },
     invites: {
-      GET: route<{ id: string }>(async (c, p) => {
-        await manage(c, p.id);
-        return (await settings(c, p.id)).invites;
+      GET: route<{ id: string }>(async (c, p, req): Promise<InvitePage> => {
+        const ctx = await manage(c, p.id);
+        const url = new URL(req.url);
+        const raw = Object.fromEntries(
+          [...url.searchParams].filter(([key]) => key === 'q' || key === 'cursor' || key === 'limit'),
+        );
+        const parsed = InviteListQuerySchema.safeParse(raw);
+        if (!parsed.success) {
+          const issue = parsed.error.issues[0]!;
+          throw badRequest(`${issue.path.join('.') || 'query'}: ${issue.message}`);
+        }
+        const cursor = parsed.data.cursor
+          ? decodePendingInviteCursor(parsed.data.cursor)
+          : null;
+        if (parsed.data.cursor && !cursor) {
+          throw badRequest('Invalid cursor.');
+        }
+        const page = await listPendingInvitesPage(c.db, p.id, {
+          query: parsed.data.q,
+          cursor,
+          limit: parsed.data.limit ?? PENDING_INVITES_PAGE_SIZE,
+        });
+        return {
+          invites: buildInviteViews(ctx, p.id, page.invites),
+          total: page.total,
+          nextCursor: page.nextCursor,
+        };
       }),
       POST: route<{ id: string }>(async (c, p, req) =>
         result(

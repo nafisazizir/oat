@@ -1,7 +1,11 @@
 import { createPermissionContext, type Role } from '@oat/core';
 import { describe, expect, it } from 'vitest';
 
-import { buildWorkspaceSettings, type WorkspaceSettings } from './workspace-settings';
+import {
+  buildInviteViews,
+  buildWorkspaceSettings,
+  type WorkspaceSettings,
+} from './workspace-settings';
 
 const ws: WorkspaceSettings['workspace'] = {
   id: 'w1',
@@ -49,7 +53,7 @@ function settingsFor(userId: string, list = members, { only = false } = {}) {
       ...(only ? [] : [{ workspaceId: 'elsewhere', userId, role: 'viewer' as Role }]),
     ],
   });
-  return buildWorkspaceSettings({ userId, ctx, workspace, members: list, invites });
+  return buildWorkspaceSettings({ userId, ctx, workspace, members: list });
 }
 
 const byId = (s: ReturnType<typeof settingsFor>, id: string) =>
@@ -72,9 +76,6 @@ describe('buildWorkspaceSettings (what each role sees, from @oat/core)', () => {
     });
     // Last owner: can't be demoted (not even by themselves) and isn't removable.
     expect(byId(s, 'own')).toMatchObject({ isYou: true, assignableRoles: [], canRemove: false });
-    expect(s.invites).toEqual([
-      expect.objectContaining({ id: 'i1', canResend: true, expiresAt: '2026-11-21T00:00:00.000Z' }),
-    ]);
   });
 
   it('admin: members/viewers only, invites up to admin, cannot delete', () => {
@@ -89,12 +90,32 @@ describe('buildWorkspaceSettings (what each role sees, from @oat/core)', () => {
     });
   });
 
-  it('member and viewer: read-only list, no invites, may leave', () => {
+  it('member and viewer: read-only list, may leave', () => {
     for (const id of ['mem', 'vie']) {
       const s = settingsFor(id);
-      expect(s).toMatchObject({ canManage: false, canDelete: false, canLeave: true, invites: [] });
+      expect(s).toMatchObject({ canManage: false, canDelete: false, canLeave: true });
       expect(s.inviteRoles).toEqual([]);
       expect(s.members.every((m) => m.assignableRoles.length === 0 && !m.canRemove)).toBe(true);
+    }
+  });
+
+  it('buildInviteViews shapes invites for owners/admins and hides them from members/viewers', () => {
+    const ctxFor = (userId: string) =>
+      createPermissionContext({
+        userId,
+        memberships: members.map((m) => ({ workspaceId: ws.id, userId: m.userId, role: m.role })),
+      });
+    const ownerInvite = { ...invites[0]!, id: 'i-owner', role: 'owner' as Role };
+    expect(buildInviteViews(ctxFor('own'), ws.id, [invites[0]!, ownerInvite])).toEqual([
+      expect.objectContaining({ id: 'i1', canResend: true, expiresAt: '2026-11-21T00:00:00.000Z' }),
+      expect.objectContaining({ id: 'i-owner', canResend: true }),
+    ]);
+    expect(buildInviteViews(ctxFor('adm'), ws.id, [invites[0]!, ownerInvite])).toEqual([
+      expect.objectContaining({ id: 'i1', canResend: true }),
+      expect.objectContaining({ id: 'i-owner', canResend: false }),
+    ]);
+    for (const id of ['mem', 'vie']) {
+      expect(buildInviteViews(ctxFor(id), ws.id, invites)).toEqual([]);
     }
   });
 
@@ -153,7 +174,6 @@ describe('buildWorkspaceSettings (joining)', () => {
       ctx,
       workspace: ws,
       members,
-      invites,
       viewer: { email, emailVerified },
       joining,
       joinRequests,

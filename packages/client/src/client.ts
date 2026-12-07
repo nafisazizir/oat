@@ -95,8 +95,9 @@ import type {
   WorkspaceMutationResult,
   JoinChoices,
   InviteLanding,
+  InviteListQuery,
+  InvitePage,
   MemberView,
-  InviteView,
   JoinRequestView,
   CalendarConnectionStatus,
 } from '@oat/services/dto/workspaces';
@@ -483,7 +484,14 @@ export function createOatClient(transport: OatTransport) {
           ...options,
         }),
       ),
-      invites: endpoint<InviteView[]>()('GET', '/api/workspaces/[id]/invites', byId),
+      invites: endpoint<InvitePage>()(
+        'GET',
+        '/api/workspaces/[id]/invites',
+        (id: string, query: InviteListQuery = {}, options: RequestOptions = {}) => ({
+          ...byId(id, options),
+          query,
+        }),
+      ),
       invite: endpoint<MutationResult>()(
         'POST',
         '/api/workspaces/[id]/invites',
