@@ -580,5 +580,8 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   it no longer fails with 409 and the note it replaces is kept in Note history.
 - 2026-12-07 · [Page long public transcripts](tasks/5.3-sharing.md#follow-up-page-long-public-transcripts)
   · Anonymous readers can load the rest of an opted-in transcript beyond line 5,000 without downloading it all at once.
+- 2026-12-07 · [Reduce Motion for spinners](tasks/spinner-reduced-motion.md) · Local Chromium
+  showed a stationary palette loader under Reduce Motion in light and dark; the released search
+  still returned its result. Toast and desktop sync loaders now use the same shared spinner.
 - 2026-12-07 · [Retry failed Desktop page loads](tasks/desktop-detail-retry.md)
   · A regular page detail 5xx now offers an in-place Retry; 403 and 404 do not.
