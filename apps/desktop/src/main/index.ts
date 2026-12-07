@@ -446,7 +446,7 @@ async function start() {
       throw error;
     }
   };
-  bridge.handle('meetings:list', () => ({ notes: notes.list() }));
+  bridge.handle('meetings:list', (request) => ({ notes: notes.list(request?.workspaceId) }));
   bridge.handle('meeting:get', (by) => notes.get(by));
   const meetingReader = new MeetingReadThrough({
     store: () => sync.store,

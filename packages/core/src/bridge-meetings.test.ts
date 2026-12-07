@@ -21,6 +21,17 @@ describe('meeting bridge channels (3.4)', () => {
     expect(bridgeChannels.subscribe).toContain('notes:flush');
     expect(bridgeChannels.send).toContain('notes:flushed');
   });
+  it('accepts an optional workspace scope on the meeting list', () => {
+    const { request } = invoke['meetings:list'];
+    expect(request.safeParse(undefined).success).toBe(true);
+    expect(request.safeParse({ workspaceId: 'ws' })).toMatchObject({
+      success: true,
+      data: { workspaceId: 'ws' },
+    });
+    expect(request.safeParse({ workspaceId: '' }).success).toBe(false);
+    expect(request.safeParse({ workspaceId: null }).success).toBe(false);
+  });
+
   it('validates read-through requests and does not expose arbitrary response fields', () => {
     const channel = invoke['meeting:load'];
     expect(channel.request.safeParse({ documentId: 'd1' }).success).toBe(true);

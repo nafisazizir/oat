@@ -103,6 +103,32 @@ beforeEach(() => {
 afterEach(() => store.close());
 
 describe('MeetingNotes', () => {
+  it('lists scoped notes without changing pending, visibility or unscoped reads', () => {
+    store.applyPull(
+      {
+        changes: [
+          { op: 'upsert', table: 'workspace', row: { id: 'other', name: 'Other', role: 'member' } },
+          {
+            op: 'upsert',
+            table: 'document',
+            row: serverDoc({ id: 'other-note', workspaceId: 'other', visibility: 'workspace' }),
+          },
+        ],
+        cursor: 'c2',
+        hasMore: false,
+        workspaceIds: ['ws', 'other'],
+      },
+      null,
+    );
+
+    expect(notes.list('ws').map(({ documentId, pending }) => [documentId, pending])).toEqual([
+      ['d1', true],
+      ['d-shared', false],
+    ]);
+    expect(notes.list('other').map(({ documentId }) => documentId)).toEqual(['other-note']);
+    expect(notes.list().map(({ documentId }) => documentId)).toContain('other-note');
+  });
+
   it('marks pending local notes and exposes updated timestamps without marking pulled notes pending', () => {
     const list = notes.list();
     expect(list.find((note) => note.documentId === 'd1')).toMatchObject({
