@@ -578,3 +578,5 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Use enhanced version after a concurrent edit](tasks/4.4-enhance.md#follow-up-use-enhanced-version-after-a-concurrent-edit)
   · The action restores the run's output on the note's current version instead of autosaving on a stale one, so
   it no longer fails with 409 and the note it replaces is kept in Note history.
+- 2026-12-07 · [Page long public transcripts](tasks/5.3-sharing.md#follow-up-page-long-public-transcripts)
+  · Anonymous readers can load the rest of an opted-in transcript beyond line 5,000 without downloading it all at once.
