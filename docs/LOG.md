@@ -558,12 +558,15 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   trials; save, vocabulary validation and Try again still worked.
 - 2026-12-06 · [Page My tasks](tasks/8.4-action-items.md#my-tasks-paging) · Keep the 500-task page
   size and use a cursor to reach later tasks without changing filters.
+- 2026-12-06 · [Command palette folder search](tasks/palette-folder-search.md) · Blank opens no
+  longer enumerate folders; Chromium verified typing, keyboard selection, Enter, and reopening
+  during the exit animation.
 - 2026-12-07 · [Stable search pages](tasks/3.6-search.md#follow-up-stable-load-more-pages) · Load more
   continues after the previous page's last hit instead of an offset, so trashing a result on screen
   no longer skips the next matching note or transcript line.
-- 2026-12-07 · [Search past 1,000 notes](tasks/3.6-search.md#follow-up-load-more-past-1000-notes) · Load more
-  no longer stops at 1,020 notes with that shown as the full count; the 1,000-row cap left over from
-  offset paging is gone.
 - 2026-12-07 · [Stale Home page recovery](tasks/home-stale-page.md) · Chromium reproduced the
   first-run message after the lone note on Home page two was trashed; reloading the same URL
   now returns to the 24 live notes on page one.
+- 2026-12-07 · [Search past 1,000 notes](tasks/3.6-search.md#follow-up-load-more-past-1000-notes) · Load more
+  no longer stops at 1,020 notes with that shown as the full count; the 1,000-row cap left over from
+  offset paging is gone.

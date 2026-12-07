@@ -1,7 +1,7 @@
 # Oat — Plan & Task Board
 
-- [ ] Eleventh scout finding 6: return to recent notes from a stale Home page.
-  [task](tasks/home-stale-page.md)
+- [ ] Tenth scout finding 4: load folder matches only when searching the command palette.
+  [task](tasks/palette-folder-search.md)
 
 - [x] Ninth scout finding 5: page My tasks past the 500-item cap.
   [task](tasks/8.4-action-items.md#my-tasks-paging)
@@ -37,6 +37,9 @@
 
 - [ ] Launch scout finding 6: bound the web sidebar and Home payload, load Trash on demand,
   and measure warm navigation in a large workspace. [task](tasks/bound-shell-payload.md)
+
+- [ ] Eleventh scout finding 6: return to recent notes from a stale Home page.
+  [task](tasks/home-stale-page.md)
 
 - [ ] Run integration and web E2E gates on hosted CI alongside the fast tier.
   [task](tasks/ci-full-test-gates.md)

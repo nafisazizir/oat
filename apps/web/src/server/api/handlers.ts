@@ -22,7 +22,15 @@ import {
   updateDocument,
 } from '../documents';
 import { exportOwnNotes, exportResponse } from '../export/notes';
-import { createFolder, deleteFolder, listFolders, moveFolder, renameFolder } from '../folders';
+import {
+  createFolder,
+  deleteFolder,
+  listFolders,
+  MAX_NAME_LENGTH,
+  moveFolder,
+  renameFolder,
+  searchFolders,
+} from '../folders';
 import { getSharing, updateSharing } from '../sharing';
 import type { RateLimiter } from '@oat/auth';
 
@@ -50,6 +58,7 @@ import { type ApiDeps, apiRoute, readJson } from './route';
  *   PATCH  /api/documents/:id/share                  { visibility?, shareTranscript?, rotateLink? }
  *                                                    (409 `private_folder` inside a private folder)
  *   GET    /api/folders?workspaceId=…                folders the actor can see
+ *   POST   /api/folders/search                       bounded folder title matches for the palette
  *   POST   /api/folders                              create → 201 FolderSummary
  *   PATCH  /api/folders/:id                          { name }
  *   DELETE /api/folders/:id                          delete folder + subfolders, trash their documents
@@ -98,6 +107,11 @@ const CreateFolder = z.strictObject({
 });
 
 const RenameFolder = z.strictObject({ name: z.string().max(1000) });
+const FolderSearch = z.strictObject({
+  workspaceId: Id,
+  q: z.string().trim().min(1).max(MAX_NAME_LENGTH),
+  excludeIds: z.array(Id),
+});
 
 const MoveFolder = z.strictObject({ parentId: Id.nullable(), makePrivate: z.boolean().optional() });
 
@@ -258,6 +272,13 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
           createFolder(db, actor, await readJson(request, CreateFolder)),
         { status: 201 },
       ),
+    },
+    /** `/api/folders/search` */
+    folderSearch: {
+      POST: apiRoute(deps, async ({ db, actor, request }) => {
+        const { workspaceId, q, excludeIds } = await readJson(request, FolderSearch);
+        return searchFolders(db, actor, workspaceId, q, excludeIds);
+      }),
     },
     /** `/api/folders/[id]` */
     folder: {
