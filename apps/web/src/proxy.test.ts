@@ -161,6 +161,14 @@ describe('share guard', () => {
       trusted,
     );
     expect(limited.status).toBe(429);
+    const continuation = await guardShareRequest(
+      new NextRequest(`http://localhost:3000/share/${TOKEN}/transcript?cursor=1000:1`, {
+        headers: { 'x-vercel-forwarded-for': '192.0.2.2' },
+      }),
+      limiter,
+      trusted,
+    );
+    expect(continuation.status).toBe(429);
     // Another link is unaffected.
     const other = await guardShareRequest(
       shareRequest({ 'x-vercel-forwarded-for': '192.0.2.1' }, 'B'.repeat(24)),

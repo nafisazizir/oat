@@ -24,7 +24,7 @@ import {
   workspace,
 } from '@oat/db';
 import { renderDocumentHtml } from '@oat/editor/html';
-import { and, asc, count, eq } from 'drizzle-orm';
+import { and, asc, count, eq, gt, gte, or, sql } from 'drizzle-orm';
 
 import type { DocumentSharing, UpdateSharingInput } from '@/lib/api-types';
 import { displayName } from '@/lib/tree';
@@ -181,6 +181,11 @@ export type SharedTranscriptLine = {
   text: string;
 };
 
+export type SharedTranscriptPage = {
+  lines: SharedTranscriptLine[];
+  nextCursor: string | null;
+};
+
 /** Everything the public page may show. Deliberately no ids, emails, workspace or folder data. */
 export type SharedDocument = {
   title: string;
@@ -192,57 +197,125 @@ export type SharedDocument = {
   authorName: string | null;
   meeting: { startedAt: Date | null; endedAt: Date | null } | null;
   /** Only when the sharer opted in; `null` otherwise. */
-  transcript: SharedTranscriptLine[] | null;
+  transcript: SharedTranscriptPage | null;
 };
 
-/** Longest transcript the public page renders (a few hours of speech). */
-const MAX_TRANSCRIPT_LINES = 5000;
+const TRANSCRIPT_PAGE_SIZE = 500;
 
 /**
  * The document behind a share token, or `undefined` when the token is malformed, unknown, no longer
  * active (visibility changed, link reset) or the document is in the trash. All of these look the same.
  */
-export async function loadSharedDocument(
-  db: Db,
-  token: string,
-): Promise<SharedDocument | undefined> {
+async function loadSharedRow(db: Db, token: string) {
   if (!TOKEN_SHAPE.test(token)) return undefined;
   const [row] = await db.select().from(document).where(eq(document.shareToken, token));
   if (!row) return undefined;
   // Anonymous on purpose: the link grants read access to this document and nothing else.
   const ctx = createPermissionContext({ userId: null, shareToken: token });
   if (!canReadDocument(ctx, row)) return undefined;
+  return row;
+}
 
-  const [[author], [meet]] = await Promise.all([
-    db.select({ name: user.name }).from(user).where(eq(user.id, row.ownerId)),
-    db
-      .select({ id: meeting.id, startedAt: meeting.startedAt, endedAt: meeting.endedAt })
-      .from(meeting)
-      .where(eq(meeting.documentId, row.id)),
-  ]);
-  const authorName = author?.name?.trim() || null;
+async function sharedAuthorName(db: Db, ownerId: string) {
+  const [author] = await db.select({ name: user.name }).from(user).where(eq(user.id, ownerId));
+  return author?.name?.trim() || null;
+}
 
-  let transcript: SharedTranscriptLine[] | null = null;
-  if (row.shareTranscript && meet) {
-    const segments = await db
-      .select({
-        source: transcriptSegment.source,
-        speakerLabel: transcriptSegment.speakerLabel,
-        startMs: transcriptSegment.startMs,
-        text: transcriptSegment.text,
-      })
+async function sharedMeeting(db: Db, documentId: string) {
+  const [recording] = await db
+    .select({ id: meeting.id, startedAt: meeting.startedAt, endedAt: meeting.endedAt })
+    .from(meeting)
+    .where(eq(meeting.documentId, documentId));
+  return recording;
+}
+
+type SharedTranscriptCursor = { startMs: number; consumedAtStart: number };
+
+async function readSharedTranscriptPage(
+  db: Db,
+  meetingId: string,
+  authorName: string | null,
+  cursor?: SharedTranscriptCursor,
+): Promise<SharedTranscriptPage> {
+  const { id, source, speakerLabel, startMs, text, isFinal } = transcriptSegment;
+  const base = and(eq(transcriptSegment.meetingId, meetingId), eq(isFinal, true));
+  let continuation;
+  if (cursor) {
+    // Recover the tie-breaker inside this timestamp only, without exposing segment IDs to viewers.
+    const lastId = db
+      .select({ id })
       .from(transcriptSegment)
-      .where(and(eq(transcriptSegment.meetingId, meet.id), eq(transcriptSegment.isFinal, true)))
-      .orderBy(asc(transcriptSegment.startMs), asc(transcriptSegment.id))
-      .limit(MAX_TRANSCRIPT_LINES);
-    transcript = segments.map((s) => ({
+      .where(and(base, eq(startMs, cursor.startMs)))
+      .orderBy(asc(id))
+      .offset(cursor.consumedAtStart - 1)
+      .limit(1);
+    continuation = and(
+      gte(startMs, cursor.startMs),
+      or(gt(startMs, cursor.startMs), gt(id, sql`(${lastId})`)),
+    );
+  }
+  const rows = await db
+    .select({ source, speakerLabel, startMs, text })
+    .from(transcriptSegment)
+    .where(and(base, continuation))
+    .orderBy(asc(startMs), asc(id))
+    .limit(TRANSCRIPT_PAGE_SIZE + 1);
+  const visible = rows.slice(0, TRANSCRIPT_PAGE_SIZE);
+  let nextCursor = null;
+  if (rows.length > TRANSCRIPT_PAGE_SIZE) {
+    const lastStart = visible.at(-1)!.startMs;
+    const consumedAtStart =
+      visible.filter((s) => s.startMs === lastStart).length +
+      (cursor?.startMs === lastStart ? cursor.consumedAtStart : 0);
+    nextCursor = `${lastStart}:${consumedAtStart}`;
+  }
+  return {
+    lines: visible.map((s) => ({
       source: s.source,
       speaker: s.speakerLabel?.trim() || (s.source === 'mic' ? (authorName ?? 'Host') : 'Others'),
       startMs: s.startMs,
       text: s.text,
-    }));
-  }
+    })),
+    nextCursor,
+  };
+}
 
+/** A bounded continuation, authorized independently of the initial page request. */
+export async function loadSharedTranscript(
+  db: Db,
+  token: string,
+  cursor: string | null,
+): Promise<SharedTranscriptPage | undefined> {
+  const match = cursor?.match(/^([0-9]{1,10}):([1-9][0-9]{0,14})$/);
+  if (!match) return undefined;
+  const [, ms, countAtStart] = match;
+  const startMs = Number(ms);
+  if (startMs > 2_147_483_647) return undefined;
+  const row = await loadSharedRow(db, token);
+  if (!row?.shareTranscript) return undefined;
+  const [meet, authorName] = await Promise.all([
+    sharedMeeting(db, row.id),
+    sharedAuthorName(db, row.ownerId),
+  ]);
+  if (!meet) return undefined;
+  return readSharedTranscriptPage(db, meet.id, authorName, {
+    startMs,
+    consumedAtStart: Number(countAtStart),
+  });
+}
+
+export async function loadSharedDocument(
+  db: Db,
+  token: string,
+): Promise<SharedDocument | undefined> {
+  const row = await loadSharedRow(db, token);
+  if (!row) return undefined;
+  const [authorName, meet] = await Promise.all([
+    sharedAuthorName(db, row.ownerId),
+    sharedMeeting(db, row.id),
+  ]);
+  const transcript =
+    row.shareTranscript && meet ? await readSharedTranscriptPage(db, meet.id, authorName) : null;
   return {
     title: row.title,
     kind: row.kind,
