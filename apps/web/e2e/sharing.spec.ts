@@ -225,6 +225,7 @@ test('share via link → a stranger reads it, can’t edit; link off → 404; ba
   expect(newLink).not.toBe(link);
   // Reset link → yet another; the previous one stops working.
   await dialog.getByRole('button', { name: 'Reset link' }).click();
+  await expect(dialog.getByTestId('share-link')).toBeEnabled();
   await expect(dialog.getByTestId('share-link')).not.toHaveValue(newLink);
   const resetLink = await dialog.getByTestId('share-link').inputValue();
   await page.keyboard.press('Escape');
@@ -257,6 +258,58 @@ test('an unknown or malformed link is a 404 in the public layout', async ({ brow
   await evidence(anon.page, 'share-view-unknown');
   expect(anon.errors).toEqual([]);
   await anon.context.close();
+});
+
+test('copy link during reset waits for the new link', async ({ page, context, browser }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const doc = await apiCreateDocument(page, { title: 'Design review', kind: 'meeting' });
+  await page.goto(`/d/${doc.id}`);
+  const dialog = await openShare(page);
+  await dialog.getByText('Anyone with the link', { exact: true }).click();
+  const input = dialog.getByTestId('share-link');
+  const copy = dialog.getByRole('button', { name: 'Copy link' });
+  await expect(input).toHaveValue(/\/share\//);
+  const oldLink = await input.inputValue();
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  const guest = await browser.newContext();
+  expect((await guest.request.get(oldLink)).status()).toBe(200);
+
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const path = `**/api/documents/${doc.id}/share`;
+  await page.route(path, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    await held;
+    await route.continue();
+  });
+
+  const resetRequest = page.waitForRequest(
+    (request) =>
+      request.url().endsWith(`/api/documents/${doc.id}/share`) && request.method() === 'PATCH',
+  );
+  await dialog.getByRole('button', { name: 'Reset link' }).click();
+  expect((await resetRequest).postDataJSON()).toEqual({ rotateLink: true });
+  try {
+    await expect(copy).toBeDisabled();
+    await expect(input).toBeDisabled();
+    await expect(input).toHaveValue('');
+    await expect(
+      dialog.locator('[aria-busy="true"]').filter({ has: page.getByTestId('share-link') }),
+    ).toBeVisible();
+  } finally {
+    release();
+  }
+
+  await expect(copy).toBeEnabled();
+  await expect(input).toBeEnabled();
+  const newLink = await input.inputValue();
+  expect(newLink).not.toBe(oldLink);
+  expect((await guest.request.get(oldLink)).status()).toBe(404);
+  expect((await guest.request.get(newLink)).status()).toBe(200);
+  await guest.close();
+  await copy.click();
+  await expect(copy).toHaveText('Copied');
+  expect(await clipboard()).toBe(newLink);
 });
 
 async function switchContrast(toggle: Locator) {
@@ -349,6 +402,40 @@ test('meeting notes: the transcript toggle (off by default) appears for link sha
 test.describe('optimistic sharing', () => {
   // The refused PATCH logs a 500 in the console; that is the point of the test.
   test.use({ allowConsoleErrors: true });
+
+  test('a failed link reset restores the previous link and Copy', async ({ page }) => {
+    const doc = await apiCreateDocument(page, { title: 'Failed link reset' });
+    await page.goto(`/d/${doc.id}`);
+    const dialog = await openShare(page);
+    await dialog.getByText('Anyone with the link', { exact: true }).click();
+    const input = dialog.getByTestId('share-link');
+    const copy = dialog.getByRole('button', { name: 'Copy link' });
+    await expect(input).toHaveValue(/\/share\//);
+    const oldLink = await input.inputValue();
+
+    let held: Route | undefined;
+    await page.route(`**/api/documents/${doc.id}/share`, (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      held = route;
+    });
+    await dialog.getByRole('button', { name: 'Reset link' }).click();
+    await expect.poll(() => held?.request().postDataJSON()).toEqual({ rotateLink: true });
+    try {
+      await expect(copy).toBeDisabled();
+    } finally {
+      await held!.fulfill({
+        status: 503,
+        json: { error: { code: 'unavailable', message: 'Couldn’t reset the link.' } },
+      });
+    }
+    await expect(page.getByText('Couldn’t reset the link.')).toBeVisible();
+    await expect(copy).toBeEnabled();
+    await expect(input).toBeEnabled();
+    await expect(input).toHaveValue(oldLink);
+    await expect(
+      dialog.locator('[aria-busy="true"]').filter({ has: page.getByTestId('share-link') }),
+    ).toHaveCount(0);
+  });
 
   test('access changes apply at once and roll back with a toast when the server refuses', async ({
     page,

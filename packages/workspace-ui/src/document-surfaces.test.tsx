@@ -190,6 +190,35 @@ describe('ShareDialog', () => {
     expect(navigator.clipboard.writeText).toBeDefined();
     expect(await navigator.clipboard.readText()).toBe('https://web.oat.example/share/token');
   });
+  it('copies the confirmed reset link while a later sharing update is pending', async () => {
+    const { Wrapper, host, updateSharing } = fake();
+    const linkSharing = {
+      ...sharing,
+      kind: 'meeting',
+      visibility: 'link',
+      sharePath: '/share/old-token',
+    } as const;
+    vi.spyOn(host.client.documents, 'sharing').mockResolvedValue(linkSharing);
+    let finishReset!: (settings: DocumentSharing) => void;
+    let finishTranscript!: (settings: DocumentSharing) => void;
+    updateSharing
+      .mockReturnValueOnce(new Promise((resolve) => (finishReset = resolve)))
+      .mockReturnValueOnce(new Promise((resolve) => (finishTranscript = resolve)));
+    const user = userEvent.setup();
+    render(<ShareDialog documentId={doc.id} />, { wrapper: Wrapper });
+    await user.click(screen.getByRole('button', { name: 'Share' }));
+    await user.click(await screen.findByRole('button', { name: 'Reset link' }));
+    const toggle = screen.getByRole('switch', { name: /Show transcript to link viewers/ });
+    await user.click(toggle);
+
+    const rotated = { ...linkSharing, sharePath: '/share/new-token' };
+    await act(async () => finishReset(rotated));
+    expect(updateSharing).toHaveBeenLastCalledWith(doc.id, { shareTranscript: true });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Copy link' }));
+    expect(await navigator.clipboard.readText()).toBe('https://oat.example/share/new-token');
+    await act(async () => finishTranscript({ ...rotated, shareTranscript: true }));
+  });
   it('changes visibility through the host client', async () => {
     const { Wrapper, updateSharing, host } = fake();
     render(<ShareDialog documentId={doc.id} />, { wrapper: Wrapper });

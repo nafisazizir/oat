@@ -1,5 +1,8 @@
 # Oat — Plan & Task Board
 
+- [ ] Eleventh scout finding 2: prevent stale Copy during a share link reset.
+  [task](tasks/share-reset-copy.md)
+
 - [ ] Ninth scout finding 11: load Profile once on cold Settings entry.
   [task](tasks/settings-profile-single-read.md)
 

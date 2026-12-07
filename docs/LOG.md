@@ -556,3 +556,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Stable search pages](tasks/3.6-search.md#follow-up-stable-load-more-pages) · Load more
   continues after the previous page's last hit instead of an offset, so trashing a result on screen
   no longer skips the next matching note or transcript line.
+- 2026-12-07 · [Copy link during reset](tasks/share-reset-copy.md) · Local Chromium verified in both
+  themes that Copy leaves the clipboard alone during reset, then copies the new link; a rejected reset
+  restores the previous link.
