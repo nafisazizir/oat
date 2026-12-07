@@ -1,12 +1,20 @@
 import { DocumentKindSchema, DocumentVisibilitySchema, FolderVisibilitySchema } from '@oat/core';
+import type { Db } from '@oat/db';
 import { z } from 'zod';
-import { listSidebarNodesById, listSidebarPage } from '@oat/services/document-pages';
+import {
+  listDocumentPage,
+  listSidebarNodesById,
+  listSidebarPage,
+} from '@oat/services/document-pages';
 import { listFolderPage } from '@oat/services/folder-pages';
 import {
+  HOME_PAGE_SIZE,
   MAX_FOLDER_CHILDREN_PAGES,
   SIDEBAR_ID_BATCH_SIZE,
   TRASH_LOOKUP_BATCH_SIZE,
-  type FolderContentsPage,
+  type FolderContents,
+  type HomePage,
+  type SidebarShellPage,
   type SidebarPage,
 } from '@oat/services/dto/api-types';
 import { listTrashPage } from '@oat/services/trash-pages';
@@ -35,6 +43,7 @@ import {
 } from '../folders';
 import { getSharing, updateSharing } from '../sharing';
 import type { RateLimiter } from '@oat/auth';
+import type { Actor } from '../actor';
 
 import { ApiError, badRequest } from './errors';
 import { type ApiDeps, apiRoute, readJson } from './route';
@@ -73,6 +82,7 @@ import { type ApiDeps, apiRoute, readJson } from './route';
 
 const Id = z.string().min(1).max(100);
 const FolderChildrenPages = z.coerce.number().int().min(1).max(MAX_FOLDER_CHILDREN_PAGES);
+const PageOffset = z.coerce.number().int().min(0).max(2_147_483_000);
 const Title = z.string().max(1000);
 /** TipTap JSON; the shape is checked by `validateDoc` in the data layer. */
 const Content = z.looseObject({ type: z.literal('doc') });
@@ -133,6 +143,24 @@ function workspaceParam(url: URL): string {
 
 const flag = (url: URL, name: string) => ['1', 'true'].includes(url.searchParams.get(name) ?? '');
 
+async function readHomePage(
+  db: Db,
+  actor: Actor,
+  workspaceId: string,
+  offset: number,
+): Promise<HomePage> {
+  const { documents, hasMore } = await listDocumentPage(db, actor, workspaceId, offset);
+  return {
+    documents: documents.map(({ id, title, kind, updatedAt }) => ({ id, title, kind, updatedAt })),
+    nextOffset: hasMore ? offset + HOME_PAGE_SIZE : null,
+  };
+}
+
+const toSidebarPage = (page: Awaited<ReturnType<typeof listSidebarPage>>): SidebarPage => ({
+  nodes: [...page.folders.map(folderNode), ...page.documents.map(documentNode)],
+  nextOffset: page.nextOffset,
+});
+
 /** An export is one request that reads and compresses up to 2000 notes: a few a minute is plenty. */
 export const EXPORTS_PER_MINUTE = 5;
 
@@ -140,6 +168,32 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
   return {
     sidebar: {
       GET: apiRoute(deps, async ({ db, actor, url }) => {
+        if (flag(url, 'shell')) {
+          const workspaceId = workspaceParam(url);
+          const [privatePage, sharedPage, home] = await Promise.all([
+            listSidebarPage(db, actor, workspaceId, { area: 'private', parentId: null }, 0),
+            listSidebarPage(db, actor, workspaceId, { area: 'shared', parentId: null }, 0),
+            readHomePage(db, actor, workspaceId, 0),
+          ]);
+          const visible = new Map(
+            [...privatePage.documents, ...sharedPage.documents].map((doc) => [doc.id, doc]),
+          );
+          return {
+            private: toSidebarPage(privatePage),
+            shared: toSidebarPage(sharedPage),
+            home: {
+              ...home,
+              documents: home.documents.map((doc) => {
+                const node = visible.get(doc.id);
+                return node?.updatedAt === doc.updatedAt &&
+                  node.title === doc.title &&
+                  node.kind === doc.kind
+                  ? doc.id
+                  : doc;
+              }),
+            },
+          } satisfies SidebarShellPage;
+        }
         const ids = url.searchParams.get('ids');
         if (ids !== null) {
           let input: unknown;
@@ -160,7 +214,7 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
           .object({
             area: z.enum(['private', 'shared']),
             parentId: Id.optional(),
-            offset: z.coerce.number().int().min(0).max(2_147_483_000),
+            offset: PageOffset,
           })
           .safeParse(Object.fromEntries(url.searchParams));
         if (!parsed.success) throw badRequest('Invalid sidebar page.');
@@ -172,10 +226,7 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
           { area, parentId: parentId ?? null },
           offset,
         );
-        return {
-          nodes: [...page.folders.map(folderNode), ...page.documents.map(documentNode)],
-          nextOffset: page.nextOffset,
-        } satisfies SidebarPage;
+        return toSidebarPage(page);
       }),
     },
     /** `/api/documents` */
@@ -207,6 +258,13 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
           createDocument(db, actor, await readJson(request, CreateDocument)),
         { status: 201 },
       ),
+    },
+    homePage: {
+      GET: apiRoute(deps, async ({ db, actor, url }) => {
+        const parsed = PageOffset.safeParse(url.searchParams.get('offset') ?? '0');
+        if (!parsed.success) throw badRequest('Invalid Home page.');
+        return readHomePage(db, actor, workspaceParam(url), parsed.data);
+      }),
     },
     trashPage: {
       GET: apiRoute(deps, async ({ db, actor, url }) =>
@@ -318,7 +376,7 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
       GET: apiRoute<IdParams>(deps, async ({ db, actor, params, url }) => {
         const pages = FolderChildrenPages.safeParse(url.searchParams.get('pages') ?? 1);
         if (!pages.success) throw badRequest('Invalid folder page count.');
-        const { folders, documents, nextCursor } = await listFolderPage(
+        const { folder, folders, documents, nextCursor } = await listFolderPage(
           db,
           actor,
           params.id,
@@ -326,9 +384,10 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
           pages.data,
         );
         return {
+          folder,
           nodes: [...folders.map(folderNode), ...documents.map(documentNode)],
           nextCursor,
-        } satisfies FolderContentsPage;
+        } satisfies FolderContents;
       }),
     },
     /** `/api/folders/[id]/move` */

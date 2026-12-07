@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { Button } from '@oat/ui/components/button';
-import { FolderView } from '@oat/workspace-ui/folder-view';
-import { useWorkspaceHost } from '@oat/workspace-ui/host';
+import { FolderView } from './folder-view';
+import { useWorkspaceHost } from './host';
 
 import {
   MAX_FOLDER_CHILDREN_PAGES,
   type FolderContentsPage,
   type FolderSummary,
-} from '@/lib/api-types';
+} from '@oat/services/dto/api-types';
 
 function appendPage(current: FolderContentsPage, next: FolderContentsPage): FolderContentsPage {
   const seen = new Set(current.nodes.map(({ id }) => id));

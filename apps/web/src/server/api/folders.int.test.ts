@@ -9,6 +9,7 @@ import { document, folder } from '@oat/db';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listDocumentPage } from '@oat/services/document-pages';
+import type { HomePage, SidebarShellPage } from '@oat/services/dto/api-types';
 import { loadActor } from '@oat/services/actor';
 
 import type {
@@ -255,6 +256,7 @@ describe('folders', () => {
 
   it('paginates the sidebar without showing private or trashed documents', async () => {
     denies('GET /api/sidebar');
+    denies('GET /api/documents/home');
     const ws = await h.teamWorkspace(owner, [[member, 'member']]);
     const [shared] = await h.db
       .insert(folder)
@@ -282,6 +284,7 @@ describe('folders', () => {
         kind: 'page' as const,
         visibility: 'workspace' as const,
         createdAt: new Date(2026, 0, n + 1),
+        updatedAt: new Date(2026, 0, 25 - n),
       })),
       {
         id: 'sidebar-child',
@@ -340,6 +343,44 @@ describe('folders', () => {
     const actor = await loadActor(h.db, member.id);
     const homeFirst = await listDocumentPage(h.db, actor, ws, 0);
     const homeLast = await listDocumentPage(h.db, actor, ws, 24);
+    const desktopHome = (as: TestUser, offset: string) =>
+      call<HomePage>(
+        h.api.homePage.GET,
+        'GET',
+        `/api/documents/home?workspaceId=${ws}&offset=${offset}`,
+        { as },
+      );
+    expect((await desktopHome(outsider, '0')).status).toBe(404);
+    expect((await desktopHome(member, '-1')).status).toBe(400);
+    const homeSummaries = ({ documents }: typeof homeFirst) =>
+      documents.map(({ id, title, kind, updatedAt }) => ({ id, title, kind, updatedAt }));
+    const shellPage = (as: TestUser) =>
+      call<SidebarShellPage>(
+        h.api.sidebar.GET,
+        'GET',
+        `/api/sidebar?workspaceId=${ws}&shell=true`,
+        { as },
+      );
+    expect((await shellPage(outsider)).status).toBe(404);
+    const { body: initial } = await shellPage(member);
+    expect(initial.shared).toEqual(first.body);
+    expect(initial.home.nextOffset).toBe(24);
+    expect(initial.home.documents).toContain('sidebar-shared-0');
+    expect(initial.home.documents).toContainEqual(expect.objectContaining({ id: 'sidebar-child' }));
+    const rootNodes = [...initial.private.nodes, ...initial.shared.nodes];
+    expect(
+      initial.home.documents.map((entry) =>
+        typeof entry === 'string' ? rootNodes.find(({ id }) => id === entry)?.id : entry.id,
+      ),
+    ).toEqual(homeFirst.documents.map(({ id }) => id));
+    expect((await desktopHome(member, '0')).body).toEqual({
+      documents: homeSummaries(homeFirst),
+      nextOffset: 24,
+    });
+    expect((await desktopHome(member, '24')).body).toEqual({
+      documents: homeSummaries(homeLast),
+      nextOffset: null,
+    });
     expect(homeFirst.documents).toHaveLength(24);
     expect(homeFirst.hasMore).toBe(true);
     expect(homeLast.documents).toHaveLength(2);

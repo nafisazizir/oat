@@ -7,8 +7,9 @@ been loaded, that refresh used to chain four child-page requests even though the
 did not change any children. Live sync can independently refresh the same route.
 
 Keep the [initial loader and keyset order](folder-pagination.md), but restore the
-previously loaded children in batches of at most ten pages. Leave ordinary Load more,
-the desktop folder, and the local and live-sync refresh triggers unchanged.
+previously loaded children in batches of at most ten pages. Leave ordinary Load more
+and the local and live-sync refresh triggers unchanged. The same view is used by
+Desktop for online folders; the benchmark below covers only web.
 
 ## Acceptance and verification
 
