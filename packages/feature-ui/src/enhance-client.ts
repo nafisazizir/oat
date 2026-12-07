@@ -77,7 +77,6 @@ export function useEnhanceClient() {
     () => ({
       start: client.enhancements.enhance,
       latest: client.enhancements.latest,
-      document: client.documents.get,
       versions: client.enhancements.list,
       version: client.enhancements.get,
       restore: client.enhancements.restore,
