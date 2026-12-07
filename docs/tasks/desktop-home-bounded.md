@@ -39,6 +39,7 @@ with a stubbed preload and API; it does not exercise packaged Electron, macOS, o
 
 ## Evidence
 
+- Fast gate: format, actionlint, typecheck, lint, and unit tests passed (`ci: ok`).
 - Desktop shell, Home, workspace selection, and API proxy: 105 unit tests passed.
 - Folders, sidebar, and Home API: 15 real-Postgres integration tests passed.
 - The 5,000-note Chromium run verified the initial 24 Home and 48 sidebar rows, separate Home
