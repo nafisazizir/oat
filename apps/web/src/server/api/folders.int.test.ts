@@ -640,6 +640,7 @@ describe('folders', () => {
   });
 
   it('bounds Move to suggestions and filters deep path matches by access and subtree', async () => {
+    denies('GET /api/folders/destinations');
     const root = await folderOf(owner, {
       workspaceId: team,
       name: 'Move destinations project',
