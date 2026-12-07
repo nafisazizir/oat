@@ -14,6 +14,7 @@ import type {
   MoveFolderInput,
   FolderSummary,
   FolderContentsPage,
+  FolderDestination,
   DeleteFolderResult,
   SidebarPage,
   SidebarPageQuery,
@@ -274,6 +275,11 @@ export function createOatClient(transport: OatTransport) {
     },
     folders: {
       tree: endpoint<FolderSummary[]>()('GET', '/api/folders', workspaceQuery),
+      destinations: endpoint<FolderDestination[]>()(
+        'GET',
+        '/api/folders/destinations',
+        queryInput<{ workspaceId: string; q?: string; excludeFolderId?: string }>,
+      ),
       search: endpoint<Pick<FolderSummary, 'id' | 'name'>[]>()(
         'POST',
         '/api/folders/search',

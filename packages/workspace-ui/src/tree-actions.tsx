@@ -24,7 +24,7 @@ import { IconFolder, IconLock, IconUsers } from '@tabler/icons-react';
 import { useWorkspaceHost } from './host';
 import { hrefOf } from './routes';
 import { OatApiError } from '@oat/client';
-import type { ApiErrorBody } from '@oat/services/dto/api-types';
+import type { ApiErrorBody, FolderDestination } from '@oat/services/dto/api-types';
 import {
   createContext,
   useCallback,
@@ -49,6 +49,7 @@ import {
   type DocumentNode,
   documentNode,
   folderNode,
+  indexTreePaths,
   pathOf,
   subtreeIds,
   titleOf,
@@ -61,6 +62,10 @@ import { useTreePagination } from './tree-pagination';
 
 const isApiError = (error: unknown, code: string): error is OatApiError =>
   error instanceof OatApiError && error.code === code;
+
+type MoveTarget = Pick<DocumentNode, 'title' | 'kind' | 'visibility' | 'ownerId'> & {
+  path?: string;
+};
 
 /*
  * Every sidebar mutation (create, rename, move, trash, restore, delete) goes through here: one place
@@ -82,7 +87,7 @@ type TreeActions = {
   rename(node: DocumentNode, name: string): Promise<void>;
   openMoveDialog(node: DocumentNode): void;
   /** Move into `folderId` (`null` = root). Asks first when the item would become private. */
-  move(node: DocumentNode, folderId: string | null, folder?: DocumentNode): Promise<void>;
+  move(node: DocumentNode, folderId: string | null, folder?: MoveTarget): Promise<void>;
   /** Documents go to the trash; folders ask for confirmation, then trash their documents. */
   remove(node: DocumentNode): void;
   restore(node: DocumentNode): Promise<void>;
@@ -281,7 +286,7 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
   );
 
   const doMove = useCallback(
-    async (node: DocumentNode, folderId: string | null, makePrivate: boolean) => {
+    async (node: DocumentNode, folderId: string | null, makePrivate: boolean, path?: string) => {
       const shown = tree.apply({
         type: 'move',
         id: node.id,
@@ -303,20 +308,21 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
         throw error;
       }
       refresh();
-      const target = folderId ? pathOf(documents, folderId) : null;
+      const target = path ?? (folderId ? pathOf(documents, folderId) : null);
       toast.success(`Moved ${titleOf(node)}`, target ? { description: `Now in ${target}` } : {});
     },
     [documents, refresh, tree, client],
   );
 
   const move = useCallback(
-    async (node: DocumentNode, folderId: string | null, folder?: DocumentNode) => {
+    async (node: DocumentNode, folderId: string | null, folder?: MoveTarget) => {
       if (folderId === node.parentId) return;
       if (folderId && subtreeIds(documents, node.id).has(folderId)) {
         toast.error('A folder can’t be moved into itself');
         return;
       }
-      const target = folder ?? (folderId ? documents.find((d) => d.id === folderId) : undefined);
+      const target: MoveTarget | undefined =
+        folder ?? (folderId ? documents.find((d) => d.id === folderId) : undefined);
       const denied = (): void => {
         toast.error('You can’t move this there', {
           description:
@@ -330,7 +336,7 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
             node.kind === 'folder' ? 'this folder and everything in it' : 'this page'
           } will only be visible to you. Workspace members lose access.`,
           action: 'Move and make private',
-          run: () => doMove(node, folderId, true),
+          run: () => doMove(node, folderId, true, target?.path),
         });
       // D-18, mirrored from @oat/core so the common cases need no failing round-trip; the server
       // decides (403 / 422 confirm_private) either way.
@@ -339,7 +345,7 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
         if (node.visibility !== 'private') return askPrivate();
       }
       try {
-        await doMove(node, folderId, false);
+        await doMove(node, folderId, false, target?.path);
       } catch (error) {
         if (isApiError(error, 'confirm_private')) return askPrivate();
         if (isApiError(error, 'forbidden')) return denied();
@@ -463,15 +469,16 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
   return (
     <TreeActionsContext.Provider value={value}>
       {children}
-      <MoveDialog
-        node={moving}
-        onClose={() => setMoving(null)}
-        onPick={(folderId, folder) => {
-          const node = moving;
-          setMoving(null);
-          if (node) void move(node, folderId, folder);
-        }}
-      />
+      {moving && (
+        <MoveDialog
+          node={moving}
+          onClose={() => setMoving(null)}
+          onPick={(folderId, folder) => {
+            setMoving(null);
+            void move(moving, folderId, folder);
+          }}
+        />
+      )}
       <AlertDialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>
         <AlertDialogContent data-testid="confirm-dialog">
           <AlertDialogHeader>
@@ -504,105 +511,148 @@ export function TreeActionsProvider({ children }: { children: React.ReactNode })
   );
 }
 
-export function useWorkspaceFolders(open: boolean) {
+function useMoveDestinations(node: DocumentNode, enabled: boolean, query: string) {
   const { workspace, user } = useShellData();
   const { client } = useWorkspaceHost();
-  const enabled = useTreePagination() !== null && open;
   const workspaceId = workspace.id;
-  const userId = user.id;
-  const [read, setRead] = useState<{
-    workspaceId: string;
-    userId: string;
-    folders: DocumentNode[] | null;
-  }>();
-  if (read && (!enabled || read.workspaceId !== workspaceId || read.userId !== userId)) {
-    setRead(undefined);
-  }
+  const excludeFolderId = node.kind === 'folder' ? node.id : undefined;
+  const key = JSON.stringify([workspaceId, user.id, workspace.role, excludeFolderId, query]);
+  const [read, setRead] = useState<{ key: string; folders: FolderDestination[] | null }>();
+  const current = read?.key === key ? read : undefined;
+  if (read && !current) setRead(undefined);
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    void client.folders.tree(workspaceId, { signal: controller.signal }).then(
-      (folders) => {
-        if (!controller.signal.aborted) {
-          setRead({ workspaceId, userId, folders: folders.map(folderNode) });
-        }
-      },
-      () => {
-        if (!controller.signal.aborted) setRead({ workspaceId, userId, folders: null });
-      },
-    );
-    return () => controller.abort();
-  }, [client, enabled, userId, workspaceId]);
-  if (!enabled) return null;
-  const loaded = read?.workspaceId === workspaceId && read.userId === userId ? read : undefined;
-  return {
-    status: !loaded ? 'loading' : loaded.folders === null ? 'error' : 'ready',
-    folders: loaded?.folders ?? [],
-  } as const;
+    const load = () => {
+      void client.folders
+        .destinations(
+          { workspaceId, q: query || undefined, excludeFolderId },
+          { signal: controller.signal },
+        )
+        .then(
+          (folders) => {
+            if (!controller.signal.aborted) setRead({ key, folders });
+          },
+          () => {
+            if (!controller.signal.aborted) setRead({ key, folders: null });
+          },
+        );
+    };
+    const timer = setTimeout(load, query ? 150 : 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [client, enabled, excludeFolderId, key, query, workspaceId]);
+  return current?.folders;
 }
 
-/**
- * "Move to…": a searchable list of the workspace root and every folder the user can add to, minus the
- * item itself and (for folders) everything inside it. Private folders are marked, since moving into
- * one makes the item private (D-18).
- */
 function MoveDialog({
   node,
   onClose,
   onPick,
 }: {
-  node: DocumentNode | null;
+  node: DocumentNode;
   onClose: () => void;
-  onPick: (folderId: string | null, folder?: DocumentNode) => void;
+  onPick: (folderId: string | null, folder?: MoveTarget) => void;
 }) {
-  const { documents: shellDocuments, workspace, user } = useShellData();
-  const read = useWorkspaceFolders(node !== null);
-  const documents = read?.folders ?? shellDocuments;
-  const excluded = node ? subtreeIds(documents, node.id) : new Set<string>();
-  const folders = documents
-    .filter((d) => d.kind === 'folder' && d.access.edit && !excluded.has(d.id))
-    .map((folder) => ({ folder, path: pathOf(documents, folder.id) }))
-    .toSorted((a, b) => a.path.localeCompare(b.path));
-  const root = node ? areaOf(node, user.id) : 'private';
+  const { documents, workspace, user } = useShellData();
+  const paginated = useTreePagination() !== null;
+  const [input, setInput] = useState('');
+  const query = input.trim();
+  const remoteFolders = useMoveDestinations(node, paginated, query);
+  const localFolders = useMemo(() => {
+    if (paginated) return [];
+    const excluded = subtreeIds(documents, node.id);
+    const pathOfId = indexTreePaths(documents);
+    return documents
+      .filter(
+        (folder) => folder.kind === 'folder' && folder.access.edit && !excluded.has(folder.id),
+      )
+      .map(({ id, title: name, visibility, ownerId }) => ({
+        id,
+        name,
+        visibility,
+        ownerId,
+        path: pathOfId(id),
+      }))
+      .sort((a, b) => a.path.localeCompare(b.path));
+  }, [documents, node.id, paginated]);
+  const folders = paginated ? (remoteFolders ?? []) : localFolders;
+  const root = areaOf(node, user.id);
+  const rootLabel = root === 'private' ? 'Private (top level)' : 'Shared (top level)';
+  const rootValue = `root ${workspace.name}`;
+  const searching = paginated && !!query;
+  const showRoot =
+    node.parentId !== null &&
+    (!searching ||
+      (remoteFolders !== undefined &&
+        `${rootValue} ${rootLabel}`.toLowerCase().includes(query.toLowerCase())));
+  const rootOption = showRoot && (
+    <CommandItem value={rootValue} onSelect={() => onPick(null)}>
+      {root === 'private' ? <IconLock /> : <IconUsers />}
+      {rootLabel}
+    </CommandItem>
+  );
 
   return (
     <CommandDialog
-      open={node !== null}
+      open
       onOpenChange={(open) => !open && onClose()}
-      title={node ? `Move ${titleOf(node)}` : 'Move'}
+      title={`Move ${titleOf(node)}`}
       description="Pick a folder to move it into."
     >
-      <Command size="sm">
-        <CommandInput placeholder="Move to…" />
+      <Command size="sm" shouldFilter={!paginated}>
+        <CommandInput
+          {...(paginated ? { value: input, onValueChange: setInput, maxLength: 1000 } : {})}
+          placeholder={paginated ? 'Search folders by name or path…' : 'Move to…'}
+        />
         <CommandList data-testid="move-dialog">
-          {read && read.status !== 'ready' ? (
+          {!paginated && <CommandEmpty>No folders match.</CommandEmpty>}
+          {paginated && remoteFolders == null && (
             <p role="status" className="p-2">
-              {read.status === 'error' ? 'Couldn’t load folders' : 'Loading folders…'}
+              {remoteFolders === null
+                ? 'Couldn’t load folders'
+                : query
+                  ? 'Searching folders…'
+                  : 'Loading folders…'}
             </p>
-          ) : (
-            <CommandEmpty>No folders match.</CommandEmpty>
           )}
-          <CommandGroup heading={node ? `Move “${titleOf(node)}” to` : 'Move to'}>
-            {node?.parentId !== null && (
-              <CommandItem value={`root ${workspace.name}`} onSelect={() => onPick(null)}>
-                {root === 'private' ? <IconLock /> : <IconUsers />}
-                {root === 'private' ? 'Private (top level)' : 'Shared (top level)'}
-              </CommandItem>
-            )}
-            {folders.map(({ folder, path }) => (
-              <CommandItem
-                key={folder.id}
-                value={`${path} ${folder.id}`}
-                disabled={folder.id === node?.parentId}
-                onSelect={() => onPick(folder.id, folder)}
-              >
-                <IconFolder />
-                <span className="min-w-0 flex-1 truncate">{path}</span>
-                {folder.visibility === 'private' && (
-                  <IconLock className="text-gray-900" aria-label="Private" />
-                )}
-              </CommandItem>
-            ))}
+          {paginated && remoteFolders?.length === 0 && !showRoot && (
+            <CommandEmpty>
+              {query ? 'No folders match.' : 'Search to find more folders.'}
+            </CommandEmpty>
+          )}
+          <CommandGroup heading={`Move “${titleOf(node)}” to`}>
+            {!searching && rootOption}
+            {folders.map(({ id, name, path, visibility, ownerId }) => {
+              const title = titleOf({ title: name, kind: 'folder' });
+              const prefix = path.slice(0, -title.length);
+              return (
+                <CommandItem
+                  key={id}
+                  value={`${path} ${id}`}
+                  disabled={id === node.parentId}
+                  onSelect={() =>
+                    onPick(id, { title: name, kind: 'folder', visibility, ownerId, path })
+                  }
+                >
+                  <IconFolder />
+                  {paginated ? (
+                    <span className="flex min-w-0 flex-1" title={path}>
+                      {prefix && <span className="me-1 truncate">{prefix}</span>}
+                      <span className="max-w-full shrink-0 truncate">{title}</span>
+                    </span>
+                  ) : (
+                    <span className="min-w-0 flex-1 truncate">{path}</span>
+                  )}
+                  {visibility === 'private' && (
+                    <IconLock className="text-gray-900" aria-label="Private" />
+                  )}
+                </CommandItem>
+              );
+            })}
+            {searching && rootOption}
           </CommandGroup>
         </CommandList>
       </Command>

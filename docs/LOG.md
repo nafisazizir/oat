@@ -602,6 +602,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   callers. Chromium rendered identical Home and sidebar screens before and after.
 - 2026-12-07 · [Retry failed Desktop page loads](tasks/desktop-detail-retry.md)
   · A regular page detail 5xx now offers an in-place Retry; 403 and 404 do not.
+- 2026-12-07 · [Bound Move to destinations](tasks/move-folder-destinations.md) · Chromium on
+  an 801-folder workspace measured 801 → 1 mounted options on open and verified a move into
+  an unloaded deep folder. The fast gate hit the editor Markdown property timeout.
 - 2026-12-07 · [Audio cap confirmation](tasks/3.8-storage-settings.md#follow-up-confirm-audio-cap-deletions-against-a-fresh-estimate)
   · Storage changes invalidate the dry run and any open confirmation. The immediate sweep cannot
   exceed the authorized estimate. Verified with renderer and storage regressions plus fixture-only
@@ -614,12 +617,17 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   Verified real disk failure and success through the built renderer in Linux Chromium.
 - 2026-12-07 · [Retry a failed first Trash load](tasks/trash-first-load-retry.md)
   · Trash offers in-place recovery for the initial read; continued loading and Restore are unchanged.
+- 2026-12-07 · [Retry failed retention estimates](tasks/3.8-storage-settings.md#follow-up-retry-failed-retention-estimates)
+  · Storage shows an in-place Retry after a rejected preview and blocks Save until a fresh estimate.
 - 2026-12-07 · [Load finished Desktop transcripts on demand](tasks/desktop-lazy-transcript.md)
   · The 2,400-line Chromium fixture made zero stored transcript requests while closed (down from one,
   459,370 JSON bytes); first open, reopen, live streaming and citation focus verified.
 - 2026-12-07 · [Windowed search results](tasks/3.6-search.md#follow-up-windowed-full-search-results) ·
   with about 1,000 loaded results, the slowest 5% of scroll frames drop from 200 to 34-50 ms (4x CPU
   throttle); lists past 100 rows mount only the rows near the viewport.
+- 2026-12-07 · [Trim the web Templates gallery read](tasks/template-gallery-summary.md)
+  · At 100 custom templates, decoded HTML fell from 593,642 to 223,208 bytes.
+  The shared list API and full editor and enhancement reads are unchanged.
 - 2026-12-07 · [Hide obsolete Calendar event choices](tasks/calendar-stale-events.md)
   · Reopening the event menu shows Loading until the latest choices arrive; link eligibility is
   still checked by the server.
