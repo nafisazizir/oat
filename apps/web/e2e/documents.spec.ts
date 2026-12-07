@@ -447,9 +447,14 @@ test('Move to searches an unloaded deep path and moves a note with the keyboard'
 }) => {
   const note = await apiCreateDocument(page, { title: 'Launch checklist', kind: 'meeting' });
   const projects = await apiCreateFolder(page, { name: 'Projects' });
+  const nestedNote = await apiCreateDocument(page, {
+    title: 'Project notes',
+    folderId: projects.id,
+  });
   const current = await apiCreateFolder(page, { name: 'Current', parentId: projects.id });
   const past = await apiCreateFolder(page, { name: 'Past', parentId: projects.id });
   await apiCreateFolder(page, { name: 'Release archive', parentId: past.id });
+  const privateFolder = await apiCreateFolder(page, { name: 'Private', parentId: past.id });
   const destination = await apiCreateFolder(page, {
     name: 'Release archive',
     parentId: current.id,
@@ -496,6 +501,23 @@ test('Move to searches an unloaded deep path and moves a note with the keyboard'
   await expect(picker).toBeHidden();
   const persisted = await page.request.get(`/api/documents/${note.id}`);
   expect((await persisted.json()).folderId).toBe(destination.id);
+
+  await page.getByRole('button', { name: 'Expand Projects' }).click();
+  await rowAction(page, nestedNote.title, 'Move to…');
+  const nestedInput = page
+    .getByRole('dialog', { name: `Move ${nestedNote.title}` })
+    .getByRole('combobox');
+  await expect(picker.getByRole('option', { name: 'Private (top level)' })).toBeVisible();
+  await nestedInput.click();
+  await nestedInput.fill('Private');
+  await expect(picker.getByRole('option', { selected: true })).toHaveText(
+    'Projects / Past / Private',
+  );
+  const movedToPrivate = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === `/api/documents/${nestedNote.id}/move`,
+  );
+  await nestedInput.press('Enter');
+  expect((await (await movedToPrivate).json()).folderId).toBe(privateFolder.id);
 });
 
 test('folders: create + rename inline, move a shared page into a private folder (confirm), trash + restore', async ({

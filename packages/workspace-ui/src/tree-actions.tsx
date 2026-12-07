@@ -581,10 +581,7 @@ function MoveDialog({
   const folders = paginated ? (remoteFolders ?? []) : localFolders;
   const root = areaOf(node, user.id);
   const rootLabel = root === 'private' ? 'Private (top level)' : 'Shared (top level)';
-  const showRoot =
-    node.parentId !== null &&
-    (!paginated ||
-      `root ${workspace.name} ${rootLabel}`.toLowerCase().includes(query.toLowerCase()));
+  const showRoot = node.parentId !== null && (!paginated || !query);
 
   return (
     <CommandDialog
