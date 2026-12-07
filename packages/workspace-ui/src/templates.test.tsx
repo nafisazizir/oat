@@ -91,7 +91,23 @@ function fake(fail = false, shellData = shell) {
 describe('TemplatesGallery', () => {
   it('renders server data with host links without fetching', () => {
     const { Wrapper, load } = fake();
-    render(<TemplatesGallery initialData={list} />, { wrapper: Wrapper });
+    const summary = {
+      id: builtin.id,
+      name: builtin.name,
+      instructions: builtin.instructions,
+      isBuiltin: true,
+      sections: [{ heading: 'Summary' }],
+    };
+    render(
+      <TemplatesGallery
+        initialData={{
+          builtins: [summary],
+          custom: [{ ...summary, id: custom.id, name: custom.name, isBuiltin: false }],
+          canCreate: true,
+        }}
+      />,
+      { wrapper: Wrapper },
+    );
     expect(screen.getAllByTestId('template-card')).toHaveLength(2);
     expect(
       screen.getByRole('link', { name: 'GeneralBuilt-in A useful summary Summary' }),

@@ -3,13 +3,13 @@ import 'server-only';
 import { loadPermissionContext } from '@oat/auth';
 import { cache } from 'react';
 
-import type { TemplateDetail, TemplateList } from '@/lib/templates';
+import type { TemplateDetail } from '@/lib/templates';
 
 import { getDb } from '../db';
 import { requireSession } from '../session';
 import { getShellData } from '../shell';
 import { ApiError } from '../api/errors';
-import { getTemplate, listTemplates } from './service';
+import { getTemplate, listTemplateGallery } from './service';
 
 /** The signed-in caller, their permission context and the active workspace (deduped per request). */
 const caller = cache(async () => {
@@ -20,11 +20,13 @@ const caller = cache(async () => {
 });
 
 /** `/templates`: built-ins + the active workspace's custom templates. */
-export async function loadTemplateList(): Promise<
-  TemplateList & { workspace: { id: string; name: string } }
-> {
-  const { db, ctx, workspace } = await caller();
-  return { ...(await listTemplates(db, ctx, workspace.id)), workspace };
+export async function loadTemplateGallery() {
+  const {
+    db,
+    ctx,
+    workspace: { id, name },
+  } = await caller();
+  return { initialData: await listTemplateGallery(db, ctx, id), workspace: { id, name } };
 }
 
 /** `/templates/[id]`, or `null` when it doesn't exist or the caller can't read it (→ 404 page). */
