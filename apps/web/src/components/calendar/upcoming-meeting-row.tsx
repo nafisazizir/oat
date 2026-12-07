@@ -18,20 +18,7 @@ import { useShellData } from '@oat/workspace-ui/shell-data';
 import { ApiRequestError, request } from '@/lib/api-client';
 import { useHydrated } from '@/lib/use-hydrated';
 
-/** What a row needs (plain JSON from the server component). */
-export interface UpcomingMeetingView {
-  id: string;
-  title: string;
-  start: string;
-  end: string;
-  calendarTitle: string;
-  calendarColor: string | null;
-  people: number;
-  conferenceUrl: string | null;
-  conferenceLabel: string | null;
-  /** Already started (as of the server render). */
-  inProgress: boolean;
-}
+import type { UpcomingMeetingView } from './calendar-display';
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
