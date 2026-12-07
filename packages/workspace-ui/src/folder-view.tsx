@@ -49,6 +49,7 @@ export function FolderView({
     <PageContainer>
       <PageHeader
         title={titleOf({ title: folder.name, kind: 'folder' })}
+        wrapActions="mobile"
         eyebrow={
           <>
             <Badge variant="secondary">

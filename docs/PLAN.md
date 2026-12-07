@@ -15,6 +15,9 @@
 - [ ] Fourteenth scout finding 3: refresh the Notion copy age after saving a note.
   [task](tasks/notion-copy-age-refresh.md)
 
+- [ ] Fourteenth scout finding 8: keep the folder's New page action visible on phones.
+  [task](tasks/folder-header-wrap.md)
+
 - [ ] Thirteenth scout finding 6: stop sending unused section instructions to the web Templates gallery.
   [task](tasks/template-gallery-summary.md)
 
