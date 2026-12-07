@@ -27,15 +27,17 @@ pnpm dev:up postgres redis mailpit oauth && DATABASE_URL=postgres://oat:oat@loca
 
 ## Design notes
 
-Cap the speaker label at one third of the content width. Long labels use an ellipsis and retain the
-full name in the text and native tooltip. The timestamp and short labels stay inline.
+Below `sm`, place the timestamp and speaker on their own line so the excerpt can use the full
+content width. At `sm` and above, keep the inline layout and cap the speaker at one third of the
+content width. Truncated labels retain the full name in the text and native tooltip.
 
 ## Evidence
 
-The Chromium regression measured 0px for the long-label excerpt before the fix (expected at least
-90px). Real before/after runs used a disposable Postgres database with two seeded Brightsmile
-segments. At 320px in light and dark, the long-label excerpt grew from 0px to 98.7px and document
-width fell from 540px to 320px. The Riley excerpt stayed at 141px. At 390px the long-label excerpt
-grew from 0px to 145.3px without overflow; at 1280px it grew from 104px to 311px and showed the full
+Real Chromium before/after runs against `origin/main` (`204b45a9`) and the feature branch used a
+disposable Postgres database with two seeded Brightsmile segments. At 320px in light and dark,
+the long-label excerpt grew from 0px to 220px, the Riley excerpt from 141px to 220px, and document
+width fell from 540px to 320px. The regression requires at least 210px for both excerpts, checks
+the highlighted term fits, and checks for horizontal overflow. At 390px both excerpts use 290px
+with no overflow. At 1280px the long-label excerpt grew from 104px to 311px and showed the full
 matching sentence. Physical devices, other browser engines, and the native Electron app were not
 tested.

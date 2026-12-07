@@ -87,12 +87,14 @@ const TranscriptRow = memo(function TranscriptRow({ hit }: { hit: TranscriptHit 
             {formatDay(hit.updatedAt)}
           </span>
         </div>
-        <p className="flex gap-2 text-copy-14 text-gray-1000">
-          <span className="shrink-0 text-copy-14-mono text-gray-900 tabular-nums">
-            {formatTimestamp(hit.startMs)}
-          </span>
-          <span className="max-w-1/3 shrink-0 truncate text-gray-900" title={speaker}>
-            {speaker}
+        <p className="flex flex-col gap-1 text-copy-14 text-gray-1000 sm:flex-row sm:gap-2">
+          <span className="flex min-w-0 gap-2 sm:contents">
+            <span className="shrink-0 text-copy-14-mono text-gray-900 tabular-nums">
+              {formatTimestamp(hit.startMs)}
+            </span>
+            <span className="truncate text-gray-900 sm:max-w-1/3 sm:shrink-0" title={speaker}>
+              {speaker}
+            </span>
           </span>
           <Highlight className="line-clamp-2 min-w-0" html={hit.snippetHtml} />
         </p>

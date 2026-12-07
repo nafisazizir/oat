@@ -322,8 +322,8 @@ test('transcript excerpts stay visible beside long speaker labels on phones', as
         excerptEnd: excerpt.right,
       };
     });
-    expect(excerptWidth, `excerpt width beside ${speaker}`).toBeGreaterThanOrEqual(90);
-    expect(matchEnd, `highlight fits beside ${speaker}`).toBeLessThanOrEqual(excerptEnd);
+    expect(excerptWidth, `excerpt width for ${speaker}`).toBeGreaterThanOrEqual(210);
+    expect(matchEnd, `highlight fits for ${speaker}`).toBeLessThanOrEqual(excerptEnd);
   }
 
   const { clientWidth, scrollWidth } = await page.evaluate(() => ({

@@ -644,3 +644,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Keep transcript excerpts visible beside long speaker labels](tasks/search-speaker-label.md)
   · At 320px, the long-label excerpt grew from 0px to 98.7px and the page no longer scrolls
   sideways. The short-label row is unchanged in light and dark.
+- 2026-12-07 · [Give phone transcript excerpts the full line](tasks/search-speaker-label.md)
+  · Stacking the timestamp and speaker above the match gives both excerpts 220px at 320px,
+  versus 0px and 141px on main. The 1280px layout stays inline.
