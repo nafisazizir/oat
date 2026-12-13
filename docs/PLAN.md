@@ -9,6 +9,9 @@
 - [ ] Fifteenth scout finding 5: remove stale Desktop playback tests and docs.
   [task](tasks/desktop-stale-playback.md)
 
+- [ ] Sixteenth scout finding 3: stop vocabulary saves in a second tab undoing saved Profile edits.
+  [task](tasks/profile-partial-save.md)
+
 - [ ] Thirteenth scout finding 8: name each Trash Restore button by its note and preserve keyboard focus.
   [task](tasks/trash-restore-names.md)
 

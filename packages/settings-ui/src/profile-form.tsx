@@ -93,7 +93,14 @@ export function ProfileForm({ profile }: { profile: ProfileDto }) {
       : terms.some((term) => term.length > PROFILE_LIMITS.vocabularyTermLength)
         ? `Keep each term to ${PROFILE_LIMITS.vocabularyTermLength} characters or fewer.`
         : null;
-  const dirty = JSON.stringify(form) !== JSON.stringify(toForm(saved));
+  const baseline = toForm(saved);
+  const patch: ProfileInput = {};
+  if (form.name !== baseline.name) patch.name = form.name;
+  if (form.role !== baseline.role) patch.role = form.role;
+  if (form.team !== baseline.team) patch.team = form.team;
+  if (form.about !== baseline.about) patch.about = form.about;
+  if (form.vocabulary !== baseline.vocabulary) patch.vocabulary = terms;
+  const dirty = Object.keys(patch).length > 0;
   const nameMissing = !form.name.trim();
   const saveDisabled = !dirty || nameMissing || pending || vocabularyError !== null;
 
@@ -111,10 +118,7 @@ export function ProfileForm({ profile }: { profile: ProfileDto }) {
         if (saveDisabled) return;
         startTransition(async () => {
           try {
-            const next = await client.profile.update({
-              ...form,
-              vocabulary: terms,
-            } satisfies ProfileInput);
+            const next = await client.profile.update(patch);
             setSaved(next);
             remember(settingsCacheKeys.profile, next);
             setForm(toForm(next));
