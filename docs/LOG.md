@@ -668,3 +668,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Stop vocabulary saves undoing Profile edits](tasks/profile-partial-save.md)
   · Profile now submits only changed fields and `PUT /api/profile` / `saveUserProfile` leave omitted
   fields untouched; verified with a two-tab Playwright E2E regression and DB/API integration tests.
+- 2026-12-07 · [Highlight the clicked transcript search hit](tasks/search-hit-segment.md)
+  · Full Search and the command palette preserve the segment ID and fallback timestamp. Local
+  Chromium verified both clicks select the intended line when two lines start in the same second.

@@ -22,6 +22,7 @@ import {
   formatTimestamp,
   MAX_SEARCH_QUERY_LENGTH,
   searchResultCount,
+  transcriptHitTarget,
   type NoteHit,
   type SearchResponse,
   type SearchSection,
@@ -73,7 +74,7 @@ const TranscriptRow = memo(function TranscriptRow({ hit }: { hit: TranscriptHit 
   const speaker = hit.speakerLabel ?? (hit.source === 'mic' ? 'Me' : 'Them');
   return (
     <TargetLink
-      target={{ kind: 'document', id: hit.documentId, timeMs: hit.startMs }}
+      target={transcriptHitTarget(hit)}
       className={rowClass}
       data-testid="search-page-transcript"
     >

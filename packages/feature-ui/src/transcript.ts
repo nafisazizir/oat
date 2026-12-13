@@ -1,7 +1,7 @@
 /**
  * Transcript deep links (6.4): `/d/<id>?t=<seconds>&seg=<segment id>` opens a meeting note with its transcript
- * scrolled to that moment (search hits from 3.6 carry `t` only; citations carry both). `block=<id>` scrolls
- * the note itself to a block.
+ * scrolled to that moment (search hits and citations carry both parameters). `block=<id>` scrolls the
+ * note itself to a block.
  */
 
 import type { TranscriptLine } from '@oat/services/dto/meeting';
