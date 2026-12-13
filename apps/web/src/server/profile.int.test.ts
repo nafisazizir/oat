@@ -103,16 +103,58 @@ describe('/api/profile', () => {
     expect((await get(alice)).body.about).not.toBe('hacked');
   });
 
-  it('enforces the length limits', async () => {
+  it('partial PUT updates only supplied fields and leaves omitted fields intact', async () => {
+    await put(alice, {
+      name: 'Riley Chen',
+      role: 'Pilot lead',
+      team: 'Implementation',
+      about: 'Healthcare pilots.',
+      vocabulary: [],
+    });
+
+    const roleSave = await put(alice, { role: 'Implementation lead' });
+    expect(roleSave.status, JSON.stringify(roleSave.error)).toBe(200);
+    expect(roleSave.body).toMatchObject({
+      name: 'Riley Chen',
+      role: 'Implementation lead',
+      team: 'Implementation',
+      about: 'Healthcare pilots.',
+      vocabulary: [],
+    });
+
+    const vocabSave = await put(alice, { vocabulary: ['Brightsmile', 'brightsmile'] });
+    expect(vocabSave.status, JSON.stringify(vocabSave.error)).toBe(200);
+    expect(vocabSave.body).toMatchObject({
+      name: 'Riley Chen',
+      role: 'Implementation lead',
+      team: 'Implementation',
+      about: 'Healthcare pilots.',
+      vocabulary: ['Brightsmile'],
+    });
+
+    const nameSave = await put(alice, { name: 'Riley A. Chen' });
+    expect(nameSave.status, JSON.stringify(nameSave.error)).toBe(200);
+    expect(nameSave.body).toMatchObject({
+      name: 'Riley A. Chen',
+      role: 'Implementation lead',
+      team: 'Implementation',
+      about: 'Healthcare pilots.',
+      vocabulary: ['Brightsmile'],
+    });
+  });
+
+  it('enforces the length limits and rejects empty updates', async () => {
     for (const body of [
       { ...ALICE, name: 'x'.repeat(101) },
       { ...ALICE, name: '' },
       { ...ALICE, name: '   ' },
+      { name: '   ' },
       { ...ALICE, about: 'x'.repeat(1001) },
       { ...ALICE, vocabulary: Array.from({ length: 101 }, (_, i) => `t${i}`) },
       { ...ALICE, vocabulary: ['x'.repeat(61)] },
+      { vocabulary: ['x'.repeat(61)] },
       { ...ALICE, role: 42 },
-      { name: 'only a name' },
+      {},
     ]) {
       const res = await put(alice, body);
       expect(res.status, JSON.stringify(body).slice(0, 80)).toBe(400);

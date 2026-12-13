@@ -12,6 +12,9 @@
 - [ ] Fifteenth scout finding 5: remove stale Desktop playback tests and docs.
   [task](tasks/desktop-stale-playback.md)
 
+- [ ] Sixteenth scout finding 3: stop vocabulary saves in a second tab undoing saved Profile edits.
+  [task](tasks/profile-partial-save.md)
+
 - [ ] Thirteenth scout finding 8: name each Trash Restore button by its note and preserve keyboard focus.
   [task](tasks/trash-restore-names.md)
 
@@ -20,6 +23,9 @@
 
 - [ ] Fourteenth scout finding 5: stop the Calendar event menu offering obsolete events.
   [task](tasks/calendar-stale-events.md)
+
+- [ ] Fifteenth scout finding 2: dismiss the mobile web sidebar after navigating to a note.
+  [task](tasks/mobile-sidebar-navigation.md)
 
 - [ ] Fourteenth scout finding 4: list Desktop conflicted copies without reading note bodies.
   [task](tasks/desktop-conflict-summaries.md)
@@ -65,6 +71,9 @@
 
 - [ ] Twelfth scout finding 10: remove the unused desktop meeting list.
   [task](tasks/remove-meeting-list.md)
+
+- [ ] Fourteenth scout finding 7: confirm Notion updates without naming the default destination.
+  [task](tasks/notion-update-toast.md)
 
 - [ ] Fourteenth scout finding 2: roll back Desktop Auto-stop when its settings write fails.
   [task](tasks/desktop-auto-stop-save.md)

@@ -595,6 +595,8 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Reduce Motion for spinners](tasks/spinner-reduced-motion.md) · Local Chromium
   showed a stationary palette loader under Reduce Motion in light and dark; the released search
   still returned its result. Toast and desktop sync loaders now use the same shared spinner.
+- 2026-12-07 · [Notion update toast](tasks/notion-update-toast.md) · Notion updates confirm the
+  original page without naming the default destination; first sends still show their destination.
 - 2026-12-07 · [Responsive large search](tasks/3.6-search.md#follow-up-responsive-search-with-a-thousand-loaded-results) ·
   with about 1,000 loaded results, typing drops from 296 to 80 ms per keystroke and Load more from about
   450 to 160 ms (4x CPU throttle); rows are memoized and both tab panels stay mounted.
@@ -640,6 +642,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   The shared list API and full editor and enhancement reads are unchanged.
 - 2026-12-07 · [Keep New page visible on phones](tasks/folder-header-wrap.md) · Long folder titles
   wrap above the action without widening a 320px page; the 1280px desktop view is pixel-identical.
+- 2026-12-07 · [Dismiss the mobile sidebar after navigation](tasks/mobile-sidebar-navigation.md)
+  · Tapping a note in the drawer now reveals it once navigation commits. Verified in light and dark
+  touch Chromium; the desktop web comparison is pixel-identical.
 - 2026-12-07 · [Hide obsolete Calendar event choices](tasks/calendar-stale-events.md)
   · Reopening the event menu shows Loading until the latest choices arrive; link eligibility is
   still checked by the server.
@@ -660,6 +665,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Give phone transcript excerpts the full line](tasks/search-speaker-label.md)
   · Stacking the timestamp and speaker above the match gives both excerpts 220px at 320px,
   versus 0px and 141px on main. The 1280px layout stays inline.
+- 2026-12-07 · [Stop vocabulary saves undoing Profile edits](tasks/profile-partial-save.md)
+  · Profile now submits only changed fields and `PUT /api/profile` / `saveUserProfile` leave omitted
+  fields untouched; verified with a two-tab Playwright E2E regression and DB/API integration tests.
 - 2026-12-07 · [Highlight the clicked transcript search hit](tasks/search-hit-segment.md)
   · Full Search and the command palette preserve the segment ID and fallback timestamp. Local
   Chromium verified both clicks select the intended line when two lines start in the same second.

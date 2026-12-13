@@ -17,23 +17,35 @@ export { type AiProfile, aiProfile, profileKeyterms } from '@oat/services/profil
 const text = (max: number, label: string) =>
   z.string().max(max, `${label}: keep it under ${max} characters.`);
 
-const ProfileBody = z.strictObject({
-  // Same rule as Better Auth's update-user (5.5): trimmed, 1–100 characters.
-  name: z
-    .string()
-    .trim()
-    .min(1, 'Name: enter your name.')
-    .max(PROFILE_LIMITS.name, `Name: keep it under ${PROFILE_LIMITS.name} characters.`),
-  role: text(PROFILE_LIMITS.role, 'Role'),
-  team: text(PROFILE_LIMITS.team, 'Team'),
-  about: text(PROFILE_LIMITS.about, 'What you care about'),
-  vocabulary: z
-    .array(text(PROFILE_LIMITS.vocabularyTermLength, 'Each term'))
-    .max(
-      PROFILE_LIMITS.vocabularyTerms,
-      `Terms: at most ${PROFILE_LIMITS.vocabularyTerms} names and terms.`,
-    ),
-});
+const ProfileBody = z
+  .strictObject({
+    // Same rule as Better Auth's update-user (5.5): trimmed, 1–100 characters.
+    name: z
+      .string()
+      .trim()
+      .min(1, 'Name: enter your name.')
+      .max(PROFILE_LIMITS.name, `Name: keep it under ${PROFILE_LIMITS.name} characters.`)
+      .optional(),
+    role: text(PROFILE_LIMITS.role, 'Role').optional(),
+    team: text(PROFILE_LIMITS.team, 'Team').optional(),
+    about: text(PROFILE_LIMITS.about, 'What you care about').optional(),
+    vocabulary: z
+      .array(text(PROFILE_LIMITS.vocabularyTermLength, 'Each term'))
+      .max(
+        PROFILE_LIMITS.vocabularyTerms,
+        `Terms: at most ${PROFILE_LIMITS.vocabularyTerms} names and terms.`,
+      )
+      .optional(),
+  })
+  .refine(
+    (body) =>
+      body.name !== undefined ||
+      body.role !== undefined ||
+      body.team !== undefined ||
+      body.about !== undefined ||
+      body.vocabulary !== undefined,
+    { message: 'Provide at least one profile field to update.' },
+  );
 
 export function createProfileApi(deps: ApiDeps) {
   return {
