@@ -34,9 +34,11 @@ export async function listFolderPage(
   actor: Actor,
   folderId: string,
   cursor: string | null,
+  pages = 1,
 ) {
   const parent = await readableFolder(db, actor, folderId);
   const after = cursor === null ? null : decodeCursor(cursor);
+  const pageSize = DOCUMENT_PAGE_SIZE * pages;
   const cursorTime = (column: typeof folder.createdAt | typeof document.createdAt) =>
     sql<string>`to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
   const afterRow = (kind: 'folder' | 'document', table: typeof folder | typeof document) =>
@@ -59,8 +61,8 @@ export async function listFolderPage(
             ),
           )
           .orderBy(asc(folder.createdAt), asc(folder.id))
-          .limit(DOCUMENT_PAGE_SIZE + 1);
-  const remaining = DOCUMENT_PAGE_SIZE - folders.length;
+          .limit(pageSize + 1);
+  const remaining = pageSize - folders.length;
   const documents =
     remaining < 0
       ? []
@@ -79,7 +81,7 @@ export async function listFolderPage(
           .orderBy(asc(document.createdAt), asc(document.id))
           .limit(remaining + 1);
 
-  const folderPage = folders.slice(0, DOCUMENT_PAGE_SIZE);
+  const folderPage = folders.slice(0, pageSize);
   const documentPage = documents.slice(0, Math.max(0, remaining));
   const last = documentPage.at(-1) ?? folderPage.at(-1);
   return {
@@ -91,7 +93,7 @@ export async function listFolderPage(
       .filter((row) => canReadDocument(actor.ctx, row))
       .map((row) => toSummary(actor, row)),
     nextCursor:
-      last && folders.length + documents.length > DOCUMENT_PAGE_SIZE
+      last && folders.length + documents.length > pageSize
         ? JSON.stringify([documentPage.length ? 'document' : 'folder', last.cursorTime, last.id])
         : null,
   };

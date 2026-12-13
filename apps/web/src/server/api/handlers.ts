@@ -9,6 +9,7 @@ import {
 import { listFolderPage } from '@oat/services/folder-pages';
 import {
   HOME_PAGE_SIZE,
+  MAX_FOLDER_CHILDREN_PAGES,
   SIDEBAR_ID_BATCH_SIZE,
   TRASH_LOOKUP_BATCH_SIZE,
   type FolderContents,
@@ -73,13 +74,14 @@ import { type ApiDeps, apiRoute, readJson } from './route';
  *   POST   /api/folders                              create → 201 FolderSummary
  *   PATCH  /api/folders/:id                          { name }
  *   DELETE /api/folders/:id                          delete folder + subfolders, trash their documents
- *   GET    /api/folders/:id/children                 one page of readable direct children
+ *   GET    /api/folders/:id/children                 readable direct children (one page by default)
  *   POST   /api/folders/:id/move                     { parentId, makePrivate? }
  *   GET    /api/workspaces/:id/export                 my own notes in that workspace, as a zip of Markdown
  *                                                    (D-36; 404 unless I am a member)
  */
 
 const Id = z.string().min(1).max(100);
+const FolderChildrenPages = z.coerce.number().int().min(1).max(MAX_FOLDER_CHILDREN_PAGES);
 const PageOffset = z.coerce.number().int().min(0).max(2_147_483_000);
 const Title = z.string().max(1000);
 /** TipTap JSON; the shape is checked by `validateDoc` in the data layer. */
@@ -372,11 +374,14 @@ export function createApi(deps: ApiDeps, options: { rateLimiter?: () => RateLimi
     },
     folderChildren: {
       GET: apiRoute<IdParams>(deps, async ({ db, actor, params, url }) => {
+        const pages = FolderChildrenPages.safeParse(url.searchParams.get('pages') ?? 1);
+        if (!pages.success) throw badRequest('Invalid folder page count.');
         const { folder, folders, documents, nextCursor } = await listFolderPage(
           db,
           actor,
           params.id,
           url.searchParams.get('cursor'),
+          pages.data,
         );
         return {
           folder,

@@ -5,7 +5,11 @@ import { Button } from '@oat/ui/components/button';
 import { FolderView } from './folder-view';
 import { useWorkspaceHost } from './host';
 
-import type { FolderContentsPage, FolderSummary } from '@oat/services/dto/api-types';
+import {
+  MAX_FOLDER_CHILDREN_PAGES,
+  type FolderContentsPage,
+  type FolderSummary,
+} from '@oat/services/dto/api-types';
 
 function appendPage(current: FolderContentsPage, next: FolderContentsPage): FolderContentsPage {
   const seen = new Set(current.nodes.map(({ id }) => id));
@@ -51,8 +55,13 @@ export function PagedFolderView({
     async function refreshPages() {
       let refreshed = initial;
       try {
-        for (let i = 1; i < pageCount && refreshed.nextCursor !== null; i++) {
-          const next = await client.folders.children(id, refreshed.nextCursor, { signal });
+        for (
+          let i = 1;
+          i < pageCount && refreshed.nextCursor !== null;
+          i += MAX_FOLDER_CHILDREN_PAGES
+        ) {
+          const pages = Math.min(pageCount - i, MAX_FOLDER_CHILDREN_PAGES);
+          const next = await client.folders.children(id, refreshed.nextCursor, { pages, signal });
           refreshed = appendPage(refreshed, next);
         }
         if (!signal.aborted) {
