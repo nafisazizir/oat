@@ -118,8 +118,8 @@ const EXPECTED_ON_404 = [
 ];
 
 /** A browser context with no cookies at all (a stranger who got the link). */
-async function stranger(browser: Browser) {
-  const context = await browser.newContext();
+async function stranger(browser: Browser, options?: Parameters<Browser['newContext']>[0]) {
+  const context = await browser.newContext(options);
   const page = hydrationAware(await context.newPage());
   const errors: string[] = [];
   page.on('console', (m) => {
@@ -590,6 +590,108 @@ test('anonymous readers can reach transcript line 5,001 in bounded pages', async
   expect((await anon.context.request.get(disabled.href)).status()).toBe(404);
   expect(anon.errors).toEqual([]);
   await anon.context.close();
+});
+
+test('public transcript wraps a long URL without widening the phone viewport', async ({
+  page,
+  baseURL,
+  browser,
+}, testInfo) => {
+  const doc = await apiCreateDocument(page, { title: 'Clinic pilot handoff', kind: 'meeting' });
+  const note = 'The Lakeside team will test patient reminders before the Tuesday launch.';
+  expect(
+    (
+      await apiUpdateDocument(page, doc.id, {
+        baseVersion: doc.version,
+        contentJson: {
+          type: 'doc',
+          content: [{ type: 'paragraph', content: [{ type: 'text', text: note }] }],
+        },
+      })
+    ).status(),
+  ).toBe(200);
+
+  const url =
+    'https://example.com/pilots/lakeside?campaign=patient-reminder-dry-run&' +
+    'tracking=eyJjbGluaWMiOiJsYWtlc2lkZSIsInBpbG90IjoicGF0aWVudC1yZW1pbmRlcnMiLCJwaGFzZSI6ImRyeS1ydW4iLCJhdWRpZW5jZSI6ImZyb250LWRlc2sifQ';
+  const lines = [
+    { speakerLabel: 'Dana', text: 'Let’s run through the reminder flow on Monday.' },
+    { speakerLabel: 'Riley', text: url },
+    { speakerLabel: 'Dana', text: 'I’ll send the checklist to the front desk.' },
+  ];
+  const db = createDb(readFileSync(databaseUrlFile(new URL(baseURL!).port), 'utf8').trim(), {
+    max: 1,
+  });
+  try {
+    const [recording] = await db
+      .insert(meeting)
+      .values({
+        documentId: doc.id,
+        startedAt: new Date('2026-12-04T15:00:00Z'),
+        endedAt: new Date('2026-12-04T15:18:00Z'),
+      })
+      .returning({ id: meeting.id });
+    await db.insert(transcriptSegment).values(
+      lines.map((line, index) => ({
+        ...line,
+        id: `${doc.id}-${index}`,
+        meetingId: recording!.id,
+        source: index === 1 ? ('mic' as const) : ('system' as const),
+        startMs: (index + 1) * 9_000,
+        endMs: (index + 1) * 9_000 + 3_000,
+      })),
+    );
+  } finally {
+    await db.$client.end();
+  }
+
+  const shared = await page.request.patch(`/api/documents/${doc.id}/share`, {
+    headers: { origin: baseURL! },
+    data: { visibility: 'link', shareTranscript: true } satisfies UpdateSharingInput,
+  });
+  expect(shared.status()).toBe(200);
+  const { sharePath } = (await shared.json()) as DocumentSharing;
+  for (const width of [320, 390]) {
+    const anon = await stranger(browser, {
+      viewport: { width, height: 820 },
+      isMobile: true,
+      hasTouch: true,
+      colorScheme: 'light',
+    });
+    try {
+      expect((await anon.page.goto(new URL(sharePath!, baseURL).href))?.status()).toBe(200);
+      await expect(anon.page.getByTestId('shared-content')).toContainText(note);
+      const transcript = anon.page.getByTestId('shared-transcript');
+      await expect(transcript.getByRole('listitem').locator('p')).toHaveText(
+        lines.map(({ text }) => text),
+      );
+      await anon.page.evaluate(() => document.fonts.ready);
+      const { viewport, documentWidth } = await anon.page.evaluate(() => ({
+        viewport: document.documentElement.clientWidth,
+        documentWidth: document.documentElement.scrollWidth,
+      }));
+      expect(viewport).toBe(width);
+      expect
+        .soft(documentWidth, `document width at a ${width}px viewport`)
+        .toBeLessThanOrEqual(width);
+
+      if (process.env.E2E_SCREENSHOTS) {
+        for (const theme of ['light', 'dark'] as const) {
+          await anon.page.emulateMedia({ colorScheme: theme });
+          const html = anon.page.locator('html');
+          if (theme === 'dark') await expect(html).toHaveClass(/\bdark\b/);
+          else await expect(html).not.toHaveClass(/\bdark\b/);
+          await anon.page.screenshot({
+            path: testInfo.outputPath(`public-transcript-${width}-${theme}.png`),
+            style: 'nextjs-portal { display: none !important; }',
+          });
+        }
+      }
+      expect(anon.errors).toEqual([]);
+    } finally {
+      await anon.context.close();
+    }
+  }
 });
 
 test.describe('optimistic sharing', () => {

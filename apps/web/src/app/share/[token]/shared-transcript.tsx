@@ -70,7 +70,7 @@ export function SharedTranscript({
       ) : (
         <ol ref={list} className="flex flex-col gap-3">
           {lines.map((line, index) => (
-            <li key={index} tabIndex={-1} className="grid grid-cols-[3.5rem_1fr] gap-x-3">
+            <li key={index} tabIndex={-1} className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-3">
               <span className="pt-px text-copy-13-mono text-gray-900 tabular-nums">
                 {offset(line.startMs)}
               </span>
@@ -84,7 +84,7 @@ export function SharedTranscript({
                 >
                   {line.speaker}
                 </span>
-                <p className="text-copy-14 text-gray-1000">{line.text}</p>
+                <p className="text-copy-14 wrap-break-word text-gray-1000">{line.text}</p>
               </div>
             </li>
           ))}

@@ -668,3 +668,6 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Stop vocabulary saves undoing Profile edits](tasks/profile-partial-save.md)
   · Profile now submits only changed fields and `PUT /api/profile` / `saveUserProfile` leave omitted
   fields untouched; verified with a two-tab Playwright E2E regression and DB/API integration tests.
+- 2026-12-07 · [Wrap long URLs in public transcripts](tasks/public-transcript-wrap.md) · At 320px
+  and 390px in Chromium, the signed-out share page fits the phone viewport with the complete URL
+  still visible in the transcript.
