@@ -41,15 +41,23 @@ export function WorkspaceGeneralForm({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const dirty = name.trim() !== workspace.name || icon !== workspace.icon;
+  const nameChanged = name.trim() !== workspace.name;
+  const iconChanged = icon !== workspace.icon;
+  const dirty = nameChanged || iconChanged;
 
   return (
     <form
       className="flex flex-col gap-6"
       onSubmit={(event) => {
         event.preventDefault();
+        if (!canEdit || !dirty || pending) return;
         startTransition(async () => {
-          const result = await run(() => client.workspaces.update(workspace.id, { name, icon }));
+          const result = await run(() =>
+            client.workspaces.update(workspace.id, {
+              ...(nameChanged && { name: name.trim() }),
+              ...(iconChanged && { icon }),
+            }),
+          );
           if (!result.ok) {
             setError(result.error);
             return;

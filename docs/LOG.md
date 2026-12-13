@@ -643,6 +643,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Hide obsolete Calendar event choices](tasks/calendar-stale-events.md)
   · Reopening the event menu shows Loading until the latest choices arrive; link eligibility is
   still checked by the server.
+- 2026-12-07 · [Preserve workspace renames during icon saves](tasks/workspace-icon-save.md) ·
+  A two-tab Chromium regression showed the stale tab now saves only the icon, preserving the
+  name already saved in the other tab.
 - 2026-12-07 · [Name Trash Restore buttons](tasks/trash-restore-names.md)
   · Local Chromium verified note-specific accessible names and keyboard focus moving to the next or previous Restore button, then Close when the last row is restored.
 - 2026-12-07 · [Remove stale Desktop playback tests and docs](tasks/desktop-stale-playback.md)
@@ -651,6 +654,12 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Recover Desktop meeting edits after failed local saves](tasks/desktop-meeting-save-recovery.md)
   · Home still opens during a locked write. Reopening the meeting restores the draft and retries
   the SQLite write without retyping.
+- 2026-12-07 · [Keep transcript excerpts visible beside long speaker labels](tasks/search-speaker-label.md)
+  · At 320px, the long-label excerpt grew from 0px to 98.7px and the page no longer scrolls
+  sideways. The short-label row is unchanged in light and dark.
+- 2026-12-07 · [Give phone transcript excerpts the full line](tasks/search-speaker-label.md)
+  · Stacking the timestamp and speaker above the match gives both excerpts 220px at 320px,
+  versus 0px and 141px on main. The 1280px layout stays inline.
 - 2026-12-07 · [Highlight the clicked transcript search hit](tasks/search-hit-segment.md)
   · Full Search and the command palette preserve the segment ID and fallback timestamp. Local
   Chromium verified both clicks select the intended line when two lines start in the same second.
