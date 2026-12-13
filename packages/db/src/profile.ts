@@ -19,42 +19,52 @@ export interface UserProfile {
 }
 
 export interface UserProfileInput {
-  name: string;
-  role: string;
-  team: string;
-  about: string;
-  vocabulary: readonly string[];
+  name?: string;
+  role?: string;
+  team?: string;
+  about?: string;
+  vocabulary?: readonly string[];
+}
+
+export interface NormalizedProfileInput {
+  name?: string;
+  role?: string;
+  team?: string;
+  about?: string;
+  vocabulary?: string[];
 }
 
 const oneLine = (value: string, max: number) => value.replace(/\s+/g, ' ').trim().slice(0, max);
 
 /** Trims, collapses whitespace, caps lengths, drops empty and duplicate (case-insensitive) terms. */
-export function normalizeProfileInput(
-  input: UserProfileInput,
-): UserProfileInput & { vocabulary: string[] } {
-  const seen = new Set<string>();
-  const vocabulary: string[] = [];
-  for (const raw of input.vocabulary) {
-    const term = oneLine(raw, PROFILE_LIMITS.vocabularyTermLength);
-    const key = term.toLowerCase();
-    if (!term || seen.has(key)) continue;
-    seen.add(key);
-    vocabulary.push(term);
-    if (vocabulary.length === PROFILE_LIMITS.vocabularyTerms) break;
-  }
-  return {
-    name: oneLine(input.name, PROFILE_LIMITS.name),
-    role: oneLine(input.role, PROFILE_LIMITS.role),
-    team: oneLine(input.team, PROFILE_LIMITS.team),
+export function normalizeProfileInput(input: UserProfileInput): NormalizedProfileInput {
+  const out: NormalizedProfileInput = {};
+  if (input.name !== undefined) out.name = oneLine(input.name, PROFILE_LIMITS.name);
+  if (input.role !== undefined) out.role = oneLine(input.role, PROFILE_LIMITS.role);
+  if (input.team !== undefined) out.team = oneLine(input.team, PROFILE_LIMITS.team);
+  if (input.about !== undefined) {
     // Paragraphs allowed; trailing spaces and runs of blank lines are not.
-    about: input.about
+    out.about = input.about
       .replace(/\r\n?/g, '\n')
       .replace(/[ \t]+$/gm, '')
       .replace(/\n{3,}/g, '\n\n')
       .trim()
-      .slice(0, PROFILE_LIMITS.about),
-    vocabulary,
-  };
+      .slice(0, PROFILE_LIMITS.about);
+  }
+  if (input.vocabulary !== undefined) {
+    const seen = new Set<string>();
+    const vocabulary: string[] = [];
+    for (const raw of input.vocabulary) {
+      const term = oneLine(raw, PROFILE_LIMITS.vocabularyTermLength);
+      const key = term.toLowerCase();
+      if (!term || seen.has(key)) continue;
+      seen.add(key);
+      vocabulary.push(term);
+      if (vocabulary.length === PROFILE_LIMITS.vocabularyTerms) break;
+    }
+    out.vocabulary = vocabulary;
+  }
+  return out;
 }
 
 /** The user's profile (empty fields when never saved); `undefined` for an unknown user. */
@@ -84,23 +94,37 @@ export async function getUserProfile(db: Db, userId: string): Promise<UserProfil
   };
 }
 
-/** Saves the profile (normalised) and the display name, in one transaction. */
+/**
+ * Saves the supplied profile fields (normalised) and/or display name in one transaction.
+ * Omitted fields are left untouched; concurrent edits to the same field are last-write-wins.
+ */
 export async function saveUserProfile(
   db: Db,
   userId: string,
   input: UserProfileInput,
 ): Promise<UserProfile> {
   const clean = normalizeProfileInput(input);
+  if (Object.keys(clean).length === 0) {
+    throw new RangeError('saveUserProfile: provide at least one field to update');
+  }
   // Same rule as Better Auth's update-user (5.5): a display name is 1–100 characters after trimming.
-  if (!clean.name) throw new RangeError('saveUserProfile: the name is required');
+  if (clean.name !== undefined && !clean.name) {
+    throw new RangeError('saveUserProfile: the name is required');
+  }
   await db.transaction(async (tx) => {
-    await tx.update(user).set({ name: clean.name }).where(eq(user.id, userId));
-    const fields = {
-      role: clean.role,
-      team: clean.team,
-      about: clean.about,
-      vocabulary: clean.vocabulary,
-    };
+    if (clean.name !== undefined) {
+      await tx.update(user).set({ name: clean.name }).where(eq(user.id, userId));
+    }
+    const fields: {
+      role?: string;
+      team?: string;
+      about?: string;
+      vocabulary?: string[];
+    } = {};
+    if (clean.role !== undefined) fields.role = clean.role;
+    if (clean.team !== undefined) fields.team = clean.team;
+    if (clean.about !== undefined) fields.about = clean.about;
+    if (clean.vocabulary !== undefined) fields.vocabulary = clean.vocabulary;
     await tx
       .insert(userProfile)
       .values({ userId, ...fields })

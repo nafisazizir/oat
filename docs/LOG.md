@@ -595,6 +595,8 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Reduce Motion for spinners](tasks/spinner-reduced-motion.md) · Local Chromium
   showed a stationary palette loader under Reduce Motion in light and dark; the released search
   still returned its result. Toast and desktop sync loaders now use the same shared spinner.
+- 2026-12-07 · [Notion update toast](tasks/notion-update-toast.md) · Notion updates confirm the
+  original page without naming the default destination; first sends still show their destination.
 - 2026-12-07 · [Responsive large search](tasks/3.6-search.md#follow-up-responsive-search-with-a-thousand-loaded-results) ·
   with about 1,000 loaded results, typing drops from 296 to 80 ms per keystroke and Load more from about
   450 to 160 ms (4x CPU throttle); rows are memoized and both tab panels stay mounted.
@@ -640,17 +642,32 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
   The shared list API and full editor and enhancement reads are unchanged.
 - 2026-12-07 · [Keep New page visible on phones](tasks/folder-header-wrap.md) · Long folder titles
   wrap above the action without widening a 320px page; the 1280px desktop view is pixel-identical.
-- 2026-12-07 · [Batch web folder refreshes](tasks/folder-rename-replay.md)
-  · Renaming with five pages loaded takes one child request per refresh instead of four;
-  initial and manually requested pages still contain at most 24 items.
+- 2026-12-07 · [Dismiss the mobile sidebar after navigation](tasks/mobile-sidebar-navigation.md)
+  · Tapping a note in the drawer now reveals it once navigation commits. Verified in light and dark
+  touch Chromium; the desktop web comparison is pixel-identical.
 - 2026-12-07 · [Hide obsolete Calendar event choices](tasks/calendar-stale-events.md)
   · Reopening the event menu shows Loading until the latest choices arrive; link eligibility is
   still checked by the server.
+- 2026-12-07 · [Preserve workspace renames during icon saves](tasks/workspace-icon-save.md) ·
+  A two-tab Chromium regression showed the stale tab now saves only the icon, preserving the
+  name already saved in the other tab.
 - 2026-12-07 · [Name Trash Restore buttons](tasks/trash-restore-names.md)
   · Local Chromium verified note-specific accessible names and keyboard focus moving to the next or previous Restore button, then Close when the last row is restored.
+- 2026-12-07 · [Batch web folder refreshes](tasks/folder-rename-replay.md)
+  · Renaming with five pages loaded takes one child request per refresh instead of four;
+  initial and manually requested pages still contain at most 24 items.
 - 2026-12-07 · [Remove stale Desktop playback tests and docs](tasks/desktop-stale-playback.md)
   · Tests and docs no longer expect the Desktop player #47 removed; the shared player helper tests
   now run in `@oat/meeting-ui`. macOS Electron e2e and the acceptance journey were not run.
 - 2026-12-07 · [Recover Desktop meeting edits after failed local saves](tasks/desktop-meeting-save-recovery.md)
   · Home still opens during a locked write. Reopening the meeting restores the draft and retries
   the SQLite write without retyping.
+- 2026-12-07 · [Keep transcript excerpts visible beside long speaker labels](tasks/search-speaker-label.md)
+  · At 320px, the long-label excerpt grew from 0px to 98.7px and the page no longer scrolls
+  sideways. The short-label row is unchanged in light and dark.
+- 2026-12-07 · [Give phone transcript excerpts the full line](tasks/search-speaker-label.md)
+  · Stacking the timestamp and speaker above the match gives both excerpts 220px at 320px,
+  versus 0px and 141px on main. The 1280px layout stays inline.
+- 2026-12-07 · [Stop vocabulary saves undoing Profile edits](tasks/profile-partial-save.md)
+  · Profile now submits only changed fields and `PUT /api/profile` / `saveUserProfile` leave omitted
+  fields untouched; verified with a two-tab Playwright E2E regression and DB/API integration tests.

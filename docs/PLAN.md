@@ -3,8 +3,14 @@
 - [ ] Twelfth scout finding 5: keep an approved Assistant suggestion closed after a failed refresh.
   [task](tasks/assistant-proposal-refresh.md)
 
+- [ ] Sixteenth scout finding 4: keep transcript excerpts visible beside long speaker labels.
+  [task](tasks/search-speaker-label.md)
+
 - [ ] Fifteenth scout finding 5: remove stale Desktop playback tests and docs.
   [task](tasks/desktop-stale-playback.md)
+
+- [ ] Sixteenth scout finding 3: stop vocabulary saves in a second tab undoing saved Profile edits.
+  [task](tasks/profile-partial-save.md)
 
 - [ ] Thirteenth scout finding 8: name each Trash Restore button by its note and preserve keyboard focus.
   [task](tasks/trash-restore-names.md)
@@ -14,6 +20,9 @@
 
 - [ ] Fourteenth scout finding 5: stop the Calendar event menu offering obsolete events.
   [task](tasks/calendar-stale-events.md)
+
+- [ ] Fifteenth scout finding 2: dismiss the mobile web sidebar after navigating to a note.
+  [task](tasks/mobile-sidebar-navigation.md)
 
 - [ ] Fourteenth scout finding 4: list Desktop conflicted copies without reading note bodies.
   [task](tasks/desktop-conflict-summaries.md)
@@ -36,6 +45,9 @@
 - [ ] Thirteenth scout finding 7: retry a failed first Trash load without reopening the dialog.
   [task](tasks/trash-first-load-retry.md)
 
+- [ ] Fourteenth scout finding 1: preserve a workspace rename when saving only its icon.
+  [task](tasks/workspace-icon-save.md)
+
 - [ ] Twelfth scout finding 7: retry a Desktop page load after a temporary server error.
   [task](tasks/desktop-detail-retry.md)
 
@@ -56,6 +68,9 @@
 
 - [ ] Twelfth scout finding 10: remove the unused desktop meeting list.
   [task](tasks/remove-meeting-list.md)
+
+- [ ] Fourteenth scout finding 7: confirm Notion updates without naming the default destination.
+  [task](tasks/notion-update-toast.md)
 
 - [ ] Fourteenth scout finding 2: roll back Desktop Auto-stop when its settings write fails.
   [task](tasks/desktop-auto-stop-save.md)
