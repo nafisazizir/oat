@@ -643,6 +643,9 @@ checks pass; final-switcher.png refreshed and visually inspected. Local commit o
 - 2026-12-07 · [Hide obsolete Calendar event choices](tasks/calendar-stale-events.md)
   · Reopening the event menu shows Loading until the latest choices arrive; link eligibility is
   still checked by the server.
+- 2026-12-07 · [Preserve workspace renames during icon saves](tasks/workspace-icon-save.md) ·
+  A two-tab Chromium regression showed the stale tab now saves only the icon, preserving the
+  name already saved in the other tab.
 - 2026-12-07 · [Name Trash Restore buttons](tasks/trash-restore-names.md)
   · Local Chromium verified note-specific accessible names and keyboard focus moving to the next or previous Restore button, then Close when the last row is restored.
 - 2026-12-07 · [Remove stale Desktop playback tests and docs](tasks/desktop-stale-playback.md)

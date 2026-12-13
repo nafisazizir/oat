@@ -75,6 +75,61 @@ async function createTeam(page: Page, name: string) {
 const memberRow = (page: Page, email: string) =>
   page.getByTestId('member-row').filter({ visible: true }).filter({ hasText: email });
 
+test('saving just the workspace icon preserves a rename from another tab', async ({ browser }) => {
+  const { context, page } = await newUser(browser, 'workspace-settings');
+  try {
+    const stale = hydrationAware(await context.newPage());
+    await page.goto('/settings/workspace');
+    await stale.goto('/settings/workspace');
+    const name = page.getByRole('textbox', { name: 'Name', exact: true });
+    const staleName = stale.getByRole('textbox', { name: 'Name', exact: true });
+    await expect(name).toHaveValue('My workspace');
+    await expect(staleName).toHaveValue('My workspace');
+
+    const workspaceId = await page.getByTestId('app-sidebar').getAttribute('data-workspace-id');
+    const api = `/api/workspaces/${workspaceId}`;
+    async function readSettings() {
+      const response = await page.request.get(api);
+      expect(response.ok()).toBe(true);
+      const { workspace: saved } = await response.json();
+      return { name: saved.name, icon: saved.icon };
+    }
+
+    await name.fill('Customer Research');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByText('Workspace saved', { exact: true })).toBeVisible();
+    const afterRename = await readSettings();
+    expect(afterRename).toEqual({ name: 'Customer Research', icon: null });
+
+    await expect(staleName).toHaveValue('My workspace');
+    await stale.getByTestId('workspace-icon-button').click();
+    await stale.getByRole('option', { name: '🌾' }).click();
+    const write = stale.waitForResponse(
+      (response) => response.request().method() === 'PATCH' && response.url().endsWith(api),
+    );
+    const save = stale.getByRole('button', { name: 'Save changes' });
+    await save.click();
+    const response = await write;
+    await expect(stale.getByText('Workspace saved', { exact: true })).toBeVisible();
+    const afterIcon = await readSettings();
+    const patch = response.request().postDataJSON();
+    await test.info().attach('workspace-saves', {
+      body: JSON.stringify({ afterRename, patch, status: response.status(), afterIcon }, null, 2),
+      contentType: 'application/json',
+    });
+    expect(afterIcon).toEqual({ name: 'Customer Research', icon: '🌾' });
+    expect(patch).toEqual({ icon: '🌾' });
+    await expect(save).toBeDisabled();
+    await expect(staleName).toHaveValue('Customer Research');
+    await test.info().attach('workspace-settings-after', {
+      body: await stale.screenshot({ style: 'nextjs-portal { display: none !important; }' }),
+      contentType: 'image/png',
+    });
+  } finally {
+    await context.close();
+  }
+});
+
 test('invite → accept → change role → remove, with two users', async ({ browser }) => {
   test.setTimeout(120_000);
   const teamName = `Acme ${Math.random().toString(36).slice(2, 6)}`;

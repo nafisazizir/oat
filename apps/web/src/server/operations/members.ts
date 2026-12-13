@@ -16,6 +16,7 @@ import {
   InviteMemberSchema,
   MemberRoleSchema,
   UpdateWorkspaceSchema,
+  type UpdateWorkspaceInput,
 } from '@oat/services/dto/workspaces';
 import { z } from 'zod';
 
@@ -83,35 +84,33 @@ async function load(context: OperationContext, userId: string, workspaceId: stri
 // Settings
 // ---------------------------------------------------------------------------------------------------
 
-/** Renames a workspace and sets/clears its emoji icon (owners and admins). */
+/** Updates the supplied workspace name and/or emoji icon (owners and admins). */
 export async function updateWorkspace(
   context: OperationContext,
-  input: {
-    workspaceId: string;
-    name: string;
-    icon: string | null;
-  },
+  input: UpdateWorkspaceInput & { workspaceId: string },
 ): Promise<MemberActionResult> {
   const { user } = context;
-  const parsed = UpdateWorkspaceSchema.omit({ icon: true })
-    .extend({ workspaceId: Id })
-    .safeParse(input);
+  const parsed = UpdateWorkspaceSchema.safeExtend({ workspaceId: Id }).safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  let icon: string | null;
+  const { workspaceId, name, icon } = parsed.data;
+  let logo: string | undefined;
   try {
-    icon = parseWorkspaceIcon(input.icon);
+    if (icon !== undefined) logo = parseWorkspaceIcon(icon) ?? '';
   } catch (error) {
     return { ok: false, error: (error as Error).message };
   }
   try {
-    const loaded = await load(context, user.id, parsed.data.workspaceId);
+    const loaded = await load(context, user.id, workspaceId);
     if (!loaded) return { ok: false, error: NOT_FOUND, status: 404 };
     // Workspace settings are managed by the same people who manage members (owners/admins).
     assertCan('manageMembers', loaded.ctx, loaded.access);
     await context.auth.api.updateOrganization({
       body: {
         organizationId: loaded.workspace.id,
-        data: { name: parsed.data.name, logo: icon ?? '' },
+        data: {
+          ...(name !== undefined && { name }),
+          ...(logo !== undefined && { logo }),
+        },
       },
       headers: context.headers,
     });

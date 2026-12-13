@@ -270,6 +270,13 @@ describe('workspace actions', () => {
       await members.updateWorkspace({ workspaceId: own, name: 'Owner HQ', icon: null }),
     ).toEqual({ ok: true });
     expect((await workspaceRow(own)).name).toBe('Owner HQ');
+    expect(await members.updateWorkspace({ workspaceId: own, icon: '⭐' })).toEqual({ ok: true });
+    expect(await members.updateWorkspace({ workspaceId: own, name: 'Owner Studio' })).toEqual({
+      ok: true,
+    });
+    expect(await workspaceRow(own)).toMatchObject({ name: 'Owner Studio', logo: '⭐' });
+    expect(await members.updateWorkspace({ workspaceId: own, icon: null })).toEqual({ ok: true });
+    expect(await workspaceRow(own)).toMatchObject({ name: 'Owner Studio', logo: '' });
 
     as(admin);
     expect(await members.updateWorkspace({ workspaceId: team, name: 'Team', icon: '🌾' })).toEqual({
