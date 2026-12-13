@@ -128,10 +128,15 @@ export function NotionExportButton({
             }
           : s,
       );
-      toast.success(exported && !result.created ? 'Updated in Notion' : 'Sent to Notion', {
-        description: `In “${connection.target.title || 'Untitled'}”.`,
-        action: { label: 'Open', onClick: () => open(result.url) },
-      });
+      const action = { label: 'Open', onClick: () => open(result.url) };
+      if (result.created) {
+        toast.success('Sent to Notion', {
+          description: `In “${connection.target.title || 'Untitled'}”.`,
+          action,
+        });
+      } else {
+        toast.success('Updated in Notion', { action });
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Please try again.';
       if (

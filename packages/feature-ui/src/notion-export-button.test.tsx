@@ -17,6 +17,7 @@ function setup(
   options: {
     configured?: boolean;
     connection?: 'none' | 'reconnect' | 'target';
+    targetTitle?: string;
     exported?: boolean;
     changedSince?: boolean;
     fail?: boolean;
@@ -33,7 +34,9 @@ function setup(
         : {
             needsReconnect: options.connection === 'reconnect',
             target:
-              options.connection === 'target' ? null : { title: 'Notes', type: 'page', id: 'n' },
+              options.connection === 'target'
+                ? null
+                : { title: options.targetTitle ?? 'Notes', type: 'page', id: 'n' },
           },
     export: options.exported
       ? {
@@ -74,6 +77,10 @@ it('settles before sending and offers the returned external Notion URL', async (
   const env = setup();
   fireEvent.click(await screen.findByRole('button', { name: 'Send to Notion' }));
   await waitFor(() => expect(model.toast.success).toHaveBeenCalled());
+  expect(model.toast.success).toHaveBeenCalledWith(
+    'Sent to Notion',
+    expect.objectContaining({ description: 'In “Notes”.' }),
+  );
   const post = env.transport.mock.calls.findIndex(([req]) => req.method === 'POST');
   expect(env.beforeSend.mock.invocationCallOrder[0]).toBeLessThan(
     env.transport.mock.invocationCallOrder[post]!,
@@ -91,6 +98,18 @@ it('updates an existing export and opens its older copy through the host', async
   await waitFor(() =>
     expect(model.toast.success).toHaveBeenCalledWith('Updated in Notion', expect.anything()),
   );
+});
+it('does not name the newly selected destination when updating the original Notion page', async () => {
+  const env = setup({ exported: true, targetTitle: 'Meetings' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Update in Notion' }));
+  await waitFor(() =>
+    expect(model.toast.success).toHaveBeenCalledWith('Updated in Notion', {
+      action: expect.objectContaining({ label: 'Open' }),
+    }),
+  );
+  const options = model.toast.success.mock.calls[0]![1] as { action: { onClick(): void } };
+  options.action.onClick();
+  expect(env.open).toHaveBeenCalledWith('https://notion.so/n');
 });
 it('compares saves for this note against the version actually sent to Notion', async () => {
   setup({ exported: true, changedSince: false });

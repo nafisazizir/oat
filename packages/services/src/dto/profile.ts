@@ -32,12 +32,13 @@ export type ProfileDto = {
   updatedAt: string | null;
 };
 
+/** Partial update: supply at least one field; omitted fields are left untouched on the server. */
 export type ProfileInput = {
-  name: string;
-  role: string;
-  team: string;
-  about: string;
-  vocabulary: string[];
+  name?: string;
+  role?: string;
+  team?: string;
+  about?: string;
+  vocabulary?: string[];
 };
 
 /** One term per line or comma → the list the API takes (empties dropped; the server normalises the rest). */
