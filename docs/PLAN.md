@@ -3,6 +3,9 @@
 - [ ] Twelfth scout finding 5: keep an approved Assistant suggestion closed after a failed refresh.
   [task](tasks/assistant-proposal-refresh.md)
 
+- [ ] Sixteenth scout finding 4: keep transcript excerpts visible beside long speaker labels.
+  [task](tasks/search-speaker-label.md)
+
 - [ ] Fifteenth scout finding 5: remove stale Desktop playback tests and docs.
   [task](tasks/desktop-stale-playback.md)
 
@@ -38,6 +41,9 @@
 
 - [ ] Thirteenth scout finding 7: retry a failed first Trash load without reopening the dialog.
   [task](tasks/trash-first-load-retry.md)
+
+- [ ] Fourteenth scout finding 1: preserve a workspace rename when saving only its icon.
+  [task](tasks/workspace-icon-save.md)
 
 - [ ] Twelfth scout finding 7: retry a Desktop page load after a temporary server error.
   [task](tasks/desktop-detail-retry.md)
