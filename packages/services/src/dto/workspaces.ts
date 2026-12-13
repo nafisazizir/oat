@@ -10,7 +10,9 @@ export const WorkspaceName = z
 export const WorkspaceEmail = z.email('Enter a valid email address.').max(254);
 export const CreateWorkspaceSchema = z.object({ name: WorkspaceName });
 export const ActiveWorkspaceSchema = z.object({ workspaceId: WorkspaceId });
-export const UpdateWorkspaceSchema = z.object({ name: WorkspaceName, icon: z.string().nullable() });
+export const UpdateWorkspaceSchema = z
+  .object({ name: WorkspaceName.optional(), icon: z.string().nullable().optional() })
+  .refine(({ name, icon }) => name !== undefined || icon !== undefined, 'Send a name or icon.');
 export const DeleteWorkspaceSchema = z.object({ confirmName: z.string() });
 export const MemberRoleSchema = z.object({ role: RoleSchema });
 export const InviteMemberSchema = z.object({
